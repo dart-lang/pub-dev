@@ -1327,12 +1327,18 @@ class PackageBackend {
       if (githubChanged) {
         current?.githubLock = null;
       }
+      if (githubConfig != null) {
+        current?.githubDisabledInfo = null;
+      }
       final gcpChanged =
           (gcpConfig?.isEnabled != current?.gcpConfig?.isEnabled) ||
           (gcpConfig?.serviceAccountEmail !=
               current?.gcpConfig?.serviceAccountEmail);
       if (gcpChanged) {
         current?.gcpLock = null;
+      }
+      if (gcpConfig != null) {
+        current?.gcpDisabledInfo = null;
       }
 
       // finalize changes
@@ -2405,8 +2411,14 @@ class PackageBackend {
           'Disabled automated publishing using GitHub Actions for package:${package.name} because account identifier changed.',
         );
         await _disableAutomatedPublishing(
-          package.name,
-          (c) => c.githubConfig!.isEnabled = false,
+          agent: agent,
+          package: package,
+          methodLabel: 'GitHub Actions',
+          reason: 'the GitHub repository identifiers changed',
+          update: (config, info) {
+            config.githubConfig!.isEnabled = false;
+            config.githubDisabledInfo = info;
+          },
         );
         throw AuthorizationException.githubActionIssue(
           'GitHub repository identifiers changed, disabling automated publishing',
@@ -2415,20 +2427,61 @@ class PackageBackend {
     }
   }
 
-  /// Applies [disable] on the publishing config of the package.
-  Future<void> _disableAutomatedPublishing(
-    String package,
-    void Function(PublishingConfig config) disable,
-  ) async {
+  /// Disables an automated publishing method of [package] inside a
+  /// transaction, records the event in the audit log and notifies the
+  /// package admins via email.
+  Future<void> _disableAutomatedPublishing({
+    required AuthenticatedAgent agent,
+    required PackageRow package,
+    required String methodLabel,
+    required String reason,
+    required void Function(
+      PublishingConfig config,
+      AutomatedPublishingDisabledInfo info,
+    )
+    update,
+  }) async {
+    final adminEmails = await _listAdminNotificationEmailsForPackage(
+      package.name,
+      package.publisherId,
+    );
+    String? emailId;
     await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-      final p = await db.packages.byKey(package).fetch();
+      emailId = null;
+      final p = await db.packages.byKey(package.name).fetch();
       final config = p?.publishingConfig;
       if (p == null || config == null) {
-        throw NotFoundException.resource('package "$package"');
+        throw NotFoundException.resource('package "${package.name}"');
       }
-      disable(config);
+      final info = AutomatedPublishingDisabledInfo(
+        disabled: clock.now().toUtc(),
+        reason: reason,
+      );
+      update(config, info);
       await updatePackageInTx(db, p, publishingConfig: config);
+      await auditBackend.upsertIntoSql(
+        db,
+        AuditLogEntry.packagePublicationAutomationDisabled(
+          agent: agent,
+          package: p.name,
+          publisherId: p.publisherId,
+          methodLabel: methodLabel,
+          reason: reason,
+        ),
+      );
+      emailId = await emailBackend.enqueue(
+        db,
+        createAutomatedPublishingDisabledEmail(
+          packageName: p.name,
+          methodLabel: methodLabel,
+          reason: reason,
+          authorizedAdmins: adminEmails.map((e) => EmailAddress(e)).toList(),
+        ),
+      );
     });
+    if (emailId != null) {
+      await emailBackend.trySendOutgoingEmail(emailId!);
+    }
   }
 
   Future<void> _checkServiceAccountAllowed(
@@ -2464,8 +2517,14 @@ class PackageBackend {
           'Disabled automated publishing using GCP service account for package:${package.name} because account identifier changed.',
         );
         await _disableAutomatedPublishing(
-          package.name,
-          (c) => c.gcpConfig!.isEnabled = false,
+          agent: agent,
+          package: package,
+          methodLabel: 'Google Cloud service account',
+          reason: 'the Google Cloud service account identifiers changed',
+          update: (config, info) {
+            config.gcpConfig!.isEnabled = false;
+            config.gcpDisabledInfo = info;
+          },
         );
         throw AuthorizationException.githubActionIssue(
           'Google Cloud Service account identifiers changed, disabling automated publishing',

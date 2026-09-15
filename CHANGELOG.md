@@ -2,6 +2,8 @@ Important changes to data models, configuration, and migrations between each
 AppEngine version, listed here to ease deployment and troubleshooting.
 
 ## Next Release (replace with git tag when deployed)
+ * Added `githubDisabledInfo` and `gcpDisabledInfo` fields to `PublishingConfig`
+   (stored inside the JSON of `PackageRow.publishingConfigJson`, no backfill needed).
 
 ## `20261215t144700-all`
  * Bump runtimeVersion to `2026.12.15`.
