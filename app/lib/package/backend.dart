@@ -1322,30 +1322,31 @@ class PackageBackend {
       // update lock
       final current = p.publishingConfig;
       final githubChanged =
-          (githubConfig?.isEnabled != current?.githubConfig?.isEnabled) ||
-          (githubConfig?.repository != current?.githubConfig?.repository);
+          githubConfig != null &&
+          ((githubConfig.isEnabled != current?.githubConfig?.isEnabled) ||
+              (githubConfig.repository != current?.githubConfig?.repository));
       if (githubChanged) {
         current?.githubLock = null;
       }
-      if (githubConfig != null) {
-        current?.githubDisabledInfo = null;
-      }
       final gcpChanged =
-          (gcpConfig?.isEnabled != current?.gcpConfig?.isEnabled) ||
-          (gcpConfig?.serviceAccountEmail !=
-              current?.gcpConfig?.serviceAccountEmail);
+          gcpConfig != null &&
+          ((gcpConfig.isEnabled != current?.gcpConfig?.isEnabled) ||
+              (gcpConfig.serviceAccountEmail !=
+                  current?.gcpConfig?.serviceAccountEmail));
       if (gcpChanged) {
         current?.gcpLock = null;
-      }
-      if (gcpConfig != null) {
-        current?.gcpDisabledInfo = null;
       }
 
       // finalize changes
       final publishingConfig = current ?? PublishingConfig();
-      publishingConfig.githubConfig =
-          githubConfig ?? publishingConfig.githubConfig;
-      publishingConfig.gcpConfig = gcpConfig ?? publishingConfig.gcpConfig;
+      if (githubConfig != null) {
+        publishingConfig.githubConfig = githubConfig;
+        publishingConfig.githubDisabledInfo = null;
+      }
+      if (gcpConfig != null) {
+        publishingConfig.gcpConfig = gcpConfig;
+        publishingConfig.gcpDisabledInfo = null;
+      }
       publishingConfig.manualConfig =
           manualConfig ?? publishingConfig.manualConfig;
 
@@ -2416,8 +2417,15 @@ class PackageBackend {
           methodLabel: 'GitHub Actions',
           reason: 'the GitHub repository identifiers changed',
           update: (config, info) {
-            config.githubConfig!.isEnabled = false;
+            final github = config.githubConfig;
+            if (github == null ||
+                !github.isEnabled ||
+                config.githubLock == null) {
+              return false;
+            }
+            github.isEnabled = false;
             config.githubDisabledInfo = info;
+            return true;
           },
         );
         throw AuthorizationException.githubActionIssue(
@@ -2430,21 +2438,39 @@ class PackageBackend {
   /// Disables an automated publishing method of [package] inside a
   /// transaction, records the event in the audit log and notifies the
   /// package admins via email.
+  ///
+  /// [update] applies the change on the freshly loaded configuration and
+  /// returns `false` when there is nothing left to disable (e.g. a concurrent
+  /// request has already disabled the method), in which case no audit log
+  /// record or email is created.
+  ///
+  /// The email notification is best-effort: a failure to send it does not
+  /// prevent the method from being disabled.
   Future<void> _disableAutomatedPublishing({
     required AuthenticatedAgent agent,
     required PackageRow package,
     required String methodLabel,
     required String reason,
-    required void Function(
+    required bool Function(
       PublishingConfig config,
       AutomatedPublishingDisabledInfo info,
     )
     update,
   }) async {
-    final adminEmails = await _listAdminNotificationEmailsForPackage(
-      package.name,
-      package.publisherId,
-    );
+    List<String> adminEmails;
+    try {
+      adminEmails = await _listAdminNotificationEmailsForPackage(
+        package.name,
+        package.publisherId,
+      );
+    } catch (e, st) {
+      _logger.warning(
+        'Unable to list the admin emails of package "${package.name}".',
+        e,
+        st,
+      );
+      adminEmails = const [];
+    }
     String? emailId;
     await primaryDatabase.transactWithRetry(serializable: true, (db) async {
       emailId = null;
@@ -2455,9 +2481,11 @@ class PackageBackend {
       }
       final info = AutomatedPublishingDisabledInfo(
         disabled: clock.now().toUtc(),
-        reason: reason,
+        reason: AutomatedPublishingDisabledInfo.identifiersChanged,
       );
-      update(config, info);
+      if (!update(config, info)) {
+        return;
+      }
       await updatePackageInTx(db, p, publishingConfig: config);
       await auditBackend.upsertIntoSql(
         db,
@@ -2469,18 +2497,29 @@ class PackageBackend {
           reason: reason,
         ),
       );
-      emailId = await emailBackend.enqueue(
-        db,
-        createAutomatedPublishingDisabledEmail(
-          packageName: p.name,
-          methodLabel: methodLabel,
-          reason: reason,
-          authorizedAdmins: adminEmails.map((e) => EmailAddress(e)).toList(),
-        ),
-      );
+      if (adminEmails.isNotEmpty) {
+        emailId = await emailBackend.enqueue(
+          db,
+          createAutomatedPublishingDisabledEmail(
+            packageName: p.name,
+            methodLabel: methodLabel,
+            reason: reason,
+            authorizedAdmins: adminEmails.map((e) => EmailAddress(e)).toList(),
+          ),
+        );
+      }
     });
-    if (emailId != null) {
+    if (emailId == null) {
+      return;
+    }
+    try {
       await emailBackend.trySendOutgoingEmail(emailId!);
+    } catch (e, st) {
+      _logger.warning(
+        'Unable to send the email about the disabled automated publishing of package "${package.name}".',
+        e,
+        st,
+      );
     }
   }
 
@@ -2522,8 +2561,13 @@ class PackageBackend {
           methodLabel: 'Google Cloud service account',
           reason: 'the Google Cloud service account identifiers changed',
           update: (config, info) {
-            config.gcpConfig!.isEnabled = false;
+            final gcp = config.gcpConfig;
+            if (gcp == null || !gcp.isEnabled || config.gcpLock == null) {
+              return false;
+            }
+            gcp.isEnabled = false;
             config.gcpDisabledInfo = info;
+            return true;
           },
         );
         throw AuthorizationException.githubActionIssue(

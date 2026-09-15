@@ -934,7 +934,7 @@ class AuditLogEntry {
         if (agent.email != null) 'email': agent.email,
         if (publisherId != null) 'publisherId': publisherId,
       }
-      ..users = []
+      ..users = [if (agent is AuthenticatedUser) agent.userId]
       ..packages = [package]
       ..packageVersions = []
       ..publishers = [if (publisherId != null) publisherId];
