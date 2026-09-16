@@ -1327,6 +1327,7 @@ class PackageBackend {
               (githubConfig.repository != current?.githubConfig?.repository));
       if (githubChanged) {
         current?.githubLock = null;
+        current?.githubDisabledInfo = null;
       }
       final gcpChanged =
           gcpConfig != null &&
@@ -1335,18 +1336,14 @@ class PackageBackend {
                   current?.gcpConfig?.serviceAccountEmail));
       if (gcpChanged) {
         current?.gcpLock = null;
+        current?.gcpDisabledInfo = null;
       }
 
       // finalize changes
       final publishingConfig = current ?? PublishingConfig();
-      if (githubConfig != null) {
-        publishingConfig.githubConfig = githubConfig;
-        publishingConfig.githubDisabledInfo = null;
-      }
-      if (gcpConfig != null) {
-        publishingConfig.gcpConfig = gcpConfig;
-        publishingConfig.gcpDisabledInfo = null;
-      }
+      publishingConfig.githubConfig =
+          githubConfig ?? publishingConfig.githubConfig;
+      publishingConfig.gcpConfig = gcpConfig ?? publishingConfig.gcpConfig;
       publishingConfig.manualConfig =
           manualConfig ?? publishingConfig.manualConfig;
 
