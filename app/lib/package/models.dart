@@ -804,7 +804,6 @@ abstract class AssetKind {
   static const changelog = 'changelog';
   static const example = 'example';
   static const license = 'license';
-  static const attestation = 'attestation';
 }
 
 /// A derived entity that holds extracted asset of a [PackageVersion] archive.
