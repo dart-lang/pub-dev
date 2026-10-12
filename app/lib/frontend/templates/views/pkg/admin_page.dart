@@ -497,7 +497,7 @@ It is recommended to disable when automated publishing is enabled.'''),
   ]);
 }
 
-d.Node _attestationPublishing(Package package) {
+d.Node _attestationPublishing(PackageRow package) {
   final attestation = package.publishingConfig?.attestationConfig;
   return d.fragment([
     d.a(name: 'attestation-publishing'),
