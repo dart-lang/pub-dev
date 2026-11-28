@@ -11,6 +11,7 @@ AppEngine version, listed here to ease deployment and troubleshooting.
  * Note: most `Package` listings and reads now use SQL.
  * Note: like entries and aggregate counts are now based on SQL (Datastore mirror is kept).
  * Note: is-admin checks are now read from SQL (with Datastore double-check).
+ * Note: `ModerationCase` entries (and their action logs) are now read and written in SQL (Datastore mirror is kept).
 
 ## `20261119t130200-all`
  * Bump runtimeVersion to `2026.11.19`.

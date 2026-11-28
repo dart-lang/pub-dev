@@ -69,22 +69,17 @@ can't be updated, administrators must not be able to update publisher options.
         final p = await tx.lookupValue<Publisher>(publisherKey);
         p.updateIsModerated(isModerated: valueToSet!);
         tx.insert(p);
-
-        if (refCase != null) {
-          final mc = await tx.lookupValue<ModerationCase>(
-            adminBackend.moderationCaseKey(refCase.caseId),
-          );
-          mc.addActionLogEntry(
-            ModerationSubject.publisher(publisherId).fqn,
-            valueToSet! ? ModerationAction.apply : ModerationAction.revert,
-            note,
-          );
-          tx.insert(mc);
-        }
       });
       publisher2 = await publisherBackend.lookupPublisher(publisherId);
+      // The case log is updated after the publisher: a failure here can be
+      // repaired by re-running the action.
       if (refCase != null) {
-        await adminBackend.mirrorModerationCaseToSqlById(refCase.caseId);
+        await adminBackend.appendModerationActionLog(
+          refCase.caseId,
+          ModerationSubject.publisher(publisherId).fqn,
+          valueToSet ? ModerationAction.apply : ModerationAction.revert,
+          note,
+        );
       }
       await purgePublisherCache(publisherId);
     }

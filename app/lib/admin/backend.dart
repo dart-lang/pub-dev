@@ -23,6 +23,7 @@ import '../account/consent_backend.dart';
 import '../account/like_backend.dart';
 import '../account/models.dart';
 import '../admin/models.dart' hide ModerationActionLog;
+import '../admin/models.dart' as models show ModerationActionLog;
 import '../audit/backend.dart';
 import '../audit/models.dart';
 import '../database/database.dart';
@@ -66,6 +67,7 @@ final Map<String, Tool> availableTools = {
 /// Represents the backend for the admin handling and authentication.
 class AdminBackend {
   final DatastoreDB _db;
+  final _ulidFactory = UlidFactory(monotonic: true);
   AdminBackend(this._db);
 
   /// Executes a [tool] with the [args].
@@ -911,15 +913,243 @@ class AdminBackend {
     );
   }
 
-  /// Mirrors the [ModerationCase] with [caseId] from Datastore, then reads it
-  /// from SQL.
+  /// Reads the case with [caseId] from SQL.
   ///
   /// Returns `null` if the case doesn't exist.
   Future<ModerationCaseRow?> lookupModerationCaseRow(String caseId) async {
-    await mirrorModerationCaseToSqlById(caseId);
     return await primaryDatabase.withRetry(
       (db) => db.moderationCases.byKey(caseId).fetch(),
     );
+  }
+
+  /// Creates a new case in SQL (and then mirrors it to Datastore).
+  Future<ModerationCaseRow> createModerationCase({
+    required String caseId,
+    required String reporterEmail,
+    required String source,
+    required String kind,
+    required String status,
+    required String subject,
+    required bool isSubjectOwner,
+    required String? url,
+    required String? appealedCaseId,
+    DateTime? openedAt,
+  }) async {
+    final row = await primaryDatabase.transactWithRetry(
+      (db) => db.moderationCases
+          .insertValue(
+            caseId: caseId,
+            reporterEmail: reporterEmail,
+            openedAt: openedAt ?? clock.now().toUtc(),
+            source: source,
+            kind: kind,
+            subject: subject,
+            url: url,
+            appealedCaseId: appealedCaseId,
+            isSubjectOwner: isSubjectOwner,
+            status: status,
+          )
+          .returnInserted()
+          .executeAndFetch(),
+    );
+    await _tryMirrorModerationCaseToDatastore(caseId);
+    return row;
+  }
+
+  /// Updates the selected fields of the case in SQL (and then mirrors it to
+  /// Datastore).
+  Future<ModerationCaseRow> updateModerationCase(
+    String caseId, {
+    String? kind,
+    String? reporterEmail,
+    String? source,
+    String? status,
+  }) async {
+    final row = await primaryDatabase.transactWithRetry((db) async {
+      final mc = await db.moderationCases.byKey(caseId).fetch();
+      if (mc == null) {
+        throw NotFoundException.resource(caseId);
+      }
+      final newStatus = status ?? mc.status;
+      InvalidInputException.check(
+        (mc.resolvedAt != null && newStatus != ModerationStatus.pending) ||
+            (mc.resolvedAt == null && newStatus == ModerationStatus.pending),
+        'resolved timestamp in conflict with status',
+      );
+      return await db.moderationCases
+          .byKey(caseId)
+          .update(
+            (_, set) => set(
+              kind: (kind ?? mc.kind).asExpr,
+              reporterEmail: (reporterEmail ?? mc.reporterEmail).asExpr,
+              source: (source ?? mc.source).asExpr,
+              status: newStatus.asExpr,
+            ),
+          )
+          .returnUpdated()
+          .executeAndFetch();
+    });
+    await _tryMirrorModerationCaseToDatastore(caseId);
+    return row!;
+  }
+
+  /// Resolves the pending case in SQL (and then mirrors it to Datastore).
+  ///
+  /// When [status] is `null`, it is derived from the case kind and the action
+  /// logs of the case (and of the appealed case).
+  Future<ModerationCaseRow> resolveModerationCase(
+    String caseId, {
+    required String? status,
+    required String grounds,
+    required String violation,
+    required String? reason,
+  }) async {
+    final row = await primaryDatabase.transactWithRetry((db) async {
+      final mc = await db.moderationCases.byKey(caseId).fetch();
+      if (mc == null) {
+        throw NotFoundException.resource(caseId);
+      }
+      if (mc.status != ModerationStatus.pending) {
+        throw InvalidInputException('ModerationCase is already closed.');
+      }
+
+      Future<bool> hasActionLog(String id) async {
+        final logs = await db.moderationActionLogs
+            .where((l) => l.caseId.equalsValue(id))
+            .select((l) => (l.logId,))
+            .fetch();
+        return logs.isNotEmpty;
+      }
+
+      final hasModeratedAction = await hasActionLog(caseId);
+
+      var newStatus = status;
+      if (newStatus == null) {
+        if (mc.kind == ModerationKind.notification) {
+          newStatus = hasModeratedAction
+              ? ModerationStatus.moderationApplied
+              : ModerationStatus.noAction;
+        } else if (mc.kind == ModerationKind.appeal) {
+          final appealedCaseId = mc.appealedCaseId!;
+          if (await db.moderationCases.byKey(appealedCaseId).fetch() == null) {
+            throw NotFoundException.resource(appealedCaseId);
+          }
+          final appealHadModeratedAction = await hasActionLog(appealedCaseId);
+          if (appealHadModeratedAction) {
+            newStatus = hasModeratedAction
+                ? ModerationStatus.moderationReverted
+                : ModerationStatus.moderationUpheld;
+          } else {
+            newStatus = hasModeratedAction
+                ? ModerationStatus.noActionReverted
+                : ModerationStatus.noActionUpheld;
+          }
+        } else {
+          throw UnimplementedError('Kind "${mc.kind}" is not implemented.');
+        }
+      }
+
+      if (ModerationStatus.wasModerationApplied(newStatus)) {
+        InvalidInputException.checkAnyOf(
+          grounds,
+          'grounds',
+          ModerationGrounds.resolveValues,
+        );
+        InvalidInputException.checkAnyOf(
+          violation,
+          'violation',
+          ModerationViolation.violationValues,
+        );
+        InvalidInputException.checkNotNull(reason, 'reason');
+        InvalidInputException.checkStringLength(reason, 'reason', minimum: 10);
+      } else {
+        InvalidInputException.check(
+          grounds == ModerationGrounds.none,
+          '"grounds" must be `none`',
+        );
+        InvalidInputException.check(
+          violation == ModerationViolation.none,
+          '"violation" must be `none`',
+        );
+        InvalidInputException.checkNull(reason, 'reason');
+      }
+
+      return await db.moderationCases
+          .byKey(caseId)
+          .update(
+            (_, set) => set(
+              resolvedAt: clock.now().toUtc().asExpr,
+              status: newStatus!.asExpr,
+              grounds: grounds.asExpr,
+              violation: violation.asExpr,
+              reason: reason.asExpr,
+            ),
+          )
+          .returnUpdated()
+          .executeAndFetch();
+    });
+    await _tryMirrorModerationCaseToDatastore(caseId);
+    return row!;
+  }
+
+  /// Appends an entry to the action log of the case in SQL (and then mirrors
+  /// the case to Datastore).
+  ///
+  /// The append is idempotent: if the latest entry of the [subject] already
+  /// has the same [action] and [note], nothing is added (e.g. when an action
+  /// is re-run after a partial failure).
+  Future<void> appendModerationActionLog(
+    String caseId,
+    String subject,
+    ModerationAction action,
+    String? note,
+  ) async {
+    final now = clock.now().toUtc();
+    await primaryDatabase.transactWithRetry((db) async {
+      if (await db.moderationCases.byKey(caseId).fetch() == null) {
+        throw NotFoundException.resource(caseId);
+      }
+      final subjectLogs = await db.moderationActionLogs
+          .where(
+            (l) =>
+                l.caseId.equalsValue(caseId) & l.subject.equalsValue(subject),
+          )
+          .orderBy((l) => [(l.logId, Order.ascending)])
+          .fetch();
+      final last = subjectLogs.lastOrNull;
+      if (last != null && last.action == action.name && last.note == note) {
+        return;
+      }
+      await db.moderationActionLogs
+          .insertValue(
+            caseId: caseId,
+            logId: _ulidFactory
+                .next(millis: now.millisecondsSinceEpoch)
+                .toUuid(),
+            createdAt: now,
+            subject: subject,
+            action: action.name,
+            note: note,
+          )
+          .execute();
+    });
+    await _tryMirrorModerationCaseToDatastore(caseId);
+  }
+
+  /// Deletes the case (and its action log) from SQL and from Datastore.
+  ///
+  /// Throws [NotFoundException] if the case doesn't exist.
+  Future<void> deleteModerationCase(String caseId) async {
+    final deleted = await primaryDatabase.transactWithRetry((db) async {
+      final row = await db.moderationCases.byKey(caseId).fetch();
+      if (row == null) return false;
+      await db.moderationCases.byKey(caseId).delete().execute();
+      return true;
+    });
+    if (!deleted) {
+      throw NotFoundException.resource(caseId);
+    }
+    await _tryMirrorModerationCaseToDatastore(caseId);
   }
 
   /// Fetches the [ModerationCaseRow]s (optionally narrowed by [where]) together
@@ -976,78 +1206,6 @@ class AdminBackend {
     );
   }
 
-  /// Upserts [mc] and its action log into SQL.
-  Future<void> mirrorModerationCaseToSql(ModerationCase mc) async {
-    await primaryDatabase.transactWithRetry((db) async {
-      await db.moderationCases
-          .upsertValue(
-            caseId: mc.caseId,
-            reporterEmail: mc.reporterEmail,
-            openedAt: mc.opened,
-            resolvedAt: mc.resolved,
-            source: mc.source,
-            kind: mc.kind,
-            subject: mc.subject,
-            url: mc.url,
-            appealedCaseId: mc.appealedCaseId,
-            isSubjectOwner: mc.isSubjectOwner,
-            status: mc.status!,
-            grounds: mc.grounds,
-            violation: mc.violation,
-            reason: mc.reason,
-          )
-          .execute();
-      final entries = mc.getActionLog().entries.sorted(
-        (a, b) => a.timestamp.compareTo(b.timestamp),
-      );
-      final existing = await db.moderationActionLogs
-          .where((l) => l.caseId.equalsValue(mc.caseId))
-          .orderBy((l) => [(l.logId, Order.ascending)])
-          .fetch();
-      // The action log is append-only: keep the longest matching prefix, so
-      // the `logId` of the unchanged entries remains stable.
-      var keep = 0;
-      while (keep < existing.length &&
-          keep < entries.length &&
-          _isSameActionLog(existing[keep], entries[keep])) {
-        keep++;
-      }
-      // If the first new entry shares the millisecond with the last kept one,
-      // re-create the kept entries of that millisecond too, so their `logId`
-      // order follows the entry order.
-      while (keep > 0 &&
-          keep < entries.length &&
-          entries[keep].timestamp.millisecondsSinceEpoch ==
-              entries[keep - 1].timestamp.millisecondsSinceEpoch) {
-        keep--;
-      }
-      for (final l in existing.skip(keep)) {
-        await db.moderationActionLogs
-            .where(
-              (x) =>
-                  x.caseId.equalsValue(l.caseId) & x.logId.equalsValue(l.logId),
-            )
-            .delete()
-            .execute();
-      }
-      final ulidFactory = UlidFactory(monotonic: true);
-      for (final e in entries.skip(keep)) {
-        await db.moderationActionLogs
-            .upsertValue(
-              caseId: mc.caseId,
-              logId: ulidFactory
-                  .next(millis: e.timestamp.millisecondsSinceEpoch)
-                  .toUuid(),
-              createdAt: e.timestamp,
-              subject: e.subject,
-              action: e.moderationAction.name,
-              note: e.note,
-            )
-            .execute();
-      }
-    });
-  }
-
   static bool _isSameActionLog(
     ModerationActionLog l,
     ModerationActionLogEntry e,
@@ -1057,103 +1215,130 @@ class AdminBackend {
       l.action == e.moderationAction.name &&
       l.note == e.note;
 
-  /// Looks up the [ModerationCase] with [caseId] in Datastore and mirrors it
-  /// into SQL (or removes the SQL rows if the entity is missing).
-  Future<void> mirrorModerationCaseToSqlById(String caseId) async {
-    final mc = await lookupModerationCase(caseId);
-    if (mc != null) {
-      // Skip the write transaction (and the action log re-creation) when SQL
-      // is already up-to-date.
-      if (await _isModerationCaseInSql(mc)) {
-        return;
-      }
-      await mirrorModerationCaseToSql(mc);
-    } else {
-      await deleteModerationCaseFromSql(caseId);
-    }
-  }
+  static bool _isSameMomentOrBothNull(DateTime? a, DateTime? b) =>
+      a == null ? b == null : (b != null && a.isAtSameMomentAs(b));
 
-  /// Deletes the SQL rows of the case with [caseId] (including its action log).
-  Future<void> deleteModerationCaseFromSql(String caseId) async {
-    await primaryDatabase.withRetry(
-      (db) => db.moderationCases.delete(caseId).execute(),
-    );
-  }
-
-  /// Syncs SQL with the [ModerationCase] entities: upserts the missing or
-  /// changed cases, and removes the rows without a matching entity.
+  /// Makes the Datastore [ModerationCase] entity match the SQL rows of the
+  /// case (the entity is deleted if the SQL row is missing).
   ///
-  /// Returns the number of cases that were changed in SQL.
-  Future<int> backfillModerationCasesSqlFromDatastore() async {
-    var count = 0;
-    final sqlCaseIds = await primaryDatabase.withRetry(
-      (db) => db.moderationCases.select((c) => (c.caseId,)).fetch(),
-    );
-    final remainingCaseIds = sqlCaseIds.toSet();
-
-    await for (final mc in _db.query<ModerationCase>().run()) {
-      remainingCaseIds.remove(mc.caseId);
-      if (await _isModerationCaseInSql(mc)) {
-        continue;
+  /// SQL is the primary source, the Datastore entity is only a copy.
+  /// Returns whether the Datastore entity was changed.
+  Future<bool> mirrorModerationCaseToDatastore(String caseId) async {
+    final row = await lookupModerationCaseRow(caseId);
+    final logs = row == null
+        ? const <ModerationActionLog>[]
+        : await fetchModerationActionLogs(caseId);
+    final key = moderationCaseKey(caseId);
+    return await withRetryTransaction(_db, (tx) async {
+      final mc = await tx.lookupOrNull<ModerationCase>(key);
+      if (row == null) {
+        if (mc == null) return false;
+        tx.delete(key);
+        return true;
       }
-      await mirrorModerationCaseToSql(mc);
-      count++;
-    }
-    // Rows left over seem to have no Datastore entity: double-check before
-    // deleting, in case the entity was created after the scan.
-    for (final caseId in remainingCaseIds) {
-      if (await lookupModerationCase(caseId) != null) {
-        continue;
-      }
-      await deleteModerationCaseFromSql(caseId);
-      count++;
-    }
-    return count;
-  }
-
-  Future<bool> _isModerationCaseInSql(ModerationCase mc) async {
-    final row = await primaryDatabase.withRetry(
-      (db) => db.moderationCases.byKey(mc.caseId).fetch(),
-    );
-    if (row == null ||
-        row.reporterEmail != mc.reporterEmail ||
-        !row.openedAt.isAtSameMomentAs(mc.opened) ||
-        !_isSameMomentOrBothNull(row.resolvedAt, mc.resolved) ||
-        row.source != mc.source ||
-        row.kind != mc.kind ||
-        row.subject != mc.subject ||
-        row.url != mc.url ||
-        row.appealedCaseId != mc.appealedCaseId ||
-        row.isSubjectOwner != mc.isSubjectOwner ||
-        row.status != mc.status ||
-        row.grounds != mc.grounds ||
-        row.violation != mc.violation ||
-        row.reason != mc.reason) {
-      return false;
-    }
-    final logs = await primaryDatabase.withRetry(
-      (db) => db.moderationActionLogs
-          .where((l) => l.caseId.equalsValue(mc.caseId))
-          .orderBy((l) => [(l.logId, Order.ascending)])
-          .fetch(),
-    );
-    final entries = mc.getActionLog().entries;
-    if (logs.length != entries.length) {
-      return false;
-    }
-    final sorted = entries.sorted((a, b) => a.timestamp.compareTo(b.timestamp));
-    for (var i = 0; i < logs.length; i++) {
-      final l = logs[i];
-      final e = sorted[i];
-      if (!_isSameActionLog(l, e)) {
+      final actionLog = models.ModerationActionLog(
+        entries: [
+          for (final l in logs)
+            ModerationActionLogEntry(
+              timestamp: l.createdAt,
+              subject: l.subject,
+              moderationAction: ModerationAction.values.byName(l.action),
+              note: l.note,
+            ),
+        ],
+      );
+      if (mc != null && _isModerationCaseEntitySame(mc, row, logs)) {
         return false;
       }
+      final entity = mc ?? (ModerationCase()..id = caseId);
+      entity
+        ..reporterEmail = row.reporterEmail
+        ..opened = row.openedAt
+        ..resolved = row.resolvedAt
+        ..source = row.source
+        ..kind = row.kind
+        ..subject = row.subject
+        ..url = row.url
+        ..appealedCaseId = row.appealedCaseId
+        ..isSubjectOwner = row.isSubjectOwner
+        ..status = row.status
+        ..grounds = row.grounds
+        ..violation = row.violation
+        ..reason = row.reason
+        ..setActionLog(actionLog);
+      tx.insert(entity);
+      return true;
+    });
+  }
+
+  static bool _isModerationCaseEntitySame(
+    ModerationCase mc,
+    ModerationCaseRow row,
+    List<ModerationActionLog> logs,
+  ) {
+    if (mc.reporterEmail != row.reporterEmail ||
+        !mc.opened.isAtSameMomentAs(row.openedAt) ||
+        !_isSameMomentOrBothNull(mc.resolved, row.resolvedAt) ||
+        mc.source != row.source ||
+        mc.kind != row.kind ||
+        mc.subject != row.subject ||
+        mc.url != row.url ||
+        mc.appealedCaseId != row.appealedCaseId ||
+        mc.isSubjectOwner != row.isSubjectOwner ||
+        mc.status != row.status ||
+        mc.grounds != row.grounds ||
+        mc.violation != row.violation ||
+        mc.reason != row.reason) {
+      return false;
+    }
+    final entries = mc.getActionLog().entries;
+    if (entries.length != logs.length) return false;
+    for (var i = 0; i < logs.length; i++) {
+      if (!_isSameActionLog(logs[i], entries[i])) return false;
     }
     return true;
   }
 
-  static bool _isSameMomentOrBothNull(DateTime? a, DateTime? b) =>
-      a == null ? b == null : (b != null && a.isAtSameMomentAs(b));
+  /// Writes the Datastore copy of the case, logging failures (see
+  /// [backfillModerationCasesDatastoreFromSql]).
+  Future<void> _tryMirrorModerationCaseToDatastore(String caseId) async {
+    try {
+      await mirrorModerationCaseToDatastore(caseId);
+    } catch (e, st) {
+      _logger.severe(
+        'Failed to update the Datastore copy of ModerationCase "$caseId".',
+        e,
+        st,
+      );
+    }
+  }
+
+  /// Syncs the Datastore [ModerationCase] entities with SQL: writes the
+  /// missing or changed entities.
+  ///
+  /// Entities without a SQL row are only logged and never deleted, as they
+  /// may have been written by an instance that doesn't use SQL yet.
+  ///
+  /// Returns the number of cases that were changed in Datastore.
+  Future<int> backfillModerationCasesDatastoreFromSql() async {
+    var count = 0;
+    final caseIds = (await primaryDatabase.withRetry(
+      (db) => db.moderationCases.select((c) => (c.caseId,)).fetch(),
+    )).toSet();
+    final entityIds = <String>{};
+    await for (final mc in _db.query<ModerationCase>().run()) {
+      entityIds.add(mc.caseId);
+    }
+    for (final caseId in caseIds) {
+      if (await mirrorModerationCaseToDatastore(caseId)) count++;
+    }
+    for (final caseId in entityIds.difference(caseIds)) {
+      _logger.warning(
+        'ModerationCase "$caseId" has no SQL row, keeping the Datastore entity.',
+      );
+    }
+    return count;
+  }
 
   /// Returns a valid [ModerationCaseRow] if it exists.
   /// Returns `null` if [caseId] is `none`.
@@ -1177,25 +1362,27 @@ class AdminBackend {
     return refCase;
   }
 
-  /// Scans datastore and deletes [ModerationCase] entities opened more than 3 years ago.
+  /// Scans SQL and deletes [ModerationCase] entries opened more than 3 years ago.
   Future<void> deleteModerationCases() async {
     final before = clock.ago(days: 3 * 365).toUtc();
 
     /// Querying the cases that were opened before the threshold,
     /// as the resolved timestamp may be null for ongoing cases.
-    final query = _db.query<ModerationCase>()
-      ..filter('opened <', before)
-      ..order('opened');
-    await for (final mc in query.run()) {
-      // sanity check that both timestamps are before the threshold
-      if (mc.opened.isAfter(before)) {
-        continue;
+    final caseIds = await primaryDatabase.withRetry(
+      (db) => db.moderationCases
+          .where((c) => c.openedAt < before.asExpr)
+          .orderBy((c) => [(c.openedAt, Order.ascending)])
+          .select((c) => (c.caseId,))
+          .fetch(),
+    );
+    for (final caseId in caseIds) {
+      _logger.info('Deleting ModerationCase: $caseId');
+      try {
+        await deleteModerationCase(caseId);
+      } on NotFoundException {
+        // deleted concurrently
       }
-      // delete the entity
-      _logger.info('Deleting ModerationCase: ${mc.caseId}');
-      await withRetryTransaction(_db, (tx) async => tx.delete(mc.key));
-      await deleteModerationCaseFromSql(mc.caseId);
-      _logger.info('Deleted ModerationCase: ${mc.caseId}');
+      _logger.info('Deleted ModerationCase: $caseId');
     }
   }
 

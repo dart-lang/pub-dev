@@ -44,32 +44,33 @@ Set the moderated flag on a package version (updating the flag and the timestamp
     final refCase = await adminBackend
         .loadAndVerifyModerationCaseForAdminAction(caseId);
 
+    final valueToSet = switch (state) {
+      'true' => true,
+      'false' => false,
+      _ => null,
+    };
+
     final result = await adminMarkPackageVersionVisibility(
       package,
       version,
       state: state,
       whenUpdating: (tx, v, valueToSet) async {
         v.updateIsModerated(isModerated: valueToSet);
-
-        if (refCase != null) {
-          final mc = await tx.lookupValue<ModerationCase>(
-            adminBackend.moderationCaseKey(refCase.caseId),
-          );
-          mc.addActionLogEntry(
-            ModerationSubject.package(package!, version!).fqn,
-            valueToSet ? ModerationAction.apply : ModerationAction.revert,
-            note,
-          );
-          tx.insert(mc);
-        }
       },
       valueFn: (v) => {
         'isModerated': v.isModerated,
         'moderatedAt': v.moderatedAt?.toIso8601String(),
       },
     );
-    if (refCase != null) {
-      await adminBackend.mirrorModerationCaseToSqlById(refCase.caseId);
+    // The case log is updated after the package version: a failure here can be
+    // repaired by re-running the action.
+    if (refCase != null && valueToSet != null) {
+      await adminBackend.appendModerationActionLog(
+        refCase.caseId,
+        ModerationSubject.package(package!, version!).fqn,
+        valueToSet ? ModerationAction.apply : ModerationAction.revert,
+        note,
+      );
     }
     return result;
   },

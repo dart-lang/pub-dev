@@ -19,7 +19,6 @@ import '../../package/backend.dart';
 import '../../publisher/backend.dart';
 import '../../service/email/email_sender.dart';
 import '../../service/email/email_templates.dart';
-import '../../shared/datastore.dart';
 import '../../shared/exceptions.dart';
 import '../../shared/handlers.dart';
 import '../request_context.dart';
@@ -234,24 +233,20 @@ Future<Message> processReportPageHandler(
     }
   }
 
-  // If the email sending fails, we may have pending [ModerationCase] entities
-  // in the datastore. These would be reviewed and processed manually.
-  final newCase = await withRetryTransaction(dbService, (tx) async {
-    final mc = ModerationCase.init(
-      caseId: caseId,
-      reporterEmail: userEmail!,
-      source: ModerationSource.externalNotification,
-      kind: isAppeal ? ModerationKind.appeal : ModerationKind.notification,
-      status: ModerationStatus.pending,
-      subject: subject.fqn,
-      isSubjectOwner: isSubjectOwner,
-      url: form.url,
-      appealedCaseId: form.caseId,
-    );
-    tx.insert(mc);
-    return mc;
-  });
-  await adminBackend.mirrorModerationCaseToSql(newCase);
+  // If the email sending fails, we may have pending [ModerationCase] entries
+  // in the database. These would be reviewed and processed manually.
+  await adminBackend.createModerationCase(
+    caseId: caseId,
+    reporterEmail: userEmail!,
+    source: ModerationSource.externalNotification,
+    kind: isAppeal ? ModerationKind.appeal : ModerationKind.notification,
+    status: ModerationStatus.pending,
+    subject: subject.fqn,
+    isSubjectOwner: isSubjectOwner,
+    url: form.url,
+    appealedCaseId: form.caseId,
+    openedAt: now,
+  );
 
   final kind = isAppeal ? 'appeal' : 'report';
   final kindLabel = isAppeal ? 'moderation appeal' : 'content policy violation';
@@ -271,7 +266,7 @@ Future<Message> processReportPageHandler(
     createReportPageAdminEmail(
       caseId: caseId,
       kindLabel: kindLabel,
-      userEmail: userEmail!,
+      userEmail: userEmail,
       bodyText: bodyText,
     ),
   );

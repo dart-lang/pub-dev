@@ -5,9 +5,9 @@
 import 'package:pub_dev/account/agent.dart';
 import 'package:pub_dev/admin/backend.dart';
 import 'package:pub_dev/admin/models.dart';
+import 'package:pub_dev/database/schema.dart' show ModerationCaseRowExt;
 import 'package:pub_dev/frontend/handlers/report.dart';
 import 'package:pub_dev/service/email/email_templates.dart';
-import 'package:pub_dev/shared/datastore.dart';
 
 import 'actions.dart';
 
@@ -57,24 +57,18 @@ Returns the fields on the newly created moderation case.
 
     final url = options['url'];
 
-    final mc = await withRetryTransaction(dbService, (tx) async {
-      final mc = ModerationCase.init(
-        caseId: ModerationCase.generateCaseId(),
-        reporterEmail: reporterEmail,
-        source: source,
-        kind: kind,
-        status: ModerationStatus.pending,
-        subject: subject,
-        isSubjectOwner: false,
-        url: url,
-        appealedCaseId: null,
-      );
+    final mc = await adminBackend.createModerationCase(
+      caseId: ModerationCase.generateCaseId(),
+      reporterEmail: reporterEmail,
+      source: source,
+      kind: kind,
+      status: ModerationStatus.pending,
+      subject: subject,
+      isSubjectOwner: false,
+      url: url,
+      appealedCaseId: null,
+    );
 
-      tx.insert(mc);
-      return mc;
-    });
-    await adminBackend.mirrorModerationCaseToSql(mc);
-
-    return mc.toDebugInfo();
+    return mc.toDebugInfo(const []);
   },
 );

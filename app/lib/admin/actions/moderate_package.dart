@@ -38,31 +38,32 @@ Note: the action may take a longer time to complete as the public archive bucket
     final refCase = await adminBackend
         .loadAndVerifyModerationCaseForAdminAction(caseId);
 
+    final valueToSet = switch (state) {
+      'true' => true,
+      'false' => false,
+      _ => null,
+    };
+
     final result = await adminMarkPackageVisibility(
       package,
       state: state,
       whenUpdating: (tx, p, valueToSet) async {
         p.updateIsModerated(isModerated: valueToSet);
-
-        if (refCase != null) {
-          final mc = await tx.lookupValue<ModerationCase>(
-            adminBackend.moderationCaseKey(refCase.caseId),
-          );
-          mc.addActionLogEntry(
-            ModerationSubject.package(package!).fqn,
-            valueToSet ? ModerationAction.apply : ModerationAction.revert,
-            note,
-          );
-          tx.insert(mc);
-        }
       },
       valueFn: (p) => {
         'isModerated': p.isModerated,
         'moderatedAt': p.moderatedAt?.toIso8601String(),
       },
     );
-    if (refCase != null) {
-      await adminBackend.mirrorModerationCaseToSqlById(refCase.caseId);
+    // The case log is updated after the package: a failure here can be
+    // repaired by re-running the action.
+    if (refCase != null && valueToSet != null) {
+      await adminBackend.appendModerationActionLog(
+        refCase.caseId,
+        ModerationSubject.package(package!).fqn,
+        valueToSet ? ModerationAction.apply : ModerationAction.revert,
+        note,
+      );
     }
     return result;
   },

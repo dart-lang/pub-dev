@@ -42,7 +42,7 @@ Future<void> backfillNewFields() async {
   _logger.info('Backfilling package likes in Datastore...');
   await likeBackend.backfillDatastoreFromSql();
 
-  // NOTE: Keep this around until ModerationCase is migrated to SQL.
-  _logger.info('Backfilling moderation cases...');
-  await adminBackend.backfillModerationCasesSqlFromDatastore();
+  // NOTE: Keep this around until the ModerationCase Datastore copy is removed.
+  _logger.info('Backfilling moderation cases in Datastore...');
+  await adminBackend.backfillModerationCasesDatastoreFromSql();
 }
