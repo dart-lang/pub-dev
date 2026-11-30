@@ -126,6 +126,16 @@ class SecurityAdvisoryBackend {
       return null;
     }
 
+    DateTime published;
+    try {
+      published = osv.published != null
+          ? DateTime.parse(osv.published!)
+          : modified;
+    } on FormatException {
+      logger.severe('Failed to parse osv.published: "${osv.published}".');
+      return null;
+    }
+
     final oldAdvisory = await lookupById(osv.id);
     if (oldAdvisory != null && oldAdvisory.modifiedAt.isAtOrAfter(modified)) {
       return oldAdvisory;
@@ -140,20 +150,18 @@ class SecurityAdvisoryBackend {
     ]);
 
     final affectedPackages = osv.affectedPubPackages;
-    final updatedPackages = await _updateLatestAdvisory(
-      osv.id,
-      affectedPackages,
-      syncTime,
-    );
+    // Packages removed from an updated advisory need to be refreshed too.
+    final updatedPackages = await _updateLatestAdvisory(osv.id, {
+      ...affectedPackages,
+      ...?oldAdvisory?.affectedPackages,
+    }, syncTime);
 
     // The packages are updated before the advisory is written: if the SQL write
     // fails, the next sync still sees the old advisory and retries the update.
     final result = await _upsertAdvisory(
       osv,
       affectedPackages,
-      published: osv.published != null
-          ? DateTime.parse(osv.published!)
-          : modified,
+      published: published,
       modified: modified,
       syncTime: syncTime,
     );
@@ -221,14 +229,16 @@ class SecurityAdvisoryBackend {
     });
   }
 
-  /// Sets `latestAdvisory` on the [packageNames] affected by [advisoryId].
+  /// Sets `latestAdvisory` on the [affectedPackageNames] affected by [advisoryId].
   ///
   /// Returns the updated packages by name.
   Future<Map<String, Package>> _updateLatestAdvisory(
     String advisoryId,
-    List<String> packageNames,
+    Iterable<String> affectedPackageNames,
     DateTime syncTime,
   ) async {
+    final packageNames = affectedPackageNames.toSet().toList();
+    if (packageNames.isEmpty) return const {};
     if (packageNames.length > 50) {
       // This is very unlikely to happen, since a security advisory typically
       // affects one or a few packages. We log this to keep an eye out. If
@@ -240,8 +250,8 @@ class SecurityAdvisoryBackend {
       );
       return const {};
     }
-    final updatedPackages = <String, Package>{};
-    await withRetryTransaction(_db, (tx) async {
+    return await withRetryTransaction(_db, (tx) async {
+      final updatedPackages = <String, Package>{};
       final packages = await _lookupAffectedPackages(
         advisoryId,
         packageNames,
@@ -252,9 +262,11 @@ class SecurityAdvisoryBackend {
         pkg.updated = clock.now().toUtc();
         updatedPackages[pkg.name!] = pkg;
       }
-      tx.queueMutations(inserts: packages);
+      if (packages.isNotEmpty) {
+        tx.queueMutations(inserts: packages);
+      }
+      return updatedPackages;
     });
-    return updatedPackages;
   }
 
   Future<void> _postUpdatePackages(Map<String, Package> updatedPackages) async {

@@ -13,6 +13,7 @@ part 'models.g.dart';
 /// Legacy Datastore entity of the security advisory, now stored only in SQL.
 ///
 /// TODO: Remove Datastore entity in a future release.
+@Deprecated('No longer in use.')
 @db.Kind(name: 'SecurityAdvisory', idType: db.IdType.String)
 class SecurityAdvisory extends db.ExpandoModel<String> {}
 
