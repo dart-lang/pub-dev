@@ -12,7 +12,7 @@ import 'package:typed_sql/typed_sql.dart';
 import '../../shared/test_services.dart';
 
 void main() {
-  group('DatastoreStatusProvider', () {
+  group('NeatPeriodicTaskStatusProvider', () {
     Future<NeatTaskStatus?> lookupSqlRow(
       String name, {
       required bool isRuntimeVersioned,
