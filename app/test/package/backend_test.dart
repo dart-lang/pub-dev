@@ -1058,6 +1058,135 @@ void main() {
     },
   );
 
+  group('package admin checks with diverged SQL and Datastore', () {
+    Future<String> userIdOf(String email) async =>
+        (await accountBackend.lookupUserByEmail(email)).userId;
+
+    /// Updates only the Datastore entity of [package] (SQL stays as it was).
+    Future<void> updateDatastoreOnly(
+      String package,
+      void Function(Package p) fn,
+    ) async {
+      final p = (await packageBackend.lookupPackage(package))!;
+      fn(p);
+      await dbService.commit(inserts: [p]);
+    }
+
+    /// Checks both variants of the admin check against the current state.
+    Future<void> expectAdmin(
+      String package,
+      String userId,
+      bool expected,
+    ) async {
+      final entity = (await packageBackend.lookupPackage(package))!;
+      final row = (await packageBackend.lookupPackageRow(package))!;
+      expect(
+        await packageBackend.isPackageAdmin(entity, userId),
+        expected,
+        reason: 'isPackageAdmin',
+      );
+      expect(
+        await packageBackend.isPackageRowAdmin(row, userId),
+        expected,
+        reason: 'isPackageRowAdmin',
+      );
+    }
+
+    testWithProfile(
+      'consistent state: uploader and publisher admin are granted',
+      fn: () async {
+        final adminId = await userIdOf(adminAtPubDevEmail);
+        final userId = await userIdOf(userAtPubDevEmail);
+        await expectAdmin('oxygen', adminId, true);
+        await expectAdmin('oxygen', userId, false);
+        await expectAdmin('neon', adminId, true);
+        await expectAdmin('neon', userId, false);
+      },
+    );
+
+    testWithProfile(
+      'SQL grants, Datastore moderated: denied',
+      fn: () async {
+        final adminId = await userIdOf(adminAtPubDevEmail);
+        for (final name in ['oxygen', 'neon']) {
+          await updateDatastoreOnly(name, (p) {
+            p.isModerated = true;
+            p.moderatedAt = clock.now().toUtc();
+          });
+          final row = (await packageBackend.lookupPackageRow(name))!;
+          expect(row.isModerated, false);
+          expect(await packageBackend.isPackageRowAdmin(row, adminId), false);
+        }
+      },
+    );
+
+    testWithProfile(
+      'SQL grants uploader, Datastore moved to a publisher: denied',
+      fn: () async {
+        final adminId = await userIdOf(adminAtPubDevEmail);
+        // package-publisher-set does not clear the uploaders
+        await updateDatastoreOnly('oxygen', (p) => p.publisherId = 'other.com');
+        final row = (await packageBackend.lookupPackageRow('oxygen'))!;
+        expect(row.publisherId, isNull);
+        expect(await packageBackend.isPackageRowAdmin(row, adminId), false);
+      },
+    );
+
+    testWithProfile(
+      'SQL grants uploader, Datastore removed the uploader: denied',
+      fn: () async {
+        final adminId = await userIdOf(adminAtPubDevEmail);
+        final userId = await userIdOf(userAtPubDevEmail);
+        await updateDatastoreOnly('oxygen', (p) => p.uploaders = [userId]);
+        final row = (await packageBackend.lookupPackageRow('oxygen'))!;
+        expect(await packageBackend.lookupPackageUploaders('oxygen'), [
+          adminId,
+        ]);
+        expect(await packageBackend.isPackageRowAdmin(row, adminId), false);
+      },
+    );
+
+    testWithProfile(
+      'SQL grants publisher admin, Datastore moved to another publisher: denied',
+      fn: () async {
+        final adminId = await userIdOf(adminAtPubDevEmail);
+        await updateDatastoreOnly('neon', (p) => p.publisherId = 'other.com');
+        final row = (await packageBackend.lookupPackageRow('neon'))!;
+        expect(row.publisherId, 'example.com');
+        expect(await packageBackend.isPackageRowAdmin(row, adminId), false);
+      },
+    );
+
+    testWithProfile(
+      'SQL grants publisher admin, Datastore removed from publisher: denied',
+      fn: () async {
+        final adminId = await userIdOf(adminAtPubDevEmail);
+        final userId = await userIdOf(userAtPubDevEmail);
+        await updateDatastoreOnly('neon', (p) {
+          p.publisherId = null;
+          p.uploaders = [userId];
+        });
+        final row = (await packageBackend.lookupPackageRow('neon'))!;
+        expect(row.publisherId, 'example.com');
+        expect(await packageBackend.isPackageRowAdmin(row, adminId), false);
+      },
+    );
+
+    testWithProfile(
+      'SQL denies, Datastore grants: denied',
+      fn: () async {
+        final userId = await userIdOf(userAtPubDevEmail);
+        await updateDatastoreOnly('oxygen', (p) => p.uploaders = [userId]);
+        final row = (await packageBackend.lookupPackageRow('oxygen'))!;
+        expect(
+          await packageBackend.lookupPackageUploaders('oxygen'),
+          isNot(contains(userId)),
+        );
+        expect(await packageBackend.isPackageRowAdmin(row, userId), false);
+      },
+    );
+  });
+
   Future<Set<String>> sqlVersionsOf(String package) async {
     final rows = await primaryDatabase.withRetry(
       (db) => db.packageVersions
