@@ -1104,22 +1104,23 @@ class AdminBackend {
     ModerationAction action,
     String? note,
   ) async {
-    final now = clock.now().toUtc();
     await primaryDatabase.transactWithRetry((db) async {
       if (await db.moderationCases.byKey(caseId).fetch() == null) {
         throw NotFoundException.resource(caseId);
       }
-      final subjectLogs = await db.moderationActionLogs
+      final last = await db.moderationActionLogs
           .where(
             (l) =>
                 l.caseId.equalsValue(caseId) & l.subject.equalsValue(subject),
           )
-          .orderBy((l) => [(l.logId, Order.ascending)])
-          .fetch();
-      final last = subjectLogs.lastOrNull;
+          .orderBy((l) => [(l.logId, Order.descending)])
+          .limit(1)
+          .fetch()
+          .then((l) => l.firstOrNull);
       if (last != null && last.action == action.name && last.note == note) {
         return;
       }
+      final now = clock.now().toUtc();
       await db.moderationActionLogs
           .insertValue(
             caseId: caseId,
@@ -1140,13 +1141,14 @@ class AdminBackend {
   ///
   /// Throws [NotFoundException] if the case doesn't exist.
   Future<void> deleteModerationCase(String caseId) async {
-    final deleted = await primaryDatabase.transactWithRetry((db) async {
-      final row = await db.moderationCases.byKey(caseId).fetch();
-      if (row == null) return false;
-      await db.moderationCases.byKey(caseId).delete().execute();
-      return true;
-    });
-    if (!deleted) {
+    final deleted = await primaryDatabase.transactWithRetry(
+      (db) => db.moderationCases
+          .where((c) => c.caseId.equalsValue(caseId))
+          .delete()
+          .returnDeleted()
+          .executeAndFetch(),
+    );
+    if (deleted.isEmpty) {
       throw NotFoundException.resource(caseId);
     }
     await _tryMirrorModerationCaseToDatastore(caseId);

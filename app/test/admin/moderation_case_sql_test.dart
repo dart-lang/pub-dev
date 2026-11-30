@@ -233,7 +233,7 @@ void main() {
     );
 
     testWithProfile(
-      'resolve derives the status from the action logs of the appealed case',
+      'resolve derives the status from the action logs of the case',
       expectedLogMessages: [
         RegExp(
           r'SHOUT Deleting object from public bucket: ".*/api/archives/oxygen-.*.tar.gz".',

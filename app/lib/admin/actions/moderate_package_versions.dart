@@ -44,12 +44,6 @@ Set the moderated flag on a package version (updating the flag and the timestamp
     final refCase = await adminBackend
         .loadAndVerifyModerationCaseForAdminAction(caseId);
 
-    final valueToSet = switch (state) {
-      'true' => true,
-      'false' => false,
-      _ => null,
-    };
-
     final result = await adminMarkPackageVersionVisibility(
       package,
       version,
@@ -61,17 +55,19 @@ Set the moderated flag on a package version (updating the flag and the timestamp
         'isModerated': v.isModerated,
         'moderatedAt': v.moderatedAt?.toIso8601String(),
       },
+      // The case log is updated right after the package version is stored: a
+      // failure here can be repaired by re-running the action.
+      afterUpdate: (valueToSet) async {
+        if (refCase != null) {
+          await adminBackend.appendModerationActionLog(
+            refCase.caseId,
+            ModerationSubject.package(package!, version!).fqn,
+            valueToSet ? ModerationAction.apply : ModerationAction.revert,
+            note,
+          );
+        }
+      },
     );
-    // The case log is updated after the package version: a failure here can be
-    // repaired by re-running the action.
-    if (refCase != null && valueToSet != null) {
-      await adminBackend.appendModerationActionLog(
-        refCase.caseId,
-        ModerationSubject.package(package!, version!).fqn,
-        valueToSet ? ModerationAction.apply : ModerationAction.revert,
-        note,
-      );
-    }
     return result;
   },
 );
@@ -94,6 +90,10 @@ Future<Map<String, dynamic>> adminMarkPackageVersionVisibility(
 
   /// The debug information to return.
   required Map Function(PackageVersion v) valueFn,
+
+  /// Called right after the updated package version is stored, before the
+  /// post-update triggers.
+  Future<void> Function(bool valueToSet)? afterUpdate,
 }) async {
   InvalidInputException.check(
     package != null && package.isNotEmpty,
@@ -161,6 +161,7 @@ Future<Map<String, dynamic>> adminMarkPackageVersionVisibility(
       return v;
     });
     await packageBackend.mirrorPackageToSql(updatedPackage!, versions: [pv2!]);
+    await afterUpdate?.call(valueToSet);
 
     await triggerPackagePostUpdates(package, exportForceDelete: true).future;
 
