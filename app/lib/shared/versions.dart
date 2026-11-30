@@ -26,8 +26,8 @@ const _acceptedRuntimeVersions = <String>[
   // The current [runtimeVersion].
   '2026.11.26',
   // Fallback runtime versions.
-  '2026.11.20',
   '2026.11.19',
+  '2026.11.17',
 ];
 
 /// Sets the current runtime versions.
