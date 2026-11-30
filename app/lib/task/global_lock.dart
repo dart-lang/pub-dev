@@ -59,8 +59,8 @@ class GlobalLock {
               .subtract(_expiration * 0.5)
               .difference(clock.now().toUtc());
           // always sleep at-least 10% of expiration before refreshing
-          if (delay < _expiration * 0.1) {
-            delay = _expiration * 0.1;
+          if (delay < _minDelayInLoop) {
+            delay = _minDelayInLoop;
           }
           // This logic ensures that we try to refresh when 50% of expiration
           // has passed, at this point we refresh every 10% of expiration. This
@@ -200,6 +200,7 @@ class GlobalLock {
       }
       // Wait for delay or abort
       await abort.future.timeout(delay, onTimeout: () => null);
+      if (abort.isCompleted) break;
 
       state = await _tryClaimOrGet(claimId);
     }

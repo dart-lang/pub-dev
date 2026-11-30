@@ -1614,6 +1614,7 @@ extension TaskDatabaseExt on Database<PrimarySchema> {
   /// Using [oldVersions] (the currently stored values), it skips unchanged rows
   /// and deletes the ones no longer present. Omit it for a package without
   /// prior state.
+  @visibleForTesting
   Future<void> updateTaskVersions(
     String package, {
     required Map<String, PackageVersionStateInfo> versions,
@@ -1672,10 +1673,9 @@ extension TaskDatabaseExt on Database<PrimarySchema> {
     await tasks
         .byKey(runtimeVersion, package)
         .update(
-          (task, set) => set(
-            pendingAt: pendingAt.asExpr,
-            finished: finished == null ? task.finished : finished.asExpr,
-          ),
+          (task, set) => finished == null
+              ? set(pendingAt: pendingAt.asExpr)
+              : set(pendingAt: pendingAt.asExpr, finished: finished.asExpr),
         )
         .execute();
     await updateTaskVersions(
