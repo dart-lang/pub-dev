@@ -694,7 +694,7 @@ class AccountBackend {
   Future<void> updateModeratedFlag(
     String userId,
     bool isModerated, {
-    required Key? refCaseKey,
+    required String? refCaseId,
     required String? moderatedReason,
     required String? note,
   }) async {
@@ -710,20 +710,18 @@ class AccountBackend {
       );
       tx.insert(user);
 
-      if (refCaseKey != null) {
-        final mc = await tx.lookupValue<ModerationCase>(refCaseKey);
-        mc.addActionLogEntry(
-          ModerationSubject.user(user.email!).fqn,
-          isModerated ? ModerationAction.apply : ModerationAction.revert,
-          note,
-        );
-        tx.insert(mc);
-      }
       return user;
     });
     await mirrorUserToSql(user);
-    if (refCaseKey != null) {
-      await adminBackend.mirrorModerationCaseToSqlById(refCaseKey.id as String);
+    // The case log is updated after the user: a failure here can be repaired
+    // by re-running the action.
+    if (refCaseId != null) {
+      await adminBackend.appendModerationActionLog(
+        refCaseId,
+        ModerationSubject.user(user.email!).fqn,
+        isModerated ? ModerationAction.apply : ModerationAction.revert,
+        note,
+      );
     }
     await _expireSessionsForUserId(userId);
     await purgeAccountCache(userId: userId);

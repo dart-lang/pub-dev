@@ -9,9 +9,9 @@ import 'package:pub_dev/shared/datastore.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
 
-/// Expects that the SQL moderation cases and their action logs match the
-/// [ModerationCase] entities.
-Future<void> expectModerationCasesInSqlMatchDatastore() async {
+/// Expects that the [ModerationCase] entities (the Datastore copy) match the
+/// SQL moderation cases and their action logs.
+Future<void> expectModerationCasesInDatastoreMatchSql() async {
   final expectedCases = <String, Map<String, Object?>>{};
   final expectedLogs = <String, List<Map<String, Object?>>>{};
   await for (final mc in dbService.query<ModerationCase>().run()) {

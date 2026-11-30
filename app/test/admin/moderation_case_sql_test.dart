@@ -9,6 +9,7 @@ import 'package:pub_dev/admin/models.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/shared/datastore.dart';
+import 'package:pub_dev/shared/exceptions.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
 
@@ -17,9 +18,9 @@ import '../shared/test_models.dart';
 import '../shared/test_services.dart';
 
 void main() {
-  group('moderation case SQL mirror', () {
+  group('moderation case Datastore mirror', () {
     testWithProfile(
-      'report, moderate, resolve and delete are mirrored',
+      'report, moderate, resolve and delete are mirrored to Datastore',
       expectedLogMessages: [
         RegExp(
           r'SHOUT Deleting object from public bucket: ".*/api/archives/oxygen-.*.tar.gz".',
@@ -35,7 +36,7 @@ void main() {
             ),
           );
         });
-        await expectModerationCasesInSqlMatchDatastore();
+        await expectModerationCasesInDatastoreMatchSql();
         final mc = (await dbService.query<ModerationCase>().run().single);
 
         final api = createPubApiClient(authToken: siteAdminToken);
@@ -52,7 +53,7 @@ void main() {
             ),
           );
         }
-        await expectModerationCasesInSqlMatchDatastore();
+        await expectModerationCasesInDatastoreMatchSql();
         final logs = await primaryDatabase.withRetry(
           (db) => db.moderationActionLogs.fetch(),
         );
@@ -70,13 +71,13 @@ void main() {
             },
           ),
         );
-        await expectModerationCasesInSqlMatchDatastore();
+        await expectModerationCasesInDatastoreMatchSql();
 
         await api.adminInvokeAction(
           'moderation-case-delete',
           AdminInvokeActionArguments(arguments: {'case': mc.caseId}),
         );
-        await expectModerationCasesInSqlMatchDatastore();
+        await expectModerationCasesInDatastoreMatchSql();
         expect(
           await primaryDatabase.withRetry(
             (db) => db.moderationActionLogs.fetch(),
@@ -131,28 +132,17 @@ void main() {
         expect(two[0].compareTo(two[1]), lessThan(0));
 
         // mirroring an up-to-date case is a no-op
-        await adminBackend.mirrorModerationCaseToSqlById(caseId);
+        expect(
+          await adminBackend.mirrorModerationCaseToDatastore(caseId),
+          false,
+        );
         expect(await logIds(), two);
-        await expectModerationCasesInSqlMatchDatastore();
-
-        // a non-append change in Datastore rewrites the tail only
-        await withRetryTransaction(dbService, (tx) async {
-          final mc = await tx.lookupValue<ModerationCase>(
-            adminBackend.moderationCaseKey(caseId),
-          );
-          final log = mc.getActionLog();
-          log.entries.removeLast();
-          mc.setActionLog(log);
-          tx.insert(mc);
-        });
-        await adminBackend.mirrorModerationCaseToSqlById(caseId);
-        expect(await logIds(), one);
-        await expectModerationCasesInSqlMatchDatastore();
+        await expectModerationCasesInDatastoreMatchSql();
       },
     );
 
     testWithProfile(
-      'reading a case mirrors it, missing entity removes the rows',
+      'failed Datastore mirror does not fail the SQL write, backfill repairs it',
       fn: () async {
         final api = createPubApiClient(authToken: siteAdminToken);
         final rs = await api.adminInvokeAction(
@@ -160,26 +150,95 @@ void main() {
           AdminInvokeActionArguments(arguments: {'subject': 'package:oxygen'}),
         );
         final caseId = rs.output['caseId'] as String;
+        expect(await adminBackend.backfillModerationCasesDatastoreFromSql(), 0);
 
-        // SQL row is missing, info restores it
-        await adminBackend.deleteModerationCaseFromSql(caseId);
-        expect(await adminBackend.lookupModerationCaseRow(caseId), isNotNull);
-        await expectModerationCasesInSqlMatchDatastore();
-
-        // Datastore entity is missing, the stale SQL row is removed
+        // missing entity
         await withRetryTransaction(dbService, (tx) async {
           tx.delete(adminBackend.moderationCaseKey(caseId));
         });
-        expect(await adminBackend.lookupModerationCaseRow(caseId), isNull);
+        expect(await adminBackend.backfillModerationCasesDatastoreFromSql(), 1);
+        await expectModerationCasesInDatastoreMatchSql();
+
+        // stale entity
+        await withRetryTransaction(dbService, (tx) async {
+          final mc = await tx.lookupValue<ModerationCase>(
+            adminBackend.moderationCaseKey(caseId),
+          );
+          mc.subject = 'package:other';
+          mc.addActionLogEntry('package:other', ModerationAction.apply, null);
+          tx.insert(mc);
+        });
+        expect(await adminBackend.backfillModerationCasesDatastoreFromSql(), 1);
+        await expectModerationCasesInDatastoreMatchSql();
+
+        // entity without a SQL row is kept
+        await primaryDatabase.withRetry(
+          (db) => db.moderationCases.delete(caseId).execute(),
+        );
+        expect(await adminBackend.backfillModerationCasesDatastoreFromSql(), 0);
+        expect(await adminBackend.lookupModerationCase(caseId), isNotNull);
+      },
+    );
+
+    testWithProfile(
+      'failing action log append is not swallowed',
+      fn: () async {
+        await expectLater(
+          adminBackend.appendModerationActionLog(
+            'missing-case',
+            'package:oxygen',
+            ModerationAction.apply,
+            'note',
+          ),
+          throwsA(isA<NotFoundException>()),
+        );
         expect(
-          await primaryDatabase.withRetry((db) => db.moderationCases.fetch()),
+          await primaryDatabase.withRetry(
+            (db) => db.moderationActionLogs.fetch(),
+          ),
           isEmpty,
         );
       },
     );
 
     testWithProfile(
-      'backfill syncs missing, stale and orphaned rows',
+      'action log append is idempotent only for the same action and note',
+      fn: () async {
+        final mc = await adminBackend.createModerationCase(
+          caseId: 'case-idempotent',
+          reporterEmail: 'reporter@example.com',
+          source: ModerationSource.trustedFlagger,
+          kind: ModerationKind.notification,
+          status: ModerationStatus.pending,
+          subject: 'package:oxygen',
+          isSubjectOwner: false,
+          url: null,
+          appealedCaseId: null,
+        );
+        Future<void> append(ModerationAction a, String? note) => adminBackend
+            .appendModerationActionLog(mc.caseId, 'package:oxygen', a, note);
+        Future<int> count() async =>
+            (await adminBackend.fetchModerationActionLogs(mc.caseId)).length;
+
+        await append(ModerationAction.apply, 'a');
+        await append(ModerationAction.apply, 'a');
+        expect(await count(), 1);
+
+        await append(ModerationAction.apply, 'b');
+        expect(await count(), 2);
+
+        await append(ModerationAction.revert, 'b');
+        expect(await count(), 3);
+      },
+    );
+
+    testWithProfile(
+      'resolve derives the status from the action logs of the case',
+      expectedLogMessages: [
+        RegExp(
+          r'SHOUT Deleting object from public bucket: ".*/api/archives/oxygen-.*.tar.gz".',
+        ),
+      ],
       fn: () async {
         final api = createPubApiClient(authToken: siteAdminToken);
         final rs = await api.adminInvokeAction(
@@ -187,29 +246,36 @@ void main() {
           AdminInvokeActionArguments(arguments: {'subject': 'package:oxygen'}),
         );
         final caseId = rs.output['caseId'] as String;
-        expect(await adminBackend.backfillModerationCasesSqlFromDatastore(), 0);
-
-        await adminBackend.deleteModerationCaseFromSql(caseId);
-        expect(await adminBackend.backfillModerationCasesSqlFromDatastore(), 1);
-        await expectModerationCasesInSqlMatchDatastore();
-
-        // stale row
-        await primaryDatabase.withRetry(
-          (db) => db.moderationCases
-              .where((c) => c.caseId.equalsValue(caseId))
-              .update((c, set) => set(subject: toExpr('package:other')))
-              .execute(),
+        await api.adminInvokeAction(
+          'moderate-package',
+          AdminInvokeActionArguments(
+            arguments: {'case': caseId, 'package': 'oxygen', 'state': 'true'},
+          ),
         );
-        expect(await adminBackend.backfillModerationCasesSqlFromDatastore(), 1);
-        await expectModerationCasesInSqlMatchDatastore();
+        await api.adminInvokeAction(
+          'moderation-case-resolve',
+          AdminInvokeActionArguments(
+            arguments: {
+              'case': caseId,
+              'grounds': 'policy',
+              'violation': 'scope_of_platform_service',
+              'reason': 'This is a long enough reason.',
+            },
+          ),
+        );
+        final row = await adminBackend.lookupModerationCaseRow(caseId);
+        expect(row!.status, ModerationStatus.moderationApplied);
+        expect(row.resolvedAt, isNotNull);
 
-        // row without an entity
-        await withRetryTransaction(dbService, (tx) async {
-          tx.delete(dbService.emptyKey.append(ModerationCase, id: caseId));
-        });
-        expect(await adminBackend.backfillModerationCasesSqlFromDatastore(), 1);
-        expect(await adminBackend.backfillModerationCasesSqlFromDatastore(), 0);
-        await expectModerationCasesInSqlMatchDatastore();
+        // the case is closed
+        await expectLater(
+          api.adminInvokeAction(
+            'moderation-case-resolve',
+            AdminInvokeActionArguments(arguments: {'case': caseId}),
+          ),
+          throwsException,
+        );
+        await expectModerationCasesInDatastoreMatchSql();
       },
     );
   });
