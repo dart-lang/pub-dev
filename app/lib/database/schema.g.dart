@@ -20061,9 +20061,9 @@ final class _$TaskDependency extends TaskDependency {
     ],
     indexes: [
       $ForGeneratedCode.indexDefinition(
-        name: 'currentDependency',
-        sqlName: 'current_dependency',
-        columns: ['runtime_version', 'dependency'],
+        name: 'dependentPackages',
+        sqlName: 'dependent_packages',
+        columns: ['dependency', 'runtime_version', 'package'],
       ),
     ],
     readRow: _$TaskDependency._$fromDatabase,
