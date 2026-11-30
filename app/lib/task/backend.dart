@@ -1203,16 +1203,23 @@ class TaskBackend {
     };
   }
 
+  /// Returns the (cached) finished versions of the [package].
+  Future<FinishedTaskVersions?> _finishedTaskVersions(String package) {
+    return cache
+        .finishedTaskVersions(package)
+        .get(
+          () => _database.withRetry((db) => db._listFinishedVersions(package)),
+        );
+  }
+
   /// Returns the latest version of the [package] which has a finished analysis.
   ///
   /// Returns `null` if no such version exists.
   Future<String?> latestFinishedVersion(String package) async {
     final cachedValue = await cache.latestFinishedVersion(package).get(
       () async {
-        final finished = await _database.withRetry(
-          (db) => db._listFinishedVersions(package),
-        );
-        final bestVersion = finished.versions
+        final finished = await _finishedTaskVersions(package);
+        final bestVersion = finished?.versions
             .map((e) => Version.parse(e.version))
             .latestVersion;
         if (bestVersion != null) {
@@ -1245,11 +1252,7 @@ class TaskBackend {
     String version, {
     bool preferDocsCompleted = false,
   }) async {
-    final cached = await cache
-        .finishedTaskVersions(package)
-        .get(
-          () => _database.withRetry((db) => db._listFinishedVersions(package)),
-        );
+    final cached = await _finishedTaskVersions(package);
     final finishedVersions = cached?.versions;
     if (finishedVersions == null || finishedVersions.isEmpty) {
       return null;
