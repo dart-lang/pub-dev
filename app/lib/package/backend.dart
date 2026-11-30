@@ -1625,9 +1625,18 @@ class PackageBackend {
         return false;
       }
       final entity = await lookupPackage(p.name);
-      return entity != null && entity.containsUploader(userId);
+      return entity != null &&
+          entity.isVisible &&
+          entity.publisherId == null &&
+          entity.containsUploader(userId);
     }
-    return await publisherBackend.isMemberAdminById(publisherId, userId);
+    if (!await publisherBackend.isMemberAdminById(publisherId, userId)) {
+      return false;
+    }
+    final entity = await lookupPackage(p.name);
+    return entity != null &&
+        entity.isVisible &&
+        entity.publisherId == publisherId;
   }
 
   /// Returns the publisher info of a given package.
