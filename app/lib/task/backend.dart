@@ -92,20 +92,9 @@ void registerTaskBackend(TaskBackend backend) =>
 /// The active task backend service.
 TaskBackend get taskBackend => ss.lookup(#_taskBackend) as TaskBackend;
 
-/// Maximum total byte capacity of the per-isolate [HashIndex] LRU cache.
-const _hashIndexIsolateCacheMaxBytes = 48 * 1024 * 1024;
-
-/// In-isolate TTL for `(package, version)` main `blob.index` entries.
-///
-/// Subindex blocks are keyed by immutable `blobId`, whereas `(package, version)`
-/// main indices can advance to a new `blobId` when another instance finishes
-/// re-analyzing the version.
-const _mainHashIndexIsolateCacheTtl = Duration(minutes: 2);
-
 class TaskBackend {
   final PrimaryDatabase _database;
   final Bucket _bucket;
-  final HashIndexLruCache _hashIndexCache;
 
   /// If [stop] has been called to stop background processes.
   ///
@@ -123,16 +112,7 @@ class TaskBackend {
   DeleteInstancesState _deleteInstancesState = DeleteInstancesState.init();
   CreateInstancesState _createInstanesState = CreateInstancesState.init();
 
-  TaskBackend(
-    this._database,
-    this._bucket, {
-    @visibleForTesting
-    int hashIndexCacheMaxBytes = _hashIndexIsolateCacheMaxBytes,
-  }) : _hashIndexCache = HashIndexLruCache(maxBytes: hashIndexCacheMaxBytes);
-
-  /// Exposes the per-isolate [HashIndex] LRU cache for tests.
-  @visibleForTesting
-  HashIndexLruCache get debugHashIndexCache => _hashIndexCache;
+  TaskBackend(this._database, this._bucket);
 
   /// Start continuous background processes for scheduling of tasks.
   ///
@@ -861,7 +841,6 @@ class TaskBackend {
     String package, {
     Iterable<String> versions = const [],
   }) async {
-    _hashIndexCache.removePackage(package);
     await Future.wait([
       cache.taskPackageStatus(package).purge(),
       cache.latestFinishedVersion(package).purge(),
@@ -882,10 +861,8 @@ class TaskBackend {
     String package,
     String version,
   ) async {
-    final cacheKey = 'index:$package/$version';
-    var hashIndex = _hashIndexCache.lookup(cacheKey);
-    if (hashIndex == null) {
-      hashIndex = await cache.taskResultIndex(package, version).get(() async {
+    final hashIndex = await cache.taskResultIndex(package, version).get(
+      () async {
         // Don't try to load index if we don't consider the version for analysis.
         final status = await packageStatus(package);
         if (!status.versions.containsKey(version)) {
@@ -902,15 +879,8 @@ class TaskBackend {
           runtimeVersion: status.runtimeVersion,
         );
         return index ?? HashIndex.empty();
-      });
-      if (hashIndex != null && hashIndex.blobId.isNotEmpty) {
-        _hashIndexCache.put(
-          cacheKey,
-          hashIndex,
-          ttl: _mainHashIndexIsolateCacheTtl,
-        );
-      }
-    }
+      },
+    );
     return hashIndex == null ? null : _blobIndexReader(hashIndex);
   }
 
@@ -925,11 +895,7 @@ class TaskBackend {
     int start,
     int end,
   ) async {
-    final cacheKey = 'subindex:$blobId/$subindex';
-    if (_hashIndexCache.lookup(cacheKey) case final cached?) {
-      return cached;
-    }
-    final loaded = await cache.taskResultSubindex(blobId, subindex).get(() async {
+    return await cache.taskResultSubindex(blobId, subindex).get(() async {
       final bytes = await _readFromBucket(
         blobId,
         offset: start,
@@ -948,10 +914,6 @@ class TaskBackend {
       }
       return subHashIndex;
     });
-    if (loaded != null) {
-      _hashIndexCache.put(cacheKey, loaded);
-    }
-    return loaded;
   }
 
   /// Loads and verifies a hash index.
@@ -1796,93 +1758,6 @@ extension TaskDatabaseExt on Database<PrimarySchema> {
           .byKey(runtimeVersion, package, token)
           .delete()
           .execute();
-    }
-  }
-}
-
-final class _CachedHashIndex {
-  final HashIndex index;
-  final int byteLength;
-  final DateTime? expiresAt;
-
-  _CachedHashIndex({
-    required this.index,
-    required this.byteLength,
-    this.expiresAt,
-  });
-}
-
-/// Byte-bounded per-isolate LRU cache of parsed [HashIndex] blocks.
-@visibleForTesting
-final class HashIndexLruCache {
-  final int _maxBytes;
-  final _entries = <String, _CachedHashIndex>{};
-  var _currentBytes = 0;
-
-  /// Creates an LRU cache bounded to [maxBytes] total index bytes.
-  ///
-  /// The [maxBytes] must be non-negative.
-  HashIndexLruCache({required int maxBytes})
-    : _maxBytes = RangeError.checkNotNegative(maxBytes, 'maxBytes');
-
-  /// Total byte length of all entries currently stored in this cache.
-  int get currentBytes => _currentBytes;
-
-  /// Cached entry keys in least-recently-used to most-recently-used order.
-  Iterable<String> get keys => _entries.keys;
-
-  /// Looks up [key], promoting it to most-recently-used when present and
-  /// unexpired, or returning `null` on a miss or expired entry.
-  HashIndex? lookup(String key) {
-    final entry = _entries.remove(key);
-    if (entry == null) return null;
-    if (entry.expiresAt case final expiresAt?
-        when !clock.now().isBefore(expiresAt)) {
-      _currentBytes -= entry.byteLength;
-      return null;
-    }
-    // Re-insert at the tail to mark as most-recently used.
-    _entries[key] = entry;
-    return entry.index;
-  }
-
-  /// Stores [index] under [key] with an optional [ttl], evicting
-  /// least-recently-used entries until [currentBytes] is at most `maxBytes`.
-  void put(String key, HashIndex index, {Duration? ttl}) {
-    if (_entries.remove(key) case final previous?) {
-      _currentBytes -= previous.byteLength;
-    }
-    final byteLength = index.asBytes().length;
-    if (byteLength > _maxBytes) return;
-    final expiresAt = ttl == null ? null : clock.now().add(ttl);
-    _entries[key] = _CachedHashIndex(
-      index: index,
-      byteLength: byteLength,
-      expiresAt: expiresAt,
-    );
-    _currentBytes += byteLength;
-    while (_currentBytes > _maxBytes && _entries.isNotEmpty) {
-      final oldestKey = _entries.keys.first;
-      final evicted = _entries.remove(oldestKey)!;
-      _currentBytes -= evicted.byteLength;
-    }
-  }
-
-  /// Removes [key] from the cache if present.
-  void remove(String key) {
-    if (_entries.remove(key) case final removed?) {
-      _currentBytes -= removed.byteLength;
-    }
-  }
-
-  /// Removes all main-index entries (`index:<package>/*`) for [package].
-  void removePackage(String package) {
-    final prefix = 'index:$package/';
-    final keysToRemove = _entries.keys
-        .where((k) => k.startsWith(prefix))
-        .toList();
-    for (final key in keysToRemove) {
-      remove(key);
     }
   }
 }
