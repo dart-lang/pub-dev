@@ -72,6 +72,15 @@ final _log = Logger('pub.task.backend');
 /// Larger content will be still served, but not from the cache.
 const _gzippedTaskResultCacheSizeThreshold = 1 * 1024 * 1024;
 
+/// Maximum gzipped length of `doc/index.json` cached in Redis.
+///
+/// Large generated SDK packages (`googleapis`, `pulumi_gcp`, `pulumi_aws`, etc.)
+/// have 1–6 MiB gzipped `doc/index.json` files that dartdoc search fetches on
+/// every documentation session; other large task outputs (such as
+/// `doc/package.tar.gz` and media assets) remain capped at
+/// [_gzippedTaskResultCacheSizeThreshold].
+const _gzippedIndexJsonCacheSizeThreshold = 8 * 1024 * 1024;
+
 final gzippedUtf8JsonCodec = json.fuse(utf8).fuse(gzip);
 
 /// Register a [CloudCompute] pool for task workers in the current
@@ -953,7 +962,10 @@ class TaskBackend {
       return null;
     }
 
-    if (bytes.length < _gzippedTaskResultCacheSizeThreshold) {
+    final cacheSizeThreshold = path == 'doc/index.json'
+        ? _gzippedIndexJsonCacheSizeThreshold
+        : _gzippedTaskResultCacheSizeThreshold;
+    if (bytes.length < cacheSizeThreshold) {
       await cacheEntry.set(bytes);
     }
     return bytes;
