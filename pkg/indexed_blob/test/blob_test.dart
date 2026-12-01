@@ -221,6 +221,46 @@ void main() {
       containsAll(['README.md', 'hello.txt', 'file-0.txt', 'file-9999.txt']),
     );
     expect(allPaths.toSet().length, allPaths.length, reason: 'no duplicates');
+
+    // A caching `readSubindex` callback avoids repeated blob reads for
+    // lookups hitting the same subindex block.
+    final subindexCache = <int, HashIndex>{};
+    var subindexBlobLoads = 0;
+    var contentBlobLoads = 0;
+    final cachedReader = BlobIndexReader.fromBytes(
+      pair.index.asBytes(),
+      (start, end) async {
+        contentBlobLoads++;
+        return blobBytes.sublist(start, end);
+      },
+      readSubindex: (subindex, start, end) async {
+        if (subindexCache[subindex] case final cached?) {
+          return cached;
+        }
+        subindexBlobLoads++;
+        return subindexCache[subindex] = HashIndex(
+          blobBytes.sublist(start, end),
+        );
+      },
+    );
+
+    expect(await cachedReader.fetch('hello.txt'), equals([1, 2, 3, 4, 5]));
+    expect(subindexBlobLoads, 1);
+    expect(contentBlobLoads, 1);
+
+    // Repeating the lookup hits `subindexCache` without calling `readBlob` for
+    // the subindex block.
+    expect(await cachedReader.lookup('hello.txt'), isNotNull);
+    expect(subindexBlobLoads, 1);
+    expect(contentBlobLoads, 1);
+
+    // Listing all files warms remaining subindices once, then reuses them.
+    final listedPaths = await cachedReader.listFiles().toList();
+    expect(listedPaths.length, 100002);
+    final warmSubindexLoads = subindexBlobLoads;
+    expect(warmSubindexLoads, greaterThan(1));
+    await cachedReader.listFiles().drain<void>();
+    expect(subindexBlobLoads, warmSubindexLoads);
   });
 
   test('duplicate path throws', () async {
