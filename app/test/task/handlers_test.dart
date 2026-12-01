@@ -2,8 +2,11 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:_pub_shared/data/admin_api.dart';
 import 'package:_pub_shared/data/package_api.dart' show UploadInfo;
@@ -334,6 +337,112 @@ void main() {
         await expectNotFoundResponse(await issueGet(v1Path));
         await expectNotFoundResponse(await issueHttp('HEAD', v1Path));
         expect((await issueGet(v2Path)).statusCode, 200);
+      },
+    );
+
+    testWithProfile(
+      'yields to Timer queue between slices when inflating >64 KiB non-gzip responses',
+      testProfile: _profile,
+      fn: () async {
+        // Generate incompressible data so compressed payloads exceed 64 KiB
+        // (`_syncGzipDecodeMaxBytes`).
+        final rng = Random(42);
+        final randomBytes = Uint8List.fromList(
+          List<int>.generate(192 * 1024, (_) => rng.nextInt(256)),
+        );
+        final largeJsonString = json.encode({
+          'payload': base64.encode(randomBytes),
+        });
+        final largeJsonGz = Uint8List.fromList(
+          gzip.encode(utf8.encode(largeJsonString)),
+        );
+        final largeWebpGz = Uint8List.fromList(gzip.encode(randomBytes));
+        expect(largeJsonGz.length, greaterThan(64 * 1024));
+        expect(largeWebpGz.length, greaterThan(64 * 1024));
+
+        await taskBackend.backfillAndProcessAllPackages((payload) async {
+          for (final v in payload.versions) {
+            final api = createPubApiClient(authToken: v.token);
+            final uploadInfo = await api.taskUploadResult(
+              payload.package,
+              v.version,
+            );
+            final client = http.Client();
+            try {
+              final output = await BlobIndexPair.build(uploadInfo.blobId, (
+                addFile,
+              ) async {
+                await addFile(
+                  'resources/gen/large.webp',
+                  Stream.value(largeWebpGz),
+                );
+                await addFile('doc/index.json', Stream.value(largeJsonGz));
+                await addFile(
+                  'log.txt',
+                  Stream.value(gzip.encode(utf8.encode('ok'))),
+                );
+              });
+              await _upload(
+                client,
+                uploadInfo.blob,
+                () => Stream.value(output.blob),
+                output.blob.length,
+                filename: uploadInfo.blobId,
+              );
+              await _upload(
+                client,
+                uploadInfo.index,
+                () => Stream.value(output.index.asBytes()),
+                output.index.asBytes().length,
+                filename: 'blob.index',
+                contentType: 'application/json',
+              );
+            } finally {
+              client.close();
+            }
+            await api.taskUploadFinished(payload.package, v.version);
+          }
+        });
+
+        Future<Uint8List> readAssertingTimerYield(String path) async {
+          final response = await issueGet(path);
+          expect(response.statusCode, 200);
+          expect(response.headers['Content-Encoding'], isNull);
+          expect(response.headers['Vary'], 'Accept-Encoding');
+
+          var timerScheduled = false;
+          var timerFiredMidStream = false;
+          var sawChunkAfterTimer = false;
+          final builder = BytesBuilder(copy: false);
+          await for (final chunk in response.read()) {
+            builder.add(chunk);
+            if (!timerScheduled) {
+              timerScheduled = true;
+              Timer.run(() {
+                timerFiredMidStream = true;
+              });
+            } else if (timerFiredMidStream) {
+              sawChunkAfterTimer = true;
+            }
+          }
+          expect(
+            sawChunkAfterTimer,
+            isTrue,
+            reason:
+                'Expected $path inflation to yield to Timer queue between slices',
+          );
+          return builder.takeBytes();
+        }
+
+        final decodedJson = await readAssertingTimerYield(
+          '/documentation/oxygen/2.0.0/index.json',
+        );
+        expect(utf8.decode(decodedJson), equals(largeJsonString));
+
+        final decodedWebp = await readAssertingTimerYield(
+          '/packages/oxygen/versions/2.0.0/gen-res/gen/large.webp',
+        );
+        expect(decodedWebp, equals(randomBytes));
       },
     );
   });
