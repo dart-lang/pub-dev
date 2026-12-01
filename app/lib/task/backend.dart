@@ -77,7 +77,7 @@ const _gzippedTaskResultCacheSizeThreshold = 1 * 1024 * 1024;
 /// Large generated SDK packages (`googleapis`, `pulumi_gcp`, `pulumi_aws`, etc.)
 /// have 1–6 MiB gzipped `doc/index.json` files that dartdoc search fetches on
 /// every documentation session; other large task outputs (such as
-/// `doc/package.tar.gz` and media assets) remain capped at
+/// `doc/package.tar.gz` and media assets) are capped at
 /// [_gzippedTaskResultCacheSizeThreshold].
 const _gzippedIndexJsonCacheSizeThreshold = 8 * 1024 * 1024;
 
