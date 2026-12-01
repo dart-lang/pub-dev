@@ -914,6 +914,11 @@ class TaskBackend {
     return hashIndex == null ? null : _blobIndexReader(hashIndex);
   }
 
+  /// Fetches and caches secondary index block [subindex] spanning
+  /// `[start, end)` in [blobId].
+  ///
+  /// Returns `null` if the blob slice is missing or its header `blobId` does
+  /// not match [blobId].
   Future<HashIndex?> _taskResultSubindex(
     String blobId,
     int subindex,
