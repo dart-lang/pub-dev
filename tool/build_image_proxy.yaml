@@ -12,19 +12,14 @@ steps:
     script: |
       #!/usr/bin/env bash
       set -x
-      if [[ "$PROJECT_ID" == "dartlang-pub" ]]; then
-        if [[ ! "$TAG_NAME" =~ ^image-proxy-[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-          echo "Production ($PROJECT_ID) only deploys release tags matching image-proxy-<X.Y.Z>, got: $TAG_NAME"
-          exit 1
-        fi
-      elif [[ "$PROJECT_ID" == "dartlang-pub-dev" ]]; then
-        if [[ ! "$TAG_NAME" =~ ^image-proxy-[0-9]+\.[0-9]+\.[0-9]+-dev$ ]]; then
-          echo "Staging ($PROJECT_ID) only deploys staging tags matching image-proxy-<X.Y.Z>-dev, got: $TAG_NAME"
-          exit 1
-        fi
-      else
-        echo "Only deploy from dartlang-pub or dartlang-pub-dev, got: $PROJECT_ID"
-        exit 1
+      if [[ "$PROJECT_ID" != dartlang-pub  && "$PROJECT_ID" != dartlang-pub-dev ]]; then
+        echo 'Only deploy from the dartlang-pub project'
+        exit 1;
+      fi
+      if [[ ! "$TAG_NAME" =~ ^image-proxy-.*$ ]]; then
+        echo 'This script is only intended for use on image_proxy-<version> tags'
+        echo 'Current tag': $TAG_NAME
+        exit 1;
       fi
       docker build -t us-central1-docker.pkg.dev/$PROJECT_ID/image-proxy/image-proxy:$TAG_NAME . --file pkg/image_proxy/Dockerfile
       docker push us-central1-docker.pkg.dev/$PROJECT_ID/image-proxy/image-proxy:$TAG_NAME
@@ -51,7 +46,7 @@ steps:
       set -x
       gcloud run deploy image-proxy-server \
         --image="us-central1-docker.pkg.dev/$PROJECT_ID/image-proxy/image-proxy:$TAG_NAME" \
-        --region=us-central1
+        --region=us-central1 \
     env:
       - 'PROJECT_ID=$PROJECT_ID'
       - 'TAG_NAME=$TAG_NAME'

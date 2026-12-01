@@ -17,54 +17,46 @@ import 'package:shelf/shelf_io.dart';
 
 import 'prohibited_addresses.dart';
 
-/// Cloud Logging severity levels emitted on `stdout`.
 enum Severity {
-  info('INFO'),
-  notice('NOTICE'),
-  warning('WARNING'),
-  error('ERROR');
+  notice,
+  info,
+  warning,
+  error;
 
-  /// The uppercase Cloud Logging severity string.
-  final String label;
-
-  const Severity(this.label);
+  String get name {
+    switch (this) {
+      case Severity.notice:
+        return 'NOTICE';
+      case Severity.warning:
+        return 'WARNING';
+      case Severity.error:
+        return 'ERROR';
+      case Severity.info:
+        return 'INFO';
+    }
+  }
 }
 
-/// Writes a structured JSON log entry to `stdout`.
 void log(String message, {Severity severity = Severity.notice}) {
-  final object = {'severity': severity.label, 'message': message};
+  final object = {'severity': severity.name, 'message': message};
   stdout.writeln(json.encode(object));
 }
 
-/// Whether the proxy is running under unit tests (`IMAGE_PROXY_TESTING=true`).
 bool isTesting = Platform.environment['IMAGE_PROXY_TESTING'] == 'true';
 
-/// Per-attempt deadline covering DNS lookup, TCP/TLS handshake, response
-/// headers, redirects, and body download.
-Duration timeoutDelay = Duration(seconds: isTesting ? 1 : 5);
-
-/// Overall deadline across all retry attempts for a single incoming request.
-Duration totalTimeoutDelay = Duration(seconds: isTesting ? 3 : 12);
-
-const String _successCacheControl =
-    'public, max-age=3600, stale-while-revalidate=300';
-const String _upstreamErrorCacheControl = 'public, max-age=300';
-const String _malformedPathCacheControl = 'public, max-age=3600';
-const String _expiredUrlCacheControl = 'public, max-age=86400';
+Duration timeoutDelay = Duration(seconds: isTesting ? 1 : 8);
 
 /// The keys we currently allow the url to be signed with.
 Map<int, Uint8List> _allowedKeys = {};
 
 DateTime _lastAllowedKeysUpdate = DateTime.fromMillisecondsSinceEpoch(0);
 
-/// Returns the active map of UTC midnight epoch milliseconds to daily HMAC keys.
 Future<Map<int, Uint8List>> get allowedKeys async {
   await updateAllowedKeys();
   return _allowedKeys;
 }
 
 // Inspired by https://github.com/atmos/camo/blob/master/server.coffee#L39.
-/// Standard security response headers attached to every proxy response.
 Map<String, String> securityHeaders = {
   'X-Frame-Options': 'deny',
   'X-XSS-Protection': '1; mode=block',
@@ -74,22 +66,11 @@ Map<String, String> securityHeaders = {
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
 };
 
-Map<String, String> _responseHeaders({
-  String? cacheControl,
-  String? contentType,
-  String? contentEncoding,
-}) => {
-  'Cache-Control': ?cacheControl,
-  'content-type': ?contentType,
-  'content-encoding': ?contentEncoding,
-  ...securityHeaders,
-};
-
-/// Ensures that [allowedKeys] contains keys for today and the two surrounding
+/// Ensure that [allowedKeys] contains keys for today and the two surrounding
 /// days.
 Future<void> updateAllowedKeys() async {
   final now = DateTime.timestamp();
-  if (now.difference(_lastAllowedKeysUpdate) < const Duration(minutes: 5)) {
+  if (now.difference(_lastAllowedKeysUpdate) < Duration(minutes: 5)) {
     return;
   }
   final yesterday = DateTime.utc(now.year, now.month, now.day - 1);
@@ -116,14 +97,13 @@ Future<void> updateAllowedKeys() async {
 
 auth.AuthClient? _apiClient;
 
-/// Returns the authenticated HTTP client used for Cloud KMS calls.
+/// The client used for communicating with the google apis.
 Future<AuthClient> authClient() async {
   return (_apiClient ??= await retry(() async {
     return await auth.clientViaApplicationDefaultCredentials(scopes: []);
   }))!;
 }
 
-/// Computes a deterministic mock daily HMAC key for [timestamp] in tests.
 Future<Uint8List> getDailySecretMock(int timestamp) async {
   return hmacSign(
     utf8.encode('fake secret'),
@@ -131,7 +111,7 @@ Future<Uint8List> getDailySecretMock(int timestamp) async {
   );
 }
 
-/// Requests a derived HMAC key corresponding to [timestamp] from Cloud KMS.
+/// Requests a derived hmac key corresponding to [timestamp].
 Future<Uint8List> getDailySecret(int timestamp) async {
   final api = kms.CloudKMSApi(await authClient());
   final response = await api
@@ -149,90 +129,67 @@ Future<Uint8List> getDailySecret(int timestamp) async {
 
 bool _constantTimeEquals(Uint8List a, Uint8List b) {
   if (a.length != b.length) return false;
-  var answer = true;
+  bool answer = true;
   for (var i = 0; i < a.length; i++) {
     answer &= a[i] == b[i];
   }
   return answer;
 }
 
-Uint8List? _tryDecodeBase64Signature(String encoded) {
-  try {
-    return base64.decode(base64.normalize(encoded));
-  } on FormatException {
-    return null;
-  }
-}
-
-/// The HTTP client used for requesting external images.
-///
-/// Uses raw `dart:io` [HttpClient] so `autoUncompress` can be disabled.
+// The client used for requesting the images.
+// Using raw dart:io client such that we can disable autoUncompress.
 final HttpClient client = HttpClient()
   ..autoUncompress = false
-  ..connectionTimeout = const Duration(seconds: 5)
-  ..idleTimeout = const Duration(seconds: 15);
+  ..connectionTimeout = Duration(seconds: 10)
+  ..idleTimeout = Duration(seconds: 15);
 
-/// Maximum allowed proxied image payload size (10 MiB).
-final int maxImageSize = 1024 * 1024 * 10;
+final maxImageSize = 1024 * 1024 * 10; // At most 10 MB.
 
-/// Handles incoming image proxy requests.
-///
-/// Cacheable negative status codes (`404` and `410`) are returned for broken
-/// upstream images, invalid target URLs, malformed paths, and expired daily
-/// signatures so Cloud CDN caches negative results at the edge without
-/// inflating load-balancer `5xx` metrics.
 Future<shelf.Response> handler(shelf.Request request) async {
   try {
-    if (request.method != 'GET' && request.method != 'HEAD') {
-      return shelf.Response(
-        HttpStatus.methodNotAllowed,
-        body: 'Unsupported method',
-        headers: _responseHeaders(cacheControl: 'no-store'),
+    if (request.method != 'GET') {
+      return shelf.Response.notFound(
+        'Unsupported method',
+        headers: securityHeaders,
       );
     }
     final segments = request.url.pathSegments;
     if (segments.length != 3) {
-      return shelf.Response.notFound(
-        'malformed request, ${segments.length} should be of the form <base64(hmac(url,daily_secret))>/<date>/<urlencode(url)>',
-        headers: _responseHeaders(cacheControl: _malformedPathCacheControl),
+      return shelf.Response.badRequest(
+        body:
+            'malformed request, ${segments.length} should be of the form <base64(hmac(url,daily_secret))>/<date>/<urlencode(url)>',
+        headers: securityHeaders,
       );
     }
-    final signature = _tryDecodeBase64Signature(segments[0]);
-    if (signature == null) {
-      return shelf.Response.notFound(
-        'malformed request, could not decode mac signature',
-        headers: _responseHeaders(cacheControl: _malformedPathCacheControl),
+    final Uint8List signature;
+    try {
+      signature = base64Decode(segments[0]);
+    } on FormatException catch (_) {
+      return shelf.Response.badRequest(
+        body: 'malformed request, could not decode mac signature',
+        headers: securityHeaders,
       );
     }
     final date = int.tryParse(segments[1]);
     if (date == null) {
-      return shelf.Response.notFound(
-        'malformed request, missing date',
-        headers: _responseHeaders(cacheControl: _malformedPathCacheControl),
+      return shelf.Response.badRequest(
+        body: 'malformed request, missing date',
+        headers: securityHeaders,
       );
     }
-    final keys = await allowedKeys;
-    final secret = keys[date];
+    final secret = (await allowedKeys)[date];
     if (secret == null) {
-      final earliestAllowedDate = keys.keys.reduce((a, b) => a < b ? a : b);
-      if (date < earliestAllowedDate) {
-        return shelf.Response(
-          HttpStatus.gone,
-          body: 'malformed request, proxy url expired',
-          headers: _responseHeaders(cacheControl: _expiredUrlCacheControl),
-        );
-      }
       return shelf.Response.badRequest(
         body: 'malformed request, proxy url expired',
-        headers: _responseHeaders(cacheControl: 'no-store'),
+        headers: securityHeaders,
       );
     }
 
     final imageUrl = segments[2];
     if (imageUrl.length > 1024) {
-      return shelf.Response.notFound(
-        'proxied url too long',
-        headers: _responseHeaders(cacheControl: _malformedPathCacheControl),
+      return shelf.Response.badRequest(
+        body: 'proxied url too long',
+        headers: securityHeaders,
       );
     }
     final imageUrlBytes = utf8.encode(imageUrl);
@@ -244,9 +201,15 @@ Future<shelf.Response> handler(shelf.Request request) async {
     try {
       parsedImageUrl = Uri.parse(imageUrl);
     } on FormatException catch (e) {
-      return shelf.Response.notFound(
-        'Malformed proxied url $e',
-        headers: _responseHeaders(cacheControl: _malformedPathCacheControl),
+      return shelf.Response.badRequest(
+        body: 'Malformed proxied url $e',
+        headers: securityHeaders,
+      );
+    }
+    if (!(await _isAllowedDestination(parsedImageUrl))) {
+      return shelf.Response.badRequest(
+        body: 'Prohibited proxied destination url',
+        headers: securityHeaders,
       );
     }
 
@@ -258,62 +221,25 @@ Future<shelf.Response> handler(shelf.Request request) async {
         String? contentEncoding,
       })
     >
-    makeRequest(
-      Uri url, {
-      required DateTime attemptDeadline,
-      int redirectCount = 0,
-    }) async {
-      Duration remainingTime() {
-        final remaining = attemptDeadline.difference(DateTime.timestamp());
-        if (remaining <= Duration.zero) {
-          throw RequestTimeoutException('No response');
-        }
-        return remaining;
-      }
-
+    makeRequest(Uri url, {int redirectCount = 0}) async {
+      stderr.writeln('Requesting $url');
       if (redirectCount > 10) {
         throw RedirectException('Too many redirects.');
       }
-      final isAllowed = await _isAllowedDestination(url).timeout(
-        remainingTime(),
-        onTimeout: () => throw RequestTimeoutException('No response'),
-      );
-      if (!isAllowed) {
-        throw ProhibitedDestinationException(
-          redirectCount == 0
-              ? 'Prohibited proxied destination url'
-              : 'Prohibited redirect destination url.',
-        );
-      }
-
-      final requestFuture = client.getUrl(url);
-      HttpClientRequest? upstreamRequest;
+      final request = await client.getUrl(url);
+      final timeout = Timer(timeoutDelay, () {
+        request.abort(RequestTimeoutException('No response'));
+      });
       HttpClientResponse? response;
-      Timer? abortTimer;
-      var completed = false;
       try {
-        upstreamRequest = await requestFuture.timeout(
-          remainingTime(),
-          onTimeout: () {
-            unawaited(requestFuture.then((r) => r.abort(), onError: (_) {}));
-            throw RequestTimeoutException('No response');
-          },
+        request.headers.add(
+          'user-agent',
+          'Image proxy for pub.dev. See https://github.com/dart-lang/pub-dev/pkg/image-proxy. If you have any issues, contact support@pub.dev.',
         );
-        abortTimer = Timer(remainingTime(), () {
-          upstreamRequest?.abort(RequestTimeoutException('No response'));
-        });
-        upstreamRequest.headers.set(
-          HttpHeaders.userAgentHeader,
-          'Image proxy for pub.dev. See https://github.com/dart-lang/pub-dev/tree/main/pkg/image_proxy. If you have any issues, contact support@pub.dev.',
-        );
-        upstreamRequest.followRedirects = false;
-        response = await upstreamRequest.close().timeout(
-          remainingTime(),
-          onTimeout: () => throw RequestTimeoutException('No response'),
-        );
+        request.followRedirects = false;
+        response = await request.close();
         if (response.isRedirect) {
-          await response.listen((_) {}).cancel();
-          completed = true;
+          await response.listen((_) => null).cancel();
           final location = response.headers.value(HttpHeaders.locationHeader);
           if (location == null) {
             throw RedirectException('No location header in redirect.');
@@ -324,133 +250,109 @@ Future<shelf.Response> handler(shelf.Request request) async {
           } on FormatException {
             throw RedirectException('Malformed redirect location.');
           }
-          abortTimer.cancel();
+          if (!(await _isAllowedDestination(redirectUrl))) {
+            throw RedirectException('Prohibited redirect destination url.');
+          }
           return await makeRequest(
             redirectUrl,
-            attemptDeadline: attemptDeadline,
             redirectCount: redirectCount + 1,
           );
         }
         switch (response.statusCode) {
           case final int statusCode && >= 500 && < 600:
             throw ServerSideException(statusCode: statusCode);
-          case final int statusCode && >= 400 && < 500:
-            throw ClientSideException(statusCode: statusCode);
           case final int statusCode && >= 300 && < 400:
-            throw RedirectException('Unhandled redirect status $statusCode.');
+            throw ServerSideException(statusCode: statusCode);
         }
         final contentLength = response.contentLength;
         if (contentLength != -1 && contentLength > maxImageSize) {
           throw TooLargeException();
         }
-        final body =
-            await readAllBytes(
-              response,
-              contentLength == -1 ? maxImageSize : contentLength,
-            ).timeout(
-              remainingTime(),
-              onTimeout: () => throw RequestTimeoutException('No response'),
-            );
-        completed = true;
         return (
           statusCode: response.statusCode,
-          body: body,
-          contentType: response.headers.value(HttpHeaders.contentTypeHeader),
-          contentEncoding: response.headers.value(
-            HttpHeaders.contentEncodingHeader,
-          ),
+          body:
+              await readAllBytes(
+                response,
+                contentLength == -1 ? maxImageSize : contentLength,
+              ).timeout(
+                timeoutDelay,
+                onTimeout: () {
+                  throw RequestTimeoutException('No response');
+                },
+              ),
+          contentType: response.headers.value('content-type'),
+          contentEncoding: response.headers.value('content-encoding'),
         );
       } finally {
-        abortTimer?.cancel();
-        if (!completed) {
-          try {
-            upstreamRequest?.abort();
-          } catch (_) {}
-          try {
-            await response?.listen((_) {}).cancel();
-          } catch (_) {}
-        }
+        timeout.cancel();
+        try {
+          // Attempt closing resources
+          request.abort();
+          await response?.listen((_) => null).cancel();
+        } catch (_) {}
       }
-    }
-
-    shelf.Response upstreamFailure(String body, {String? logDetail}) {
-      if (logDetail != null) {
-        log(
-          'Upstream fetch failed for ${parsedImageUrl.authority}: $logDetail',
-          severity: Severity.info,
-        );
-      }
-      return shelf.Response.notFound(
-        body,
-        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
-      );
     }
 
     try {
-      final (:statusCode, :body, :contentType, :contentEncoding) =
-          await retry(
-            maxDelay: const Duration(seconds: 1),
-            maxAttempts: 2,
-            () => makeRequest(
-              parsedImageUrl,
-              attemptDeadline: DateTime.timestamp().add(timeoutDelay),
-            ),
-            retryIf: (e) =>
-                (e is SocketException &&
-                    !e.message.startsWith('Failed host lookup:')) ||
-                e is HttpException ||
-                e is ServerSideException,
-          ).timeout(
-            totalTimeoutDelay,
-            onTimeout: () => throw RequestTimeoutException('No response'),
-          );
+      final (:statusCode, :body, :contentType, :contentEncoding) = await retry(
+        maxDelay: timeoutDelay,
+        maxAttempts: isTesting ? 2 : 8,
+        () => makeRequest(parsedImageUrl),
+        retryIf: (e) =>
+            e is SocketException ||
+            e is HttpException ||
+            e is ServerSideException,
+      );
 
       return shelf.Response(
         statusCode,
         body: body,
-        headers: _responseHeaders(
-          cacheControl: _successCacheControl,
-          contentType: contentType,
-          contentEncoding: contentEncoding,
-        ),
+        headers: {
+          'Cache-control': 'max-age=3600, public',
+          'content-type': ?contentType,
+          'content-encoding': ?contentEncoding,
+          ...securityHeaders,
+        },
       );
-    } on ProhibitedDestinationException catch (e) {
-      return upstreamFailure(e.message, logDetail: e.message);
     } on TooLargeException {
-      return upstreamFailure('Image too large', logDetail: 'Image too large');
-    } on RedirectException catch (e) {
-      return upstreamFailure(e.message, logDetail: e.message);
-    } on RequestTimeoutException catch (e) {
-      return upstreamFailure(e.message, logDetail: 'Timed out');
-    } on ServerSideException catch (e) {
-      return upstreamFailure(
-        'Failed to retrieve image. Status code ${e.statusCode}',
-        logDetail: 'HTTP ${e.statusCode}',
+      return shelf.Response.badRequest(
+        body: 'Image too large',
+        headers: securityHeaders,
       );
-    } on ClientSideException catch (e) {
-      return upstreamFailure(
-        'Failed to retrieve image. Status code ${e.statusCode}',
-        logDetail: 'HTTP ${e.statusCode}',
+    } on RedirectException catch (e) {
+      return shelf.Response.badRequest(
+        body: e.message,
+        headers: securityHeaders,
+      );
+    } on RequestTimeoutException catch (e) {
+      return shelf.Response.badRequest(
+        body: e.message,
+        headers: securityHeaders,
+      );
+    } on ServerSideException catch (e) {
+      return shelf.Response.badRequest(
+        body: 'Failed to retrieve image. Status code ${e.statusCode}',
+        headers: securityHeaders,
       );
     } on TlsException catch (e) {
-      return upstreamFailure(
-        'Failed to retrieve image. TLS error: ${e.message}',
-        logDetail: 'TLS error (${e.runtimeType}): ${e.message}',
+      return shelf.Response.badRequest(
+        body: 'Failed to retrieve image. TLS error: ${e.message}',
+        headers: securityHeaders,
       );
     } on HttpException catch (e) {
-      return upstreamFailure(
-        'Failed to retrieve image. ${e.message}',
-        logDetail: 'HttpException: ${e.message}',
+      return shelf.Response.badRequest(
+        body: 'Failed to retrieve image. ${e.message}',
+        headers: securityHeaders,
       );
     } on SocketException catch (e) {
-      return upstreamFailure(
-        'Failed to retrieve image. ${e.message}',
-        logDetail: 'SocketException: ${e.message}',
+      return shelf.Response.badRequest(
+        body: 'Failed to retrieve image. ${e.message}',
+        headers: securityHeaders,
       );
-    } on IOException catch (e) {
-      return upstreamFailure(
-        'Failed to retrieve image.',
-        logDetail: 'IOException (${e.runtimeType}): $e',
+    } on IOException {
+      return shelf.Response.badRequest(
+        body: 'Failed to retrieve image.',
+        headers: securityHeaders,
       );
     }
   } catch (e, st) {
@@ -462,8 +364,7 @@ Future<shelf.Response> handler(shelf.Request request) async {
   }
 }
 
-/// Starts the HTTP server listening on `IMAGE_PROXY_PORT`, `PORT`, or `8080`.
-Future<void> main(List<String> args) async {
+void main(List<String> args) async {
   final server = await serve(
     handler,
     InternetAddress.anyIPv6,
@@ -477,51 +378,31 @@ Future<void> main(List<String> args) async {
   log('Serving image proxy on port ${server.port}');
 }
 
-/// Thrown when an upstream image exceeds [maxImageSize].
-final class TooLargeException implements Exception {
+class TooLargeException implements Exception {
   TooLargeException();
 }
 
-/// Thrown when an upstream server responds with a `5xx` status code.
-final class ServerSideException implements Exception {
-  final int statusCode;
+class ServerSideException implements Exception {
+  int statusCode;
   ServerSideException({required this.statusCode});
 }
 
-/// Thrown when an upstream server responds with a `4xx` status code.
-final class ClientSideException implements Exception {
-  final int statusCode;
-  ClientSideException({required this.statusCode});
-}
-
-/// Thrown when an upstream redirect chain is invalid or exceeds 10 hops.
-final class RedirectException implements Exception {
-  final String message;
+class RedirectException implements Exception {
+  String message;
   RedirectException(this.message);
 }
 
-/// Thrown when a destination URL resolves to a prohibited host or IP range.
-final class ProhibitedDestinationException implements Exception {
-  final String message;
-  ProhibitedDestinationException(this.message);
-}
-
-/// Thrown when fetching an upstream image exceeds [timeoutDelay] or
-/// [totalTimeoutDelay].
-final class RequestTimeoutException implements Exception {
-  final String message;
+class RequestTimeoutException implements Exception {
+  String message;
   RequestTimeoutException(this.message);
 }
 
-/// Computes the HMAC-SHA256 digest of [imageUrlBytes] under [key].
 Uint8List hmacSign(Uint8List key, Uint8List imageUrlBytes) {
   return Hmac(sha256, key).convert(imageUrlBytes).bytes as Uint8List;
 }
 
-/// Reads all bytes from [stream], throwing [TooLargeException] if total length
-/// exceeds [maxBytes].
 Future<Uint8List> readAllBytes(Stream<List<int>> stream, int maxBytes) async {
-  final builder = BytesBuilder(copy: false);
+  final builder = BytesBuilder();
 
   await for (final chunk in stream) {
     if (builder.length + chunk.length > maxBytes) {
@@ -539,16 +420,15 @@ Future<Uint8List> readAllBytes(Stream<List<int>> stream, int maxBytes) async {
 ///    port (`1..65535`), and no `%` or trailing dot in the hostname (e.g.
 ///    `img.shields.io.` or `metadata.google.internal.`). URL fragments (such as
 ///    `#gh-dark-mode-only`) are permitted.
-/// 2. Rejects internal hostnames such as `metadata.google.internal`,
-///    `.internal` suffixes, `.local` suffixes (mDNS), and `169.254.169.254`.
-/// 3. Rejects `localhost` and `.localhost` hostnames unless [isTesting] is
-///    enabled.
-/// 4. Resolves the host of [url] via DNS and rejects the destination if any
-///    resolved IP address matches [isProhibitedAddress] (allowing loopback
-///    addresses when [isTesting] is `true`).
+/// 2. Rejects internal hostnames such as `metadata.google.internal`, `.internal` suffixes,
+///    `.local` suffixes (mDNS), and cloud metadata IP string `169.254.169.254`.
+/// 3. Rejects `localhost` and `.localhost` hostnames unless isTesting is enabled.
+/// 4. Resolves the host of [url] via DNS and rejects the destination if any resolved IP address
+///    matches [isProhibitedAddress]. When isTesting is `true`, loopback IP addresses
+///    are permitted so unit tests can run against local test servers.
 ///
-/// Propagates [SocketException] when DNS resolution fails so broken domains
-/// fail immediately without attempting a second lookup in [HttpClient.getUrl].
+/// If DNS resolution throws a [SocketException], this function returns `true` so that
+/// the caller's HTTP client can attempt connection and throw its expected DNS error.
 Future<bool> _isAllowedDestination(Uri url) async {
   if (!(url.isScheme('http') || url.isScheme('https'))) {
     return false;
@@ -574,18 +454,19 @@ Future<bool> _isAllowedDestination(Uri url) async {
       return false;
     }
   }
-  final addresses = await InternetAddress.lookup(host);
-  if (addresses.isEmpty) {
-    return false;
-  }
-  for (final address in addresses) {
-    if (isProhibitedAddress(address)) {
-      if (isTesting && address.isLoopback) {
-        // Allow loopback in unit tests.
-      } else {
-        return false;
+  try {
+    final addresses = await InternetAddress.lookup(host);
+    for (final address in addresses) {
+      if (isProhibitedAddress(address)) {
+        if (isTesting && address.isLoopback) {
+          // Allow loopback in unit tests
+        } else {
+          return false;
+        }
       }
     }
+  } on SocketException {
+    // If DNS lookup fails, allow through so client.getUrl throws expected DNS error
   }
   return true;
 }
