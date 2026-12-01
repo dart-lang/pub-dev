@@ -2,6 +2,8 @@ Important changes to data models, configuration, and migrations between each
 AppEngine version, listed here to ease deployment and troubleshooting.
 
 ## Next Release (replace with git tag when deployed)
+
+## `20261201t104800-all`
  * Bump runtimeVersion to `2026.11.26`.
  * Upgraded runtime Dart SDK to `3.14.1`
  * Upgraded stable Dart analysis SDK to `3.14.1`
