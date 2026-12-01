@@ -340,7 +340,7 @@ void main() {
     );
 
     testWithProfile(
-      'inflates >512 KiB non-gzip responses off-isolate while preserving Content-Length',
+      'inflates >512 KiB non-gzip responses concurrently while preserving Content-Length',
       testProfile: _profile,
       fn: () async {
         // Generate incompressible data so compressed payloads exceed 512 KiB

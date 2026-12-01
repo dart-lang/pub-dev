@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show gzip;
 import 'dart:isolate';
@@ -338,6 +337,9 @@ final _gunzipIsolatePool = Pool(2);
 
 /// Compressed byte threshold above which non-gzip responses are inflated via
 /// [Isolate.run] rather than synchronously on the HTTP isolate.
+///
+/// At typical 5–10x text compression ratios, 512 KiB compressed inflates in a
+/// few milliseconds.
 const _inlineGzipDecodeMaxBytes = 512 * 1024;
 
 Future<List<int>> _decompressResponseBodyIfNeeded(
