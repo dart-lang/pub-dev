@@ -2,7 +2,6 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -341,24 +340,23 @@ void main() {
     );
 
     testWithProfile(
-      'yields to Timer queue between slices when inflating >64 KiB non-gzip responses',
+      'inflates >512 KiB non-gzip responses off-isolate while preserving Content-Length',
       testProfile: _profile,
       fn: () async {
-        // Generate incompressible data so compressed payloads exceed 64 KiB
-        // (`_syncGzipDecodeMaxBytes`).
+        // Generate incompressible data so compressed payloads exceed 512 KiB
+        // (`_inlineGzipDecodeMaxBytes`).
         final rng = Random(42);
         final randomBytes = Uint8List.fromList(
-          List<int>.generate(192 * 1024, (_) => rng.nextInt(256)),
+          List<int>.generate(560 * 1024, (_) => rng.nextInt(256)),
         );
         final largeJsonString = json.encode({
           'payload': base64.encode(randomBytes),
         });
-        final largeJsonGz = Uint8List.fromList(
-          gzip.encode(utf8.encode(largeJsonString)),
-        );
+        final largeJsonBytes = utf8.encode(largeJsonString);
+        final largeJsonGz = Uint8List.fromList(gzip.encode(largeJsonBytes));
         final largeWebpGz = Uint8List.fromList(gzip.encode(randomBytes));
-        expect(largeJsonGz.length, greaterThan(64 * 1024));
-        expect(largeWebpGz.length, greaterThan(64 * 1024));
+        expect(largeJsonGz.length, greaterThan(512 * 1024));
+        expect(largeWebpGz.length, greaterThan(512 * 1024));
 
         await taskBackend.backfillAndProcessAllPackages((payload) async {
           for (final v in payload.versions) {
@@ -404,45 +402,34 @@ void main() {
           }
         });
 
-        Future<Uint8List> readAssertingTimerYield(String path) async {
-          final response = await issueGet(path);
-          expect(response.statusCode, 200);
-          expect(response.headers['Content-Encoding'], isNull);
-          expect(response.headers['Vary'], 'Accept-Encoding');
+        // Issue 4 concurrent non-gzip requests exceeding `Pool(2)` concurrency
+        // and verify `Content-Length` and decoded payloads are preserved.
+        final responses = await Future.wait([
+          issueGet('/documentation/oxygen/2.0.0/index.json'),
+          issueGet('/packages/oxygen/versions/2.0.0/gen-res/gen/large.webp'),
+          issueGet('/documentation/oxygen/2.0.0/index.json'),
+          issueGet('/packages/oxygen/versions/2.0.0/gen-res/gen/large.webp'),
+        ]);
 
-          var timerScheduled = false;
-          var timerFiredMidStream = false;
-          var sawChunkAfterTimer = false;
-          final builder = BytesBuilder(copy: false);
-          await for (final chunk in response.read()) {
-            builder.add(chunk);
-            if (!timerScheduled) {
-              timerScheduled = true;
-              Timer.run(() {
-                timerFiredMidStream = true;
-              });
-            } else if (timerFiredMidStream) {
-              sawChunkAfterTimer = true;
-            }
-          }
-          expect(
-            sawChunkAfterTimer,
-            isTrue,
-            reason:
-                'Expected $path inflation to yield to Timer queue between slices',
-          );
-          return builder.takeBytes();
+        for (final i in [0, 2]) {
+          final res = responses[i];
+          expect(res.statusCode, 200);
+          expect(res.headers['Content-Encoding'], isNull);
+          expect(res.headers['Vary'], 'Accept-Encoding');
+          expect(res.contentLength, largeJsonBytes.length);
+          final body = await res.read().expand((c) => c).toList();
+          expect(utf8.decode(body), equals(largeJsonString));
         }
 
-        final decodedJson = await readAssertingTimerYield(
-          '/documentation/oxygen/2.0.0/index.json',
-        );
-        expect(utf8.decode(decodedJson), equals(largeJsonString));
-
-        final decodedWebp = await readAssertingTimerYield(
-          '/packages/oxygen/versions/2.0.0/gen-res/gen/large.webp',
-        );
-        expect(decodedWebp, equals(randomBytes));
+        for (final i in [1, 3]) {
+          final res = responses[i];
+          expect(res.statusCode, 200);
+          expect(res.headers['Content-Encoding'], isNull);
+          expect(res.headers['Vary'], 'Accept-Encoding');
+          expect(res.contentLength, randomBytes.length);
+          final body = await res.read().expand((c) => c).toList();
+          expect(body, equals(randomBytes));
+        }
       },
     );
   });
