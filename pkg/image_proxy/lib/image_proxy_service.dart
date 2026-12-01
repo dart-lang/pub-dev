@@ -263,7 +263,7 @@ Future<shelf.Response> handler(shelf.Request request) async {
       final requestFuture = client.getUrl(url);
       HttpClientRequest? upstreamRequest;
       HttpClientResponse? response;
-      var completed = false;
+      var responseListened = false;
       try {
         upstreamRequest = await requestFuture.timeout(
           connectTimeout,
@@ -283,8 +283,8 @@ Future<shelf.Response> handler(shelf.Request request) async {
           onTimeout: () => throw RequestTimeoutException('No response'),
         );
         if (response.isRedirect) {
-          await response.listen((_) => null).cancel();
-          completed = true;
+          responseListened = true;
+          await response.listen(null).cancel();
           final location = response.headers.value(HttpHeaders.locationHeader);
           if (location == null) {
             throw RedirectException('No location header in redirect.');
@@ -307,15 +307,12 @@ Future<shelf.Response> handler(shelf.Request request) async {
           throw TooLargeException();
         }
         final bodyTimeout = remainingTime();
-        final body =
-            await readAllBytes(
-              response,
-              contentLength == -1 ? maxImageSize : contentLength,
-            ).timeout(
-              bodyTimeout,
-              onTimeout: () => throw RequestTimeoutException('No response'),
-            );
-        completed = true;
+        responseListened = true;
+        final body = await readAllBytes(
+          response,
+          contentLength == -1 ? maxImageSize : contentLength,
+          timeout: bodyTimeout,
+        );
         return (
           statusCode: response.statusCode,
           body: body,
@@ -323,12 +320,12 @@ Future<shelf.Response> handler(shelf.Request request) async {
           contentEncoding: response.headers.value('content-encoding'),
         );
       } finally {
-        if (!completed) {
+        if (!responseListened) {
           try {
             upstreamRequest?.abort();
           } catch (_) {}
           try {
-            await response?.listen((_) => null).cancel();
+            await response?.listen(null).cancel();
           } catch (_) {}
         }
       }
@@ -450,16 +447,55 @@ Uint8List hmacSign(Uint8List key, Uint8List imageUrlBytes) {
   return Hmac(sha256, key).convert(imageUrlBytes).bytes as Uint8List;
 }
 
-Future<Uint8List> readAllBytes(Stream<List<int>> stream, int maxBytes) async {
+/// Buffers all bytes from [stream] up to [maxBytes].
+///
+/// Throws a [TooLargeException] if [stream] emits more than [maxBytes] bytes.
+/// Throws a [RequestTimeoutException] if [timeout] elapses before [stream]
+/// completes, canceling the subscription immediately.
+Future<Uint8List> readAllBytes(
+  Stream<List<int>> stream,
+  int maxBytes, {
+  Duration? timeout,
+}) async {
   final builder = BytesBuilder();
-
-  await for (final chunk in stream) {
-    if (builder.length + chunk.length > maxBytes) {
-      throw TooLargeException();
-    }
-    builder.add(chunk);
+  final completer = Completer<Uint8List>();
+  late final StreamSubscription<List<int>> subscription;
+  Timer? timer;
+  if (timeout != null) {
+    timer = Timer(timeout, () {
+      if (!completer.isCompleted) {
+        completer.completeError(RequestTimeoutException('No response'));
+        unawaited(subscription.cancel().catchError((_) {}));
+      }
+    });
   }
-  return builder.takeBytes();
+  subscription = stream.listen(
+    (chunk) {
+      if (builder.length + chunk.length > maxBytes) {
+        timer?.cancel();
+        if (!completer.isCompleted) {
+          completer.completeError(TooLargeException());
+        }
+        unawaited(subscription.cancel().catchError((_) {}));
+        return;
+      }
+      builder.add(chunk);
+    },
+    onError: (Object error, StackTrace stackTrace) {
+      timer?.cancel();
+      if (!completer.isCompleted) {
+        completer.completeError(error, stackTrace);
+      }
+    },
+    onDone: () {
+      timer?.cancel();
+      if (!completer.isCompleted) {
+        completer.complete(builder.takeBytes());
+      }
+    },
+    cancelOnError: true,
+  );
+  return await completer.future;
 }
 
 /// Verifies whether [url] is a safe destination for proxying.
