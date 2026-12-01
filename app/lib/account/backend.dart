@@ -297,7 +297,11 @@ class AccountBackend {
     );
   }
 
-  Future<UserRow> _updateUserEmail(UserRow user, String email) async {
+  Future<UserRow> _updateUserEmail(
+    UserRow user,
+    String email, {
+    String? exceptSessionId,
+  }) async {
     email = email.toLowerCase();
     final u = await withRetryTransaction(_db, (tx) async {
       final u = await tx.lookupValue<User>(
@@ -311,25 +315,8 @@ class AccountBackend {
     });
     await mirrorUserToSql(u);
     await _emailCache[u.userId].purge();
-    await _updateSessionsEmailForUserId(u.userId, email);
+    await _expireSessionsForUserId(u.userId, exceptSessionId: exceptSessionId);
     return (await lookupUserById(u.userId))!;
-  }
-
-  /// Updates the cached email on all active sessions for [userId].
-  Future<void> _updateSessionsEmailForUserId(
-    String userId,
-    String email,
-  ) async {
-    final updatedSessions = await primaryDatabase.withRetry(
-      (db) => db.userSessions
-          .where((session) => session.userId.equalsValue(userId))
-          .update((_, set) => set(email: email.asExpr))
-          .returnUpdated()
-          .executeAndFetch(),
-    );
-    for (final session in updatedSessions) {
-      await cache.userSessionData(session.sessionId).purgeAndRepeat();
-    }
   }
 
   /// Returns a [UserRow] for the authenticated service account.
@@ -357,7 +344,10 @@ class AccountBackend {
   ///   field and return the entity.
   /// Otherwise (e.g. multiple entities with the same email, or data inconsistency)
   /// the method will return `null`.
-  Future<UserRow?> _lookupOrCreateUserByOauthUserId(AuthResult auth) async {
+  Future<UserRow?> _lookupOrCreateUserByOauthUserId(
+    AuthResult auth, {
+    String? exceptSessionId,
+  }) async {
     final emptyKey = _db.emptyKey;
     final authEmail = auth.email.toLowerCase();
 
@@ -366,7 +356,11 @@ class AccountBackend {
     // transaction.
     final user = await _lookupUserByOauthUserId(auth.oauthUserId);
     if (user != null && user.email != authEmail && authEmail.isNotEmpty) {
-      return await _updateUserEmail(user, authEmail);
+      return await _updateUserEmail(
+        user,
+        authEmail,
+        exceptSessionId: exceptSessionId,
+      );
     }
     if (user != null) {
       return user;
@@ -518,7 +512,10 @@ class AccountBackend {
         'oauthUserId=${profile.oauthUserId}.',
       );
     }
-    final user = await _lookupOrCreateUserByOauthUserId(effectiveProfile);
+    final user = await _lookupOrCreateUserByOauthUserId(
+      effectiveProfile,
+      exceptSessionId: sessionId,
+    );
     if (user == null || user.isModerated || user.isDeleted) {
       throw AuthenticationException.failed();
     }
@@ -839,8 +836,12 @@ class AccountBackend {
     );
   }
 
-  /// Scans for all sessions the user has, and invalidates them all.
-  Future<void> _expireSessionsForUserId(String userId) async {
+  /// Scans for all sessions the user has, and invalidates them (except
+  /// [exceptSessionId] when provided).
+  Future<void> _expireSessionsForUserId(
+    String userId, {
+    String? exceptSessionId,
+  }) async {
     final sessionIds = await primaryDatabase.withRetry(
       (db) => db.userSessions
           .where((session) => session.userId.equalsValue(userId))
@@ -848,6 +849,7 @@ class AccountBackend {
           .fetch(),
     );
     for (final sessionId in sessionIds) {
+      if (sessionId == exceptSessionId) continue;
       await _expireSession(sessionId);
     }
   }

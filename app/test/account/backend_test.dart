@@ -493,7 +493,7 @@ void main() {
           expect(session2.userId, userId);
           expect(session2.email, 'new@gmail.com');
 
-          // User row, _emailCache, and other active sessions are all updated.
+          // User row and _emailCache are updated; other active sessions are expired.
           final user = await accountBackend.lookupUserById(userId);
           expect(user!.email, 'new@gmail.com');
           expect(
@@ -506,10 +506,25 @@ void main() {
             userId,
           );
           expect(
-            (await accountBackend.getSessionData(
-              sessionOther.sessionId,
-            ))?.email,
-            'new@gmail.com',
+            await accountBackend.getSessionData(sessionOther.sessionId),
+            isNull,
+          );
+
+          // An email change observed via bearer-token auth expires all web sessions.
+          await accountBackend.withBearerToken(
+            createFakeServiceAccountToken(
+              email: 'cli-renamed@gmail.com',
+              audience: activeConfiguration.pubClientAudience,
+              oauthUserId: oauthUserId,
+            ),
+            () async {
+              final agent = await requireAuthenticatedClient();
+              expect(agent.displayId, 'cli-renamed@gmail.com');
+            },
+          );
+          expect(
+            await accountBackend.getSessionData(session2.sessionId),
+            isNull,
           );
         },
       );
