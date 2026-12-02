@@ -17,9 +17,9 @@ final _logger = Logger('backfill_new_fields');
 /// CHANGELOG.md must be updated with the new fields, and the next
 /// release could remove the backfill from here.
 Future<void> backfillNewFields() async {
-  // NOTE: Keep this around until User is migrated to use SQL.
-  _logger.info('Backfilling users...');
-  await accountBackend.backfillSqlFromDatastore();
+  // NOTE: Keep this around until the User Datastore copy is removed.
+  _logger.info('Backfilling users in Datastore...');
+  await accountBackend.backfillDatastoreFromSql();
 
   // NOTE: Keep this around until Publisher and PublisherMember are migrated to use SQL.
   _logger.info('Backfilling publishers and publisher members...');

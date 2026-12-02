@@ -149,25 +149,16 @@ class UserMerger {
   /// Migrates data for User merge.
   Future<void> mergeUser(String fromUserId, String toUserId) async {
     _logger.info('Merging User: $fromUserId -> $toUserId');
-    final fromUserKey = _db.emptyKey.append(User, id: fromUserId);
-    final toUserKey = _db.emptyKey.append(User, id: toUserId);
-    final fromUser = await _db.lookupOrNull<User>(fromUserKey);
-    InvalidInputException.checkNotNull(fromUser, 'fromUser');
-    final toUser = await _db.lookupOrNull<User>(toUserKey);
-    InvalidInputException.checkNotNull(toUser, 'toUser');
-    final fromUserMapping = fromUser!.oauthUserId == null
-        ? null
-        : await _db.lookupOrNull<OAuthUserID>(
-            _db.emptyKey.append(OAuthUserID, id: fromUser.oauthUserId),
-          );
-    final toUserMapping = toUser!.oauthUserId == null
-        ? null
-        : await _db.lookupOrNull<OAuthUserID>(
-            _db.emptyKey.append(OAuthUserID, id: toUser.oauthUserId),
-          );
-
-    // Making sure that the user exists in SQL.
-    await accountBackend.mirrorUserToSql(toUser);
+    // Making sure that both users exist in SQL (copied from Datastore if
+    // needed).
+    InvalidInputException.checkNotNull(
+      await accountBackend.ensureUserInSql(fromUserId),
+      'fromUser',
+    );
+    InvalidInputException.checkNotNull(
+      await accountBackend.ensureUserInSql(toUserId),
+      'toUser',
+    );
 
     // Package
     await _processConcurrently(
@@ -252,26 +243,7 @@ class UserMerger {
     // AuditLogRecord: replace the user id in SQL
     await auditBackend.replaceUserIdInSqlRecords(fromUserId, toUserId);
 
-    final mergedUser = await withRetryTransaction(_db, (tx) async {
-      final u = await _db.lookupValue<User>(toUserKey);
-      if (toUser.created!.isAfter(fromUser.created!)) {
-        u.created = fromUser.created;
-      }
-      if (toUserMapping == null) {
-        u.oauthUserId = null;
-      }
-      if (fromUserMapping?.userId == toUserId) {
-        u.oauthUserId = fromUserMapping!.oauthUserId;
-      }
-      tx.insert(u);
-      tx.delete(fromUserKey);
-      if (fromUserMapping?.userId == fromUserId) {
-        tx.delete(fromUserMapping!.key);
-      }
-      return u;
-    });
-    await accountBackend.mirrorUserToSql(mergedUser);
-    await accountBackend.deleteUserMirrorFromSql(fromUserId);
+    await accountBackend.mergeUserRows(fromUserId, toUserId);
 
     await purgeAccountCache(userId: fromUserId);
     await purgeAccountCache(userId: toUserId);

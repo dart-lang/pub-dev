@@ -244,32 +244,8 @@ class AdminBackend {
     }
   }
 
-  Future<void> _markUserDeleted(UserRow user) async {
-    final u = await withRetryTransaction(_db, (tx) async {
-      final u = await tx.lookupValue<User>(
-        _db.emptyKey.append(User, id: user.userId),
-      );
-      final deleteKeys = <Key>[];
-      if (user.oauthUserId != null) {
-        final mappingKey = _db.emptyKey.append(
-          OAuthUserID,
-          id: user.oauthUserId,
-        );
-        final mapping = await tx.lookupOrNull<OAuthUserID>(mappingKey);
-        if (mapping != null) {
-          deleteKeys.add(mappingKey);
-        }
-      }
-
-      u
-        ..oauthUserId = null
-        ..created = null
-        ..isDeleted = true;
-      tx.queueMutations(inserts: [u], deletes: deleteKeys);
-      return u;
-    });
-    await accountBackend.mirrorUserToSql(u);
-  }
+  Future<void> _markUserDeleted(UserRow user) =>
+      accountBackend.markUserDeleted(user.userId);
 
   /// Removes the package from the Datastore and updates other related
   /// entities. It is safe to call [removePackage] on an already removed

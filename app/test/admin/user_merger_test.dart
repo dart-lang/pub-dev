@@ -75,7 +75,9 @@ void main() {
     'packages and versions when the target user is missing from SQL',
     fn: () async {
       final user = await accountBackend.lookupUserByEmail('user@pub.dev');
-      await accountBackend.deleteUserMirrorFromSql(user.userId);
+      await primaryDatabase.withRetry(
+        (db) => db.users.delete(user.userId).execute(),
+      );
 
       await _corruptAndFix();
 
