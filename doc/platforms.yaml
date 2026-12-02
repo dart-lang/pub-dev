@@ -6,7 +6,7 @@ platforms:
 #  homepage: https://example.com/foo
 #  # first-party      -> Supported in the Dart and/or Flutter SDKs directly
 #  # endorsed-partner -> ???
-#  # third-party      -> Registered here with minimal oblications
+#  # third-party      -> Registered here with minimal obligations
 #  status: first-party | endorsed-partner | third-party
 #  flutter:
 #    # JSON schema for flutter.plugin.platform.foo
