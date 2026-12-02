@@ -5,9 +5,7 @@ platforms:
 #    Foo OS by fooware.
 #  homepage: https://example.com/foo
 #  # first-party      -> Supported in the Dart and/or Flutter SDKs directly
-#  # endorsed-partner -> ???
-#  # third-party      -> Registered here with minimal obligations
-#  status: first-party | endorsed-partner | third-party
+#  status: first-party
 #  flutter:
 #    # JSON schema for flutter.plugin.platform.foo
 #    schema: True
