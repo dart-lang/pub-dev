@@ -2,9 +2,12 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'package:clock/clock.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/publisher/backend.dart';
+import 'package:pub_dev/publisher/models.dart';
+import 'package:pub_dev/shared/datastore.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
 
@@ -106,6 +109,112 @@ void main() {
         await publisherBackend.mirrorPublisherToSql('example.com');
 
         await expectPublisherInSqlMatchesDatastore('example.com');
+      },
+    );
+  });
+
+  group('Publisher SQL-first writes', () {
+    testWithProfile(
+      'SQL changes are copied to Datastore',
+      fn: () async {
+        await publisherBackend.mirrorPublisherToSql('example.com');
+        await primaryDatabase.transactWithRetry((db) async {
+          await db.publishers
+              .byKey('example.com')
+              .update(
+                (_, set) => set(
+                  description: 'sql-first'.asExpr,
+                  updatedAt: clock
+                      .now()
+                      .toUtc()
+                      .add(const Duration(minutes: 1))
+                      .asExpr,
+                ),
+              )
+              .execute();
+        });
+
+        await publisherBackend.mirrorPublisherToDatastore('example.com');
+
+        await expectPublisherInSqlMatchesDatastore('example.com');
+        final p = await dbService.lookupValue<Publisher>(
+          dbService.emptyKey.append(Publisher, id: 'example.com'),
+        );
+        expect(p.description, 'sql-first');
+      },
+    );
+
+    testWithProfile(
+      'SQL removal is copied to Datastore',
+      fn: () async {
+        await publisherBackend.mirrorPublisherToSql('example.com');
+        await publisherBackend.deletePublisher('example.com');
+
+        await expectPublisherInSqlMatchesDatastore('example.com');
+        expect(
+          await dbService.lookupOrNull<Publisher>(
+            dbService.emptyKey.append(Publisher, id: 'example.com'),
+          ),
+          isNull,
+        );
+      },
+    );
+
+    testWithProfile(
+      'newer Datastore state is imported before the SQL write',
+      fn: () async {
+        final key = dbService.emptyKey.append(Publisher, id: 'example.com');
+        final p = await dbService.lookupValue<Publisher>(key);
+        p
+          ..description = 'from-datastore'
+          ..updated = p.updated!.add(const Duration(seconds: 1));
+        await dbService.commit(inserts: [p]);
+
+        await publisherBackend.setPublisherModerated(
+          'example.com',
+          isModerated: true,
+        );
+
+        final row = await primaryDatabase.withRetry(
+          (db) => db.publishers.byKey('example.com').fetch(),
+        );
+        expect(row!.description, 'from-datastore');
+        expect(row.isModerated, isTrue);
+        await expectPublisherInSqlMatchesDatastore('example.com');
+      },
+    );
+
+    testWithProfile(
+      'SQL-only publisher is not removed by the mirror',
+      fn: () async {
+        // a leftover Datastore copy must not bring it back, while
+        // a missing copy must not remove the SQL row.
+        await primaryDatabase.transactWithRetry((db) async {
+          await db.publishers
+              .insertValue(
+                publisherId: 'sql-only.com',
+                description: '',
+                websiteUrl: 'https://sql-only.com/',
+                contactEmail: null,
+                createdAt: clock.now().toUtc(),
+                updatedAt: clock.now().toUtc(),
+                isAbandoned: true,
+                isModerated: false,
+                moderatedAt: null,
+              )
+              .execute();
+        });
+
+        await publisherBackend.mirrorPublisherToSql('sql-only.com');
+        expect(
+          await primaryDatabase.withRetry(
+            (db) => db.publishers.byKey('sql-only.com').fetch(),
+          ),
+          isNotNull,
+        );
+
+        await publisherBackend.syncPublishersToDatastore();
+        await expectPublisherInSqlMatchesDatastore('sql-only.com');
       },
     );
   });
