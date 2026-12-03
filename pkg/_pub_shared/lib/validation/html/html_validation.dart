@@ -7,13 +7,15 @@ import 'dart:convert';
 import 'package:html/dom.dart';
 import 'package:html/parser.dart' as parser;
 
+import '../../frontend/dark_theme_init.dart';
+
 /// Validates the HTML content and throws AssertionError if any of the
 /// following issues are present:
 /// - Canonical URL has invalid format or value.
 /// - Inline JavaScript actions are present (e.g. `onclick`).
 /// - Links with `<a target="_blank">` do not have `rel="noopener"`.
 /// - `<script> tags have no `src` attribute or have content (except `ld+json`
-///   meta content).
+///   meta content or the allowlisted [darkThemeInitScript]).
 void parseAndValidateHtml(String html) {
   if (html.startsWith('<html>')) {
     html = '<!DOCTYPE html>\n$html';
@@ -27,7 +29,7 @@ void parseAndValidateHtml(String html) {
 /// - Links with `<a target="_blank">` do not have `rel="noopener"`.
 /// - Links with `href="/packages?q=*"` do have `rel="nofollow"`.
 /// - `<script> tags have no `src` attribute or have content (except `ld+json`
-///   meta content).
+///   meta content or the allowlisted [darkThemeInitScript]).
 void validateHtml(Node root) {
   final List<Element> Function(String selector) querySelectorAll;
   if (root is DocumentFragment) {
@@ -120,7 +122,8 @@ void validateHtml(Node root) {
     }
   }
 
-  // No inline script tag.
+  // Only allow external scripts, ld+json blocks, or the exact allowlisted
+  // dark-theme initialization script (matched by CSP sha256 hash).
   final scripts = querySelectorAll('script');
   for (final elem in scripts) {
     if (elem.attributes['type'] == 'application/ld+json') {
@@ -142,6 +145,8 @@ void validateHtml(Node root) {
           throw AssertionError('Invalid @context value: $map');
         }
       }
+    } else if (elem.attributes.isEmpty && elem.text == darkThemeInitScript) {
+      continue;
     } else {
       final src = elem.attributes['src'];
       if (src == null || src.isEmpty) {

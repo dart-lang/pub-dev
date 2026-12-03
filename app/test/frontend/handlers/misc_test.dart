@@ -2,6 +2,8 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'package:_pub_shared/frontend/dark_theme_init.dart';
+import 'package:pub_dev/service/csp/default_csp.dart';
 import 'package:pub_dev/tool/test_profile/models.dart';
 import 'package:test/test.dart';
 
@@ -89,6 +91,37 @@ void main() {
         expect(
           rs.headers['content-security-policy'],
           contains('report-uri /api/csp-report'),
+        );
+        expect(
+          rs.headers['content-security-policy'],
+          contains(darkThemeInitScriptCspHash),
+        );
+        final body = await expectHtmlResponse(
+          rs,
+          present: [
+            '<meta name="color-scheme" content="light dark"/>',
+            '<script>$darkThemeInitScript</script>',
+          ],
+        );
+        expect(
+          body.indexOf('<script>$darkThemeInitScript</script>'),
+          lessThan(body.indexOf('</head>')),
+        );
+      },
+    );
+
+    testWithProfile(
+      'force-experimental-dark sets dark-theme on html element',
+      testProfile: emptyProfile,
+      fn: () async {
+        final rs = await issueGet('/?force-experimental-dark=1');
+        await expectHtmlResponse(
+          rs,
+          present: [
+            '<html class="dark-theme" lang="en-us">',
+            '<body class="page-landing">',
+          ],
+          absent: ['light-theme"'],
         );
       },
     );

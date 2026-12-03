@@ -72,7 +72,7 @@ body .glue-cookie-notification-bar {
 }
 
 @media (forced-colors: none) {
-  body.dark-theme .glue-cookie-notification-bar {
+  .dark-theme .glue-cookie-notification-bar {
     border-top: 1px solid var(--pub-home_card-box_shadow-color);
   }
 }

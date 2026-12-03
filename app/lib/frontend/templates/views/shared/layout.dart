@@ -2,6 +2,8 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'package:_pub_shared/frontend/dark_theme_init.dart';
+
 import '../../../../admin/models.dart';
 import '../../../../shared/configuration.dart';
 import '../../../../shared/urls.dart' as urls;
@@ -40,6 +42,9 @@ d.Node pageLayoutNode({
     d.unsafeRawHtml('<!DOCTYPE html>\n'),
     d.element(
       'html',
+      classes: [
+        if (requestContext.experimentalFlags.isDarkModeDefault) 'dark-theme',
+      ],
       attributes: {'lang': 'en-us'},
       children: [
         d.element(
@@ -59,6 +64,10 @@ d.Node pageLayoutNode({
               name: 'viewport',
               content: 'width=device-width, initial-scale=1',
             ),
+            d.meta(name: 'color-scheme', content: 'light dark'),
+            // Synchronous inline `<head>` script authorized by CSP hash so the
+            // theme class and `color-scheme` meta are set before first paint.
+            d.script(child: d.unsafeRawHtml(darkThemeInitScript)),
             if (noIndex) d.meta(name: 'robots', content: 'noindex'),
 
             // <!-- Twitter tags -->
@@ -180,18 +189,9 @@ d.Node pageLayoutNode({
         ),
         d.element(
           'body',
-          classes: [
-            ...?bodyClasses,
-            requestContext.experimentalFlags.isDarkModeDefault
-                ? 'dark-theme'
-                : 'light-theme',
-          ],
+          classes: bodyClasses,
           attributes: {if (activeConfiguration.isStaging) 'data-staging': '1'},
           children: [
-            // The initialization of dark theme must be in a synchronous, blocking
-            // script execution, as otherwise users may see flash of unstyled content
-            // (usually white background instead of a dark theme).
-            d.script(src: staticUrls.getAssetUrl('/static/js/dark-init.js')),
             if (activeConfiguration.isStaging)
               d.div(classes: ['staging-ribbon'], text: 'staging'),
             // <!-- Google Tag Manager (noscript) -->

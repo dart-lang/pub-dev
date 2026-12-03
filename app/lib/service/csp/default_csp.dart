@@ -2,9 +2,19 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'dart:convert';
+
+import 'package:_pub_shared/frontend/dark_theme_init.dart';
+import 'package:crypto/crypto.dart' as crypto;
+
 import '../../shared/env_config.dart';
 
 final _none = <String>["'none'"];
+
+/// CSP hash source authorizing the inline [darkThemeInitScript] `<script>`
+/// block in `<head>`.
+final darkThemeInitScriptCspHash =
+    "'sha256-${base64.encode(crypto.sha256.convert(utf8.encode(darkThemeInitScript)).bytes)}'";
 
 /// Content Security Policy (CSP) is an added layer of security that helps to
 /// detect and mitigate certain types of attacks, including Cross Site Scripting
@@ -32,6 +42,7 @@ final _defaultContentSecurityPolicyMap = <String, List<String>>{
   'script-src': <String>[
     // See: https://developers.google.com/tag-manager/web/csp
     "'self'",
+    darkThemeInitScriptCspHash,
     'https://tagmanager.google.com',
     'https://www.googletagmanager.com/',
     'https://www.google.com/',

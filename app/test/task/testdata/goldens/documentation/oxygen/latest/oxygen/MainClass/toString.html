@@ -7,6 +7,8 @@
     <meta charset="utf-8"/>
     <meta http-equiv="X-UA-Compatible" content="IE=edge"/>
     <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1, user-scalable=no"/>
+    <meta name="color-scheme" content="light dark"/>
+    <script>(function(){var d=document,r=d.documentElement;var dark=r.classList.contains('dark-theme');if(!dark){if(!r.classList.contains('light-theme')){var c=null;try{c=window.localStorage.getItem('colorTheme');}catch(e){}if(c==='true'){dark=true;}else if(c!=='false'){try{dark=window.matchMedia('(prefers-color-scheme: dark)').matches;}catch(e){}}}}function apply(el,isDark){el.classList.toggle('dark-theme',isDark);el.classList.toggle('light-theme',!isDark);}function setMeta(isDark){var m=d.querySelector('meta[name="color-scheme"]');if(m){m.content=isDark?'dark':'light';}}apply(r,dark);setMeta(dark);if(typeof MutationObserver==='undefined'){return;}function watchBody(b){apply(b,r.classList.contains('dark-theme'));new MutationObserver(function(){var bd=b.classList.contains('dark-theme');var bl=b.classList.contains('light-theme');if(bd!==bl){apply(r,bd);setMeta(bd);}}).observe(b,{attributes:true,attributeFilter:['class']});}if(d.body){watchBody(d.body);}else{var o=new MutationObserver(function(){if(d.body){o.disconnect();watchBody(d.body);}});o.observe(r,{childList:true});}})();</script>
     <meta name="generator" content="made with love by dartdoc"/>
     <meta name="description" content="API docs for the toString method from the MainClass class, for the Dart programming language."/>
     <title>toString method - MainClass class - oxygen library - Dart API</title>
@@ -19,9 +21,8 @@
     <link rel="icon" href="/favicon.ico?hash=mocked_hash_985685822"/>
     <script src="https://www.gstatic.com/glue/cookienotificationbar/cookienotificationbar.min.js" defer="defer" data-glue-cookie-notification-bar-category="2B" data-glue-cookie-notification-bar-site-id="pub.dev"></script>
   </head>
-  <body class="light-theme" data-base-href="../../" data-using-base-href="false">
+  <body data-base-href="../../" data-using-base-href="false">
     <noscript>&lt;iframe class="-gtm-iframe" src="https://www.googletagmanager.com/ns.html?id=GTM-MX6DBN9" height="0" width="0">&lt;/iframe></noscript>
-    <script src="/static/hash-%%etag%%/js/dark-init.js"></script>
     <div id="overlay-under-drawer"></div>
     <header id="title">
       <span id="sidenav-left-toggle" class="material-symbols-outlined" role="button" tabindex="0">menu</span>

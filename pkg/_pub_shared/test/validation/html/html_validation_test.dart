@@ -2,6 +2,7 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'package:_pub_shared/frontend/dark_theme_init.dart';
 import 'package:_pub_shared/validation/html/html_validation.dart';
 import 'package:test/test.dart';
 
@@ -51,6 +52,14 @@ void main() {
       expectError(
         '<html>$defaultHeader<body><script src="x.js">window.alert("!");</script></body></html>',
       );
+      expectError(
+        '<html><head><meta name="robots" content="noindex" />'
+        '<script src="x.js">$darkThemeInitScript</script></head><body></body></html>',
+      );
+      expectError(
+        '<html><head><meta name="robots" content="noindex" />'
+        '<script>$darkThemeInitScript alert(1);</script></head><body></body></html>',
+      );
     });
 
     test('without canonical url or noindex', () {
@@ -84,6 +93,10 @@ void main() {
       );
       parseAndValidateHtml(
         '<html>$defaultHeader<body><script src="x.js"></script></body></html>',
+      );
+      parseAndValidateHtml(
+        '<html><head><meta name="robots" content="noindex" />'
+        '<script>$darkThemeInitScript</script></head><body></body></html>',
       );
       parseAndValidateHtml(
         '<html>$defaultHeader<body><script type="application/ld+json">{}</script></body></html>',

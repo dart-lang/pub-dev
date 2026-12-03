@@ -4,6 +4,7 @@
 
 import 'dart:io';
 
+import 'package:_pub_shared/frontend/dark_theme_init.dart';
 import 'package:collection/collection.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:pana/pana.dart';
@@ -173,8 +174,27 @@ void main() {
           renderedHead.childElements
               .firstWhereOrNull((e) => e.getAttribute('content') == 'noindex')
               ?.remove();
+          // verify inline dark-theme initializer and color-scheme meta in <head>
+          expect(
+            renderedHead.childElements.where(
+              (e) =>
+                  e.localName == 'meta' &&
+                  e.getAttribute('name') == 'color-scheme' &&
+                  e.getAttribute('content') == 'light dark',
+            ),
+            hasLength(1),
+          );
+          expect(
+            renderedHead.childElements.where(
+              (e) =>
+                  e.localName == 'script' &&
+                  e.attributes.isEmpty &&
+                  e.innerText == darkThemeInitScript,
+            ),
+            hasLength(1),
+          );
           // TODO: review if all of these can be ignored
-          expect(renderedHead.children, hasLength(lessThanOrEqualTo(14)));
+          expect(renderedHead.children, hasLength(lessThanOrEqualTo(16)));
           for (final c in [...renderedHead.childElements]) {
             c.remove();
           }
@@ -189,15 +209,13 @@ void main() {
           );
           firstNoScript.remove();
 
-          // removing extra dark-theme initializer script
-          renderedXmlDoc.descendantElements
-              .where(
-                (e) =>
-                    e.localName == 'script' &&
-                    e.getAttribute('src')!.endsWith('/dark-init.js'),
-              )
-              .single
-              .remove();
+          // dartdoc sets class="light-theme" on <body>, whereas pub.dev initializes
+          // the theme class in <head> to prevent a light-mode flash.
+          final fileBody = fileXmlRoot.descendantElements.firstWhere(
+            (e) => e.localName == 'body',
+          );
+          expect(fileBody.getAttribute('class'), 'light-theme');
+          fileBody.removeAttribute('class');
 
           // removing extra logo
           final firstLogo = renderedXmlDoc.descendantElements.firstWhere(

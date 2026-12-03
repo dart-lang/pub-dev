@@ -2,6 +2,10 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'dart:convert';
+
+import 'package:_pub_shared/frontend/dark_theme_init.dart';
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:pub_dev/service/csp/default_csp.dart';
 import 'package:test/test.dart';
 
@@ -38,5 +42,15 @@ void main() {
         "font-src 'self' data: https://fonts.googleapis.com/ https://fonts.gstatic.com/",
       ),
     );
+
+    // Inline dark-theme init script is authorized strictly via sha256 hash.
+    final expectedHash =
+        "'sha256-${base64.encode(crypto.sha256.convert(utf8.encode(darkThemeInitScript)).bytes)}'";
+    expect(darkThemeInitScriptCspHash, expectedHash);
+    expect(csp, contains("script-src 'self' $expectedHash "));
+    final scriptSrc = csp
+        .split('; ')
+        .singleWhere((d) => d.startsWith('script-src '));
+    expect(scriptSrc, isNot(contains('unsafe-inline')));
   });
 }
