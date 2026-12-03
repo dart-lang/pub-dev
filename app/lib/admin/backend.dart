@@ -32,7 +32,6 @@ import '../package/backend.dart'
     show checkPackageVersionParams, packageBackend, triggerPackagePostUpdates;
 import '../package/models.dart';
 import '../publisher/backend.dart';
-import '../publisher/models.dart';
 import '../scorecard/backend.dart';
 import '../service/email/email_templates.dart';
 import '../shared/configuration.dart';
@@ -173,10 +172,10 @@ class AdminBackend {
 
     // PublisherMember
     // Publisher.contactEmail
-    final memberQuery = _db.query<PublisherMember>()
-      ..filter('userId =', user.userId);
-    await for (final m in memberQuery.run()) {
-      await _removeMember(user, m);
+    for (final publisherId in await publisherBackend.publisherIdsOfMember(
+      user.userId,
+    )) {
+      await _removeMember(user, publisherId);
     }
 
     // Like
@@ -216,32 +215,14 @@ class AdminBackend {
     await packageBackend.mirrorPackageToSql(updated);
   }
 
-  Future<void> _removeMember(UserRow user, PublisherMember member) async {
-    final seniorMember = await _remainingSeniorMember(
-      member.publisherKey,
-      member.userId!,
+  Future<void> _removeMember(UserRow user, String publisherId) async {
+    final abandoned = await publisherBackend.removeMemberOfDeletedUser(
+      publisherId,
+      user,
     );
-    await withRetryTransaction(_db, (tx) async {
-      final p = await tx.lookupValue<Publisher>(member.publisherKey);
-      // bump the publisher, the SQL mirror uses it to detect stale writes
-      p.updated = clock.now().toUtc();
-      if (seniorMember == null) {
-        p.isAbandoned = true;
-        p.contactEmail = null;
-        // TODO: consider deleting Publisher if there are no other references to it
-      } else if (p.contactEmail == user.email) {
-        final seniorUser = await accountBackend.lookupUserById(
-          seniorMember.userId!,
-        );
-        p.contactEmail = seniorUser!.email;
-      }
-      tx.queueMutations(inserts: [p], deletes: [member.key]);
-    });
-    await publisherBackend.mirrorPublisherToSql(member.publisherId);
-    if (seniorMember == null) {
+    if (abandoned) {
       // mark packages under the publisher discontinued
-      final query = _db.query<Package>()
-        ..filter('publisherId =', member.publisherId);
+      final query = _db.query<Package>()..filter('publisherId =', publisherId);
       final pool = Pool(4);
       final futures = <Future>[];
       await for (final package in query.run()) {
@@ -261,34 +242,6 @@ class AdminBackend {
       await Future.wait(futures);
       await pool.close();
     }
-  }
-
-  /// Returns the member of the publisher that (a) is not removed,
-  /// (b) preferably is an admin, and (c) is member of the publisher for the
-  /// longest time.
-  ///
-  /// If there are no more admins left, the "oldest" non-admin member is returned.
-  Future<PublisherMember?> _remainingSeniorMember(
-    Key publisherKey,
-    String excludeUserId,
-  ) async {
-    final otherMembers = await _db
-        .query<PublisherMember>(ancestorKey: publisherKey)
-        .run()
-        .where((m) => m.userId != excludeUserId)
-        .toList();
-
-    if (otherMembers.isEmpty) return null;
-
-    // sort admins in the front, and on equal level sort by created time
-    otherMembers.sort((a, b) {
-      if (a.role == b.role) return a.created!.compareTo(b.created!);
-      if (a.role == PublisherMemberRole.admin) return -1;
-      if (b.role == PublisherMemberRole.admin) return 1;
-      return a.created!.compareTo(b.created!);
-    });
-
-    return otherMembers.first;
   }
 
   Future<void> _markUserDeleted(UserRow user) async {
@@ -1446,25 +1399,26 @@ class AdminBackend {
     }
 
     // delete publishers
-    final publisherQuery = _db.query<Publisher>()
-      ..filter('moderatedAt <', before)
-      ..order('moderatedAt');
-    await for (final publisher in publisherQuery.run()) {
-      // sanity check
-      if (!publisher.isModerated) {
-        continue;
-      }
-
-      _logger.info('Deleting moderated publisher: ${publisher.publisherId}');
+    final moderatedPublisherIds = await primaryDatabase.withRetry(
+      (db) => db.publishers
+          .where(
+            (p) => p.isModerated & (p.moderatedAt.asNotNull() < before.asExpr),
+          )
+          .orderBy((p) => [(p.moderatedAt, Order.ascending)])
+          .select((p) => (p.publisherId,))
+          .fetch(),
+    );
+    for (final publisherId in moderatedPublisherIds) {
+      _logger.info('Deleting moderated publisher: $publisherId');
 
       // removes packages of this publisher, no uploaders will be set, marks discontinued
       final pkgQuery = _db.query<Package>()
-        ..filter('publisherId =', publisher.publisherId);
+        ..filter('publisherId =', publisherId);
       await for (final pkg in pkgQuery.run()) {
         final updated = await withRetryTransaction(_db, (tx) async {
           final p = await tx.lookupOrNull<Package>(pkg.key);
           if (p == null) return null;
-          if (p.publisherId != publisher.publisherId) return null;
+          if (p.publisherId != publisherId) return null;
 
           p.publisherId = null;
           p.updated = clock.now().toUtc();
@@ -1477,16 +1431,10 @@ class AdminBackend {
         }
       }
 
-      // removes publisher members
-      await _db.deleteWithQuery(
-        _db.query<PublisherMember>(ancestorKey: publisher.key),
-      );
+      // removes the publisher and its members
+      await publisherBackend.deletePublisher(publisherId);
 
-      // removes publisher entity
-      await withRetryTransaction(_db, (tx) async => tx.delete(publisher.key));
-      await publisherBackend.mirrorPublisherToSql(publisher.publisherId);
-
-      _logger.info('Deleted moderated publisher: ${publisher.publisherId}');
+      _logger.info('Deleted moderated publisher: $publisherId');
     }
 
     // mark user instances deleted

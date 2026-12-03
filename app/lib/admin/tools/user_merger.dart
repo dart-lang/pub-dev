@@ -17,7 +17,6 @@ import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/package/models.dart';
 import 'package:pub_dev/publisher/backend.dart';
-import 'package:pub_dev/publisher/models.dart';
 import 'package:pub_dev/shared/datastore.dart';
 import 'package:pub_dev/shared/exceptions.dart';
 import 'package:typed_sql/typed_sql.dart' hide Query;
@@ -229,22 +228,15 @@ class UserMerger {
     await consentBackend.updateFromAgent(fromUserId, toUserId);
 
     // PublisherMember
-    await _processConcurrently(
-      _db.query<PublisherMember>()..filter('userId =', fromUserId),
-      (PublisherMember m) async {
-        await withRetryTransaction(_db, (tx) async {
-          final now = clock.now().toUtc();
-          final publisher = await tx.lookupValue<Publisher>(m.parentKey!);
-          // bump the publisher, the SQL mirror uses it to detect stale writes
-          publisher.updated = now;
-          tx.queueMutations(
-            inserts: [publisher, m.changeParentUserId(toUserId)..updated = now],
-            deletes: [m.key],
-          );
-        });
-        await publisherBackend.mirrorPublisherToSql(m.publisherId);
-      },
-    );
+    for (final publisherId in await publisherBackend.publisherIdsOfMember(
+      fromUserId,
+    )) {
+      await publisherBackend.transferPublisherMember(
+        publisherId,
+        fromUserId,
+        toUserId,
+      );
+    }
 
     // AuditLogRecord: migrate the remaining Datastore entities to SQL first,
     // the user id replacement happens in SQL.
