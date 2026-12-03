@@ -422,7 +422,7 @@ class PackageBackend {
     );
   }
 
-  /// Creates or updates the reserved package in SQL, keeping the original
+  /// Creates or updates the reserved package, keeping the original
   /// `createdAt` of an existing entry.
   Future<void> upsertReservedPackage(
     String packageName,
@@ -441,8 +441,8 @@ class PackageBackend {
     );
   }
 
-  /// Deletes the reserved package from SQL.
-  Future<void> deleteReservedPackageFromSql(String packageName) async {
+  /// Deletes the reserved package.
+  Future<void> deleteReservedPackage(String packageName) async {
     await primaryDatabase.withRetry(
       (db) => db.reservedPackages.delete(packageName).execute(),
     );
@@ -2278,7 +2278,7 @@ class PackageBackend {
     if (isNew) {
       // TODO: merge this into the upload transaction after everything is
       //       migrated to SQL.
-      await deleteReservedPackageFromSql(newVersion.package);
+      await deleteReservedPackage(newVersion.package);
     }
     await mirrorPackageToSql(
       package!,
