@@ -674,7 +674,7 @@ class TaskBackend {
     );
     final index = hashIndex == null
         ? BlobIndexReader.empty()
-        : BlobIndexReader.from(hashIndex, _blobSliceReader(hashIndex.blobId));
+        : _blobIndexReader(hashIndex);
     final summary = _panaSummaryFromGzippedBytes(
       package,
       version,
@@ -804,6 +804,16 @@ class TaskBackend {
     return shelf.Response.ok('');
   }
 
+  BlobIndexReader _blobIndexReader(HashIndex hashIndex) {
+    final blobId = hashIndex.blobId;
+    return BlobIndexReader.from(
+      hashIndex,
+      _blobSliceReader(blobId),
+      readSubindex: (subindex, start, end) =>
+          _taskResultSubindex(blobId, subindex, start, end),
+    );
+  }
+
   BlobSliceReader _blobSliceReader(String path) {
     return (int start, int end) async {
       return await _readFromBucket(path, offset: start, length: end - start);
@@ -880,9 +890,39 @@ class TaskBackend {
         return index ?? HashIndex.empty();
       },
     );
-    return hashIndex == null
-        ? null
-        : BlobIndexReader.from(hashIndex, _blobSliceReader(hashIndex.blobId));
+    return hashIndex == null ? null : _blobIndexReader(hashIndex);
+  }
+
+  /// Fetches and caches secondary index block [subindex] spanning
+  /// `[start, end)` in [blobId].
+  ///
+  /// Returns `null` if the blob slice is missing or its header `blobId` does
+  /// not match [blobId].
+  Future<HashIndex?> _taskResultSubindex(
+    String blobId,
+    int subindex,
+    int start,
+    int end,
+  ) async {
+    return await cache.taskResultSubindex(blobId, subindex).get(() async {
+      final bytes = await _readFromBucket(
+        blobId,
+        offset: start,
+        length: end - start,
+        maxSize: blobIndexSizeLimit,
+      );
+      if (bytes == null) {
+        return null;
+      }
+      final subHashIndex = HashIndex(bytes);
+      if (subHashIndex.blobId != blobId) {
+        _log.warning(
+          'invalid blobId: "${subHashIndex.blobId}" in subindex $subindex of "$blobId"',
+        );
+        return null;
+      }
+      return subHashIndex;
+    });
   }
 
   /// Loads and verifies a hash index.
