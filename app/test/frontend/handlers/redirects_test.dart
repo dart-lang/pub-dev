@@ -218,6 +218,7 @@ void main() {
           final rs = await issueHttp(method, path, host: host);
           expect(rs.statusCode, 301, reason: '$method https://$host$path');
           expect(rs.headers['location'], '${base ?? expectedBase}$path');
+          expect(rs.headers['cache-control'], contains('no-store'));
           expect(await rs.readAsString(), '');
         }
 
@@ -287,7 +288,7 @@ void main() {
           '/api/tasks/oxygen/1.0.0/upload',
           host: '20261117t125500-dot-dartlang-pub.appspot.com',
         );
-        expect(taskUploadRs.statusCode, isNot(inInclusiveRange(300, 399)));
+        expect(taskUploadRs.statusCode, 401);
 
         final legacyArchiveRs = await issueGet(
           '/packages/oxygen/versions/1.0.0.tar.gz',
