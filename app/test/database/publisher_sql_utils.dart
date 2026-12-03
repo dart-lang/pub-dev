@@ -84,8 +84,8 @@ Future<void> expectPublisherInSqlMatchesDatastore(String publisherId) async {
 
 int? _micros(DateTime? value) => value?.microsecondsSinceEpoch;
 
-/// Sets the role of the existing member [userId] of [publisherId] in SQL, bumps
-/// the publisher and copies the result to Datastore.
+/// Sets the role of the member [userId] of [publisherId] in SQL (adding the
+/// member if missing), bumps the publisher and copies the result to Datastore.
 Future<void> setPublisherMemberRole(
   String publisherId,
   String userId,
@@ -93,12 +93,15 @@ Future<void> setPublisherMemberRole(
 ) async {
   final now = clock.now().toUtc();
   await primaryDatabase.transactWithRetry((db) async {
-    final member = await db.publisherMembers
-        .byKey(publisherId, userId)
-        .update((_, set) => set(role: role.asExpr, updatedAt: now.asExpr))
-        .returnUpdated()
-        .executeAndFetch();
-    expect(member, isNotNull, reason: 'member $userId of $publisherId');
+    await db.publisherMembers
+        .upsertValue(
+          publisherId: publisherId,
+          userId: userId,
+          createdAt: now,
+          updatedAt: now,
+          role: role,
+        )
+        .execute();
     await db.publishers
         .byKey(publisherId)
         .update((_, set) => set(updatedAt: now.asExpr))

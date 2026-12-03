@@ -206,8 +206,7 @@ void main() {
     testWithProfile(
       'SQL-only publisher is not removed by the mirror',
       fn: () async {
-        // a leftover Datastore copy must not bring it back, while
-        // a missing copy must not remove the SQL row.
+        // a missing Datastore copy must not remove the SQL row.
         await primaryDatabase.transactWithRetry((db) async {
           await db.publishers
               .insertValue(

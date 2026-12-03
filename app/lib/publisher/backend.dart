@@ -138,7 +138,6 @@ class PublisherBackend {
         return;
       }
       if (entity != null) {
-        // Never regress Datastore with a stale SQL snapshot.
         if (entity.updated!.isAfter(row.updatedAt)) return;
         if (entity.updated!.isAtSameMomentAs(row.updatedAt) &&
             _sameMembers(rows, entityMembers)) {
