@@ -6,6 +6,7 @@ import 'package:logging/logging.dart';
 import 'package:shelf/shelf.dart' as shelf;
 import 'package:shelf_router/shelf_router.dart';
 
+import '../shared/configuration.dart';
 import '../shared/handlers.dart';
 import '../shared/urls.dart';
 
@@ -68,6 +69,29 @@ shelf.Handler createAppHandler() {
       );
     }
 
+    // Redirect stale/non-versioned *.appspot.com hosts to the primary site so
+    // crawlers and legacy links go through Cloud CDN / Cloud Armor instead of
+    // hitting App Engine origin directly via soft-routing.
+    if (_isRedirectableAppspotHost(host)) {
+      final path = request.requestedUri.path;
+      if (path == '/robots.txt') {
+        return rejectRobotsHandler(request);
+      }
+      if (_shouldRedirectAppspotPath(path)) {
+        final primarySiteUri = activeConfiguration.primarySiteUri;
+        final targetUrl = request.requestedUri
+            .replace(
+              scheme: primarySiteUri.scheme,
+              host: primarySiteUri.host,
+              port: primarySiteUri.port,
+            )
+            .toString();
+        return request.method == 'GET' || request.method == 'HEAD'
+            ? shelf.Response.movedPermanently(targetUrl)
+            : redirectResponse(targetUrl);
+      }
+    }
+
     final rs = await pubApiHandler(request);
     if (rs != Router.routeNotFound) {
       return rs;
@@ -99,5 +123,30 @@ bool _shouldRedirectToPubDev(String path) {
   // pub client uses API calls with .json endpoint on pub.dartlang.org
   if (path.endsWith('.json')) return false;
   // everything else should be redirected
+  return true;
+}
+
+bool _isRedirectableAppspotHost(String host) {
+  if (!host.endsWith('.appspot.com')) return false;
+  if (host == activeConfiguration.primarySiteUri.host) return false;
+  final defaultServiceHost = Uri.tryParse(
+    activeConfiguration.defaultServiceBaseUrl,
+  )?.host;
+  if (host == defaultServiceHost) return false;
+  return true;
+}
+
+bool _shouldRedirectAppspotPath(String path) {
+  // Keep App Engine health checks working regardless of Host header.
+  if (path == '/liveness_check' || path == '/readiness_check') {
+    return false;
+  }
+  // Keep task-worker and pub client API calls working even if soft-routed
+  // from a recently deleted App Engine version.
+  if (path.startsWith('/api/')) return false;
+  // Keep legacy pub client package archive downloads working.
+  if (path.startsWith('/packages/') && path.endsWith('.tar.gz')) {
+    return false;
+  }
   return true;
 }

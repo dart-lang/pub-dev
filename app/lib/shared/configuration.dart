@@ -388,6 +388,7 @@ final class Configuration {
     String? storageBaseUrl,
     Uri? primaryApiUri,
     Uri? primarySiteUri,
+    String? defaultServiceBaseUrl,
     String? searchServicePrefix,
     String? imageProxyServiceBaseUrl,
   }) {
@@ -413,7 +414,10 @@ final class Configuration {
       pubClientAudience: _fakeClientAudience,
       pubServerAudience: _fakeServerAudience,
       externalServiceAudience: _fakeExternalAudience,
-      defaultServiceBaseUrl: primaryApiUri?.toString() ?? 'http://localhost:0/',
+      defaultServiceBaseUrl:
+          defaultServiceBaseUrl ??
+          primaryApiUri?.toString() ??
+          'http://localhost:0/',
       gmailRelayServiceAccount: null, // disable email sending
       uploadSignerServiceAccount: null,
       blockRobots: true,
