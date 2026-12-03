@@ -734,8 +734,8 @@ class AccountBackend {
     );
   }
 
-  /// Removes the [fromUserId] row. The [toUserId] row keeps its `oauthUserId`
-  /// (the removed row's one is dropped with it) and gets the earlier
+  /// Removes the [fromUserId] row. The [toUserId] row keeps its `oauthUserId`,
+  /// or takes over the removed row's one if it has none, and gets the earlier
   /// `createdAt`.
   Future<void> mergeUserRows(String fromUserId, String toUserId) async {
     final from = await ensureUserInSql(fromUserId);
@@ -758,11 +758,17 @@ class AccountBackend {
           ? fromCreated
           : toCreated;
       await db.users.delete(fromUserId).execute();
+      final oauthUserId = toRow.oauthUserId ?? fromRow.oauthUserId;
       await db.users
           .where((u) => u.userId.equalsValue(toUserId))
-          .update((_, set) => set(createdAt: createdAt.asExpr))
+          .update(
+            (_, set) => set(
+              createdAt: createdAt.asExpr,
+              oauthUserId: oauthUserId.asExpr,
+            ),
+          )
           .execute();
-      return fromRow.oauthUserId;
+      return oauthUserId == fromRow.oauthUserId ? null : fromRow.oauthUserId;
     });
     await mirrorUserToDatastore(
       fromUserId,
@@ -773,6 +779,9 @@ class AccountBackend {
 
   /// Returns the SQL row of [userId], copying it from Datastore if missing
   /// from SQL. Returns `null` if neither exists.
+  ///
+  /// If another SQL row already owns the `oauthUserId` (unique in SQL), the
+  /// copy is created without it.
   Future<UserRow?> ensureUserInSql(String userId) async {
     final row = await primaryDatabase.withRetry(
       (db) => db.users.byKey(userId).fetch(),
@@ -785,10 +794,19 @@ class AccountBackend {
     return await primaryDatabase.transactWithRetry((db) async {
       final existing = await db.users.byKey(userId).fetch();
       if (existing != null) return existing;
+      var oauthUserId = user.oauthUserId;
+      if (oauthUserId != null &&
+          await db.users.byOauthUserId(oauthUserId).fetch() != null) {
+        _logger.warning(
+          'The oauthUserId of User(`$userId`) is already used in SQL, '
+          'copying it without.',
+        );
+        oauthUserId = null;
+      }
       await db.users
           .insertValue(
             userId: user.userId,
-            oauthUserId: user.oauthUserId,
+            oauthUserId: oauthUserId,
             email: user.email,
             createdAt: user.created,
             isDeleted: user.isDeleted,
