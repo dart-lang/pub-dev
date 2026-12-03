@@ -1,0 +1,11 @@
+platforms:
+#- platform: foo
+#  displayName: Foo OS
+#  description: |
+#    Foo OS by fooware.
+#  homepage: https://example.com/foo
+#  # first-party      -> Supported in the Dart and/or Flutter SDKs directly
+#  status: first-party
+#  flutter:
+#    # JSON schema for flutter.plugin.platform.foo
+#    schema: True
