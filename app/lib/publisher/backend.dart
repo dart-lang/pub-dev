@@ -266,7 +266,7 @@ class PublisherBackend {
   }
 
   /// Rewrites or removes the Datastore entities that are missing, differ in
-  /// `updated`, or have no matching SQL row. Never writes to SQL.
+  /// `updated`, or have no matching SQL row.
   Future<int> syncPublishersToDatastore() async {
     var count = 0;
     final sqlState = <String, DateTime>{};
@@ -278,10 +278,19 @@ class PublisherBackend {
     }
     await for (final p in _db.query<Publisher>().run()) {
       final sqlUpdatedAt = sqlState.remove(p.publisherId);
-      if (sqlUpdatedAt == null || !sqlUpdatedAt.isAtSameMomentAs(p.updated!)) {
-        await mirrorPublisherToDatastore(p.publisherId);
-        count++;
+      if (sqlUpdatedAt == null) {
+        _logger.warning(
+          'Skipping Datastore publisher without SQL row: ${p.publisherId}',
+        );
+        continue;
       }
+      if (sqlUpdatedAt.isAtSameMomentAs(p.updated!)) continue;
+      if (p.updated!.isAfter(sqlUpdatedAt)) {
+        await mirrorPublisherToSql(p.publisherId);
+      } else {
+        await mirrorPublisherToDatastore(p.publisherId);
+      }
+      count++;
     }
     // The remaining entries have no matching Datastore entity.
     for (final id in sqlState.keys) {
