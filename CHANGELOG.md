@@ -2,8 +2,9 @@ Important changes to data models, configuration, and migrations between each
 AppEngine version, listed here to ease deployment and troubleshooting.
 
 ## Next Release (replace with git tag when deployed)
- * Bump runtimeVersion to `2026.12.01`.
+ * Bump runtimeVersion to `2026.12.02`.
  * Note: `Publisher[Member]` updates are now SQL-first, mirrored to Datastore.
+ * Note: `User` updates are now SQL-first, mirrored to Datastore.
 
 ## `20261201t104800-all`
  * Bump runtimeVersion to `2026.11.26`.
