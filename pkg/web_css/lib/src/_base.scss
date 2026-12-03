@@ -8,6 +8,10 @@
 
 @use 'variables';
 
+html {
+  background-color: var(--pub-neutral-bgColor);
+}
+
 body {
   background-color: var(--pub-neutral-bgColor);
   color: var(--pub-neutral-textColor);

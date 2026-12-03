@@ -48,14 +48,25 @@ void _setupDarkThemeButton() {
   final button = document.querySelector('button.-pub-theme-toggle');
   if (button != null) {
     button.onClick.listen((_) {
-      final classes = document.body!.classList;
-      final isCurrentlyDark = classes.contains('dark-theme');
-      window.localStorage.setItem(
-        'colorTheme',
-        isCurrentlyDark ? 'false' : 'true',
-      );
-      classes.toggle('dark-theme');
-      classes.toggle('light-theme');
+      final rootClasses = document.documentElement?.classList;
+      final bodyClasses = document.body?.classList;
+      final isCurrentlyDark =
+          (rootClasses?.contains('dark-theme') ?? false) ||
+          (bodyClasses?.contains('dark-theme') ?? false);
+      final nextDark = !isCurrentlyDark;
+      try {
+        window.localStorage.setItem('colorTheme', nextDark ? 'true' : 'false');
+      } catch (_) {
+        // Ignore storage access errors (e.g. restricted browsing modes).
+      }
+      rootClasses?.toggle('dark-theme', nextDark);
+      rootClasses?.toggle('light-theme', !nextDark);
+      bodyClasses?.toggle('dark-theme', nextDark);
+      bodyClasses?.toggle('light-theme', !nextDark);
+      final meta =
+          document.querySelector('meta[name="color-scheme"]')
+              as HTMLMetaElement?;
+      meta?.content = nextDark ? 'dark' : 'light';
     });
   }
 }
