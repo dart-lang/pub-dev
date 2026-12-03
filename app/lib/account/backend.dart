@@ -307,7 +307,7 @@ class AccountBackend {
           .update((_, set) => set(email: email.asExpr))
           .execute();
     });
-    await _tryMirrorUserToDatastore(userId);
+    await mirrorUserToDatastore(userId);
     return (await lookupUserById(userId))!;
   }
 
@@ -395,7 +395,7 @@ class AccountBackend {
           .execute();
       return userId;
     });
-    await _tryMirrorUserToDatastore(userId);
+    await mirrorUserToDatastore(userId);
     return await lookupUserById(userId);
   }
 
@@ -691,7 +691,7 @@ class AccountBackend {
           .execute();
       return row;
     });
-    await _tryMirrorUserToDatastore(userId);
+    await mirrorUserToDatastore(userId);
     // The case log is updated after the user: a failure here can be repaired
     // by re-running the action.
     if (refCaseId != null) {
@@ -728,7 +728,7 @@ class AccountBackend {
           .execute();
       return row.oauthUserId;
     });
-    await _tryMirrorUserToDatastore(
+    await mirrorUserToDatastore(
       userId,
       removedOauthUserIds: [?previousOauthUserId],
     );
@@ -764,11 +764,11 @@ class AccountBackend {
           .execute();
       return fromRow.oauthUserId;
     });
-    await _tryMirrorUserToDatastore(
+    await mirrorUserToDatastore(
       fromUserId,
       removedOauthUserIds: [?removedOauthUserId],
     );
-    await _tryMirrorUserToDatastore(toUserId);
+    await mirrorUserToDatastore(toUserId);
   }
 
   /// Returns the SQL row of [userId], copying it from Datastore if missing
@@ -799,26 +799,6 @@ class AccountBackend {
           .execute();
       return await db.users.byKey(userId).fetch();
     });
-  }
-
-  /// Calls [mirrorUserToDatastore], logging failures (repaired by
-  /// [backfillDatastoreFromSql]).
-  Future<void> _tryMirrorUserToDatastore(
-    String userId, {
-    Iterable<String> removedOauthUserIds = const [],
-  }) async {
-    try {
-      await mirrorUserToDatastore(
-        userId,
-        removedOauthUserIds: removedOauthUserIds,
-      );
-    } catch (e, st) {
-      _logger.severe(
-        'Failed to update the Datastore copy of the user "$userId".',
-        e,
-        st,
-      );
-    }
   }
 
   /// Makes the Datastore [User] and [OAuthUserID] entities of [userId] match
