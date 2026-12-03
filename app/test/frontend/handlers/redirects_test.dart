@@ -2,7 +2,9 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'package:gcloud/service_scope.dart' as ss;
 import 'package:pub_dev/frontend/handlers/redirects.dart';
+import 'package:pub_dev/shared/configuration.dart';
 import 'package:pub_dev/shared/urls.dart';
 import 'package:test/test.dart';
 
@@ -200,6 +202,178 @@ void main() {
           await issueGet('/packages?q=%23hash'),
           '/packages?q=topic%3Ahash',
         );
+      },
+    );
+
+    testWithProfile(
+      'appspot.com non-versioned and stale version hosts redirect to primary site',
+      fn: () async {
+        final expectedBase = activeConfiguration.primarySiteUri.origin;
+        Future<void> expectPermanentRedirect(
+          String path, {
+          required String host,
+          String? base,
+          String method = 'GET',
+        }) async {
+          final rs = await issueHttp(method, path, host: host);
+          expect(rs.statusCode, 301, reason: '$method https://$host$path');
+          expect(rs.headers['location'], '${base ?? expectedBase}$path');
+          expect(await rs.readAsString(), '');
+        }
+
+        const staleHosts = [
+          'dartlang-pub.appspot.com',
+          '8.dartlang-pub.appspot.com',
+          'www.8.dartlang-pub.appspot.com',
+          'buildbot-dart-2015-04-22-dot-dartlang-pub.appspot.com',
+          '20261117t125500-dot-dartlang-pub.appspot.com',
+        ];
+        for (final host in staleHosts) {
+          await expectPermanentRedirect('/', host: host);
+          await expectPermanentRedirect('/packages/oxygen', host: host);
+          await expectPermanentRedirect('/packages?q=retry', host: host);
+          await expectPermanentRedirect(
+            '/documentation/oxygen/latest/index.json',
+            host: host,
+          );
+          await expectPermanentRedirect(
+            '/documentation/oxygen/latest/package.tar.gz',
+            host: host,
+          );
+          await expectPermanentRedirect(
+            '/packages/oxygen',
+            host: host,
+            method: 'HEAD',
+          );
+        }
+
+        // Non-GET/HEAD non-API requests use 303 See Other.
+        await expectRedirectResponse(
+          await issueHttp(
+            'POST',
+            '/report',
+            host: '8.dartlang-pub.appspot.com',
+          ),
+          '$expectedBase/report',
+        );
+
+        // /robots.txt rejects robots instead of redirecting to pub.dev/robots.txt.
+        final robotsRs = await issueGet(
+          '/robots.txt',
+          host: '8.dartlang-pub.appspot.com',
+        );
+        expect(robotsRs.statusCode, 200);
+        expect(await robotsRs.readAsString(), contains('Disallow: /'));
+
+        // Health checks, /api/* (including soft-routed task workers), and
+        // legacy /packages/*.tar.gz archive downloads are never redirected to
+        // primarySiteUri by the appspot host guard.
+        for (final checkPath in ['/liveness_check', '/readiness_check']) {
+          final rs = await issueGet(
+            checkPath,
+            host: 'dartlang-pub.appspot.com',
+          );
+          expect(rs.statusCode, 200, reason: checkPath);
+        }
+
+        final apiPkgRs = await issueGet(
+          '/api/packages/oxygen',
+          host: '20261117t125500-dot-dartlang-pub.appspot.com',
+        );
+        expect(apiPkgRs.statusCode, 200);
+
+        final taskUploadRs = await issueHttp(
+          'POST',
+          '/api/tasks/oxygen/1.0.0/upload',
+          host: '20261117t125500-dot-dartlang-pub.appspot.com',
+        );
+        expect(taskUploadRs.statusCode, isNot(inInclusiveRange(300, 399)));
+
+        final legacyArchiveRs = await issueGet(
+          '/packages/oxygen/versions/1.0.0.tar.gz',
+          host: 'dartlang-pub.appspot.com',
+        );
+        expect(legacyArchiveRs.statusCode, 303);
+        expect(
+          legacyArchiveRs.headers['location'],
+          '/api/archives/oxygen-1.0.0.tar.gz',
+        );
+      },
+    );
+
+    testWithProfile(
+      'appspot.com allows current defaultServiceBaseUrl and respects primarySiteUri',
+      fn: () async {
+        // Production config: redirects stale hosts to https://pub.dev without
+        // default port :443 while allowing current defaultServiceBaseUrl.
+        await ss.fork(() async {
+          registerActiveConfiguration(
+            Configuration.test(
+              primarySiteUri: Uri.parse('https://pub.dev/'),
+              defaultServiceBaseUrl:
+                  'https://20261201t104800-dot-dartlang-pub.appspot.com',
+            ),
+          );
+
+          final liveProdRs = await issueGet(
+            '/packages/oxygen',
+            host: '20261201t104800-dot-dartlang-pub.appspot.com',
+          );
+          expect(liveProdRs.statusCode, 200);
+
+          final staleProdRs = await issueGet(
+            '/documentation/oxygen/latest/index.json',
+            host: '8.dartlang-pub.appspot.com',
+          );
+          expect(staleProdRs.statusCode, 301);
+          expect(
+            staleProdRs.headers['location'],
+            'https://pub.dev/documentation/oxygen/latest/index.json',
+          );
+        });
+
+        await ss.fork(() async {
+          registerActiveConfiguration(
+            Configuration.test(
+              primarySiteUri: Uri.parse('https://staging.pub.dev'),
+              defaultServiceBaseUrl:
+                  'https://20261201t104800-dot-dartlang-pub-dev.appspot.com',
+            ),
+          );
+
+          // Current version's own defaultServiceBaseUrl works for pub_worker,
+          // ./ops deployment test, and operator previews.
+          final liveVerRs = await issueGet(
+            '/packages/oxygen',
+            host: '20261201t104800-dot-dartlang-pub-dev.appspot.com',
+          );
+          expect(liveVerRs.statusCode, 200);
+
+          // Other *.appspot.com aliases redirect to staging.pub.dev.
+          final staleStagingRs = await issueGet(
+            '/packages/oxygen',
+            host: 'www.dartlang-pub-dev.appspot.com',
+          );
+          expect(staleStagingRs.statusCode, 301);
+          expect(
+            staleStagingRs.headers['location'],
+            'https://staging.pub.dev/packages/oxygen',
+          );
+        });
+
+        // No redirect loop when primarySiteUri itself is on *.appspot.com.
+        await ss.fork(() async {
+          registerActiveConfiguration(
+            Configuration.test(
+              primarySiteUri: Uri.parse('https://custom-pub.appspot.com'),
+            ),
+          );
+          final selfRs = await issueGet(
+            '/packages/oxygen',
+            host: 'custom-pub.appspot.com',
+          );
+          expect(selfRs.statusCode, 200);
+        });
       },
     );
   });
