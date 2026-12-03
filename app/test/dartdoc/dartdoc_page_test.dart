@@ -4,7 +4,6 @@
 
 import 'dart:io';
 
-import 'package:_pub_shared/frontend/dark_theme_init.dart';
 import 'package:collection/collection.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:pana/pana.dart';
@@ -174,7 +173,7 @@ void main() {
           renderedHead.childElements
               .firstWhereOrNull((e) => e.getAttribute('content') == 'noindex')
               ?.remove();
-          // verify inline dark-theme initializer and color-scheme meta in <head>
+          // verify synchronous dark-theme initializer and color-scheme meta in <head>
           expect(
             renderedHead.childElements.where(
               (e) =>
@@ -188,8 +187,9 @@ void main() {
             renderedHead.childElements.where(
               (e) =>
                   e.localName == 'script' &&
-                  e.attributes.isEmpty &&
-                  e.innerText == darkThemeInitScript,
+                  (e.getAttribute('src')?.endsWith('/dark-init.js') ?? false) &&
+                  e.getAttribute('async') == null &&
+                  e.getAttribute('defer') == null,
             ),
             hasLength(1),
           );

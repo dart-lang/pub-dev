@@ -2,8 +2,6 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'package:_pub_shared/frontend/dark_theme_init.dart';
-import 'package:pub_dev/service/csp/default_csp.dart';
 import 'package:pub_dev/tool/test_profile/models.dart';
 import 'package:test/test.dart';
 
@@ -92,19 +90,17 @@ void main() {
           rs.headers['content-security-policy'],
           contains('report-uri /api/csp-report'),
         );
-        expect(
-          rs.headers['content-security-policy'],
-          contains(darkThemeInitScriptCspHash),
-        );
         final body = await expectHtmlResponse(
           rs,
           present: [
             '<meta name="color-scheme" content="light dark"/>',
-            '<script>$darkThemeInitScript</script>',
+            RegExp(
+              r'<script src="/static/hash-[^"]+/js/dark-init\.js"></script>',
+            ),
           ],
         );
         expect(
-          body.indexOf('<script>$darkThemeInitScript</script>'),
+          body.indexOf('/js/dark-init.js'),
           lessThan(body.indexOf('</head>')),
         );
       },
@@ -121,7 +117,7 @@ void main() {
             '<html class="dark-theme" lang="en-us">',
             '<body class="page-landing">',
           ],
-          absent: ['light-theme"'],
+          absent: ['light-theme'],
         );
       },
     );

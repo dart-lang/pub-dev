@@ -151,8 +151,6 @@ void main() {
       final requestPaths = cache.keys.toSet()
         // not referenced from the code, but embedded from GTM
         ..remove('/static/js/survey-helper.js')
-        // served for cached HTML pages that reference the external dark-init script
-        ..remove('/static/js/dark-init.js')
         // debug-helper files are served, but not referenced
         ..removeAll([
           '/static/css/dartdoc.css.map',
