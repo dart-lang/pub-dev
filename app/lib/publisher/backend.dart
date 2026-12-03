@@ -104,15 +104,27 @@ class PublisherBackend {
   /// Makes the Datastore [Publisher] and [PublisherMember]s of [publisherId]
   /// match the SQL rows (removing them if the SQL row is missing).
   ///
-  /// Call it after the SQL write. Datastore is overwritten even if it has a
-  /// newer `updated` timestamp.
+  /// Call it after the SQL write. A Datastore entity that is newer than the
+  /// SQL snapshot is left untouched: it was either mirrored by a later write
+  /// or written by the previous version, and [mirrorPublisherToSql] imports it.
   Future<void> mirrorPublisherToDatastore(String publisherId) async {
     final (row, rows) = await primaryDatabase.withRetry((db) async {
-      final row = await db.publishers.byKey(publisherId).fetch();
-      final members = await db.publisherMembers
-          .where((m) => m.publisherId.equalsValue(publisherId))
-          .fetch();
-      return (row, members);
+      // The publisher row and the members are read in separate statements,
+      // retry until the publisher row did not change in between.
+      for (var i = 0; ; i++) {
+        final row = await db.publishers.byKey(publisherId).fetch();
+        final members = await db.publisherMembers
+            .where((m) => m.publisherId.equalsValue(publisherId))
+            .fetch();
+        final after = await db.publishers.byKey(publisherId).fetch();
+        if (i >= 4 ||
+            (row == null && after == null) ||
+            (row != null &&
+                after != null &&
+                row.updatedAt.isAtSameMomentAs(after.updatedAt))) {
+          return (row, members);
+        }
+      }
     });
     final key = _publisherKey(publisherId);
     await withRetryTransaction(_db, (tx) async {
@@ -126,6 +138,8 @@ class PublisherBackend {
         return;
       }
       if (entity != null) {
+        // Never regress Datastore with a stale SQL snapshot.
+        if (entity.updated!.isAfter(row.updatedAt)) return;
         if (entity.updated!.isAtSameMomentAs(row.updatedAt) &&
             _sameMembers(rows, entityMembers)) {
           return;
@@ -265,8 +279,15 @@ class PublisherBackend {
     }
   }
 
-  /// Rewrites or removes the Datastore entities that are missing, differ in
-  /// `updated`, or have no matching SQL row.
+  /// Reconciles Datastore with SQL.
+  ///
+  /// During rollout the previous version may still write to Datastore first,
+  /// so this never discards Datastore state that is newer than SQL or that has
+  /// no SQL row yet:
+  /// - Datastore entities newer than their SQL row are imported into SQL.
+  /// - Datastore entities without a SQL row are skipped (and logged).
+  /// - Datastore entities older than their SQL row are rewritten.
+  /// - SQL rows without a Datastore entity are written to Datastore.
   Future<int> syncPublishersToDatastore() async {
     var count = 0;
     final sqlState = <String, DateTime>{};

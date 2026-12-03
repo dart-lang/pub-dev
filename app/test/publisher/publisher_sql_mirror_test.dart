@@ -145,6 +145,25 @@ void main() {
     );
 
     testWithProfile(
+      'stale SQL snapshot does not regress a newer Datastore entity',
+      fn: () async {
+        await publisherBackend.mirrorPublisherToSql('example.com');
+        final key = dbService.emptyKey.append(Publisher, id: 'example.com');
+        final newer = clock.now().toUtc().add(const Duration(minutes: 1));
+        final entity = await dbService.lookupValue<Publisher>(key);
+        entity.description = 'datastore-newer';
+        entity.updated = newer;
+        await dbService.commit(inserts: [entity]);
+
+        await publisherBackend.mirrorPublisherToDatastore('example.com');
+
+        final p = await dbService.lookupValue<Publisher>(key);
+        expect(p.description, 'datastore-newer');
+        expect(p.updated, newer);
+      },
+    );
+
+    testWithProfile(
       'SQL removal is copied to Datastore',
       fn: () async {
         await publisherBackend.mirrorPublisherToSql('example.com');
@@ -167,7 +186,7 @@ void main() {
         final p = await dbService.lookupValue<Publisher>(key);
         p
           ..description = 'from-datastore'
-          ..updated = p.updated!.add(const Duration(seconds: 1));
+          ..updated = p.updated!.add(const Duration(milliseconds: 1));
         await dbService.commit(inserts: [p]);
 
         await publisherBackend.setPublisherModerated(
