@@ -2,7 +2,6 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'package:clock/clock.dart';
 import 'package:json_annotation/json_annotation.dart';
 
 import '../shared/datastore.dart' as db;
@@ -61,22 +60,6 @@ class Publisher extends db.ExpandoModel<String> {
 
   Publisher();
 
-  Publisher.init({
-    required db.Key parentKey,
-    required String publisherId,
-    required this.contactEmail,
-  }) {
-    final now = clock.now().toUtc();
-    this.parentKey = parentKey;
-    id = publisherId;
-    created = now;
-    updated = now;
-    description = '';
-    websiteUrl = defaultPublisherWebsite(publisherId);
-    isAbandoned = false;
-    isModerated = false;
-  }
-
   /// Whether the publisher has a displayable description.
   bool get hasDescription => description != null && description!.isNotEmpty;
 
@@ -86,12 +69,6 @@ class Publisher extends db.ExpandoModel<String> {
   /// Whether we should not list the publisher page in sitemap or promote it in search engines.
   bool get isUnlisted => isAbandoned || isModerated;
   bool get isVisible => !isUnlisted;
-
-  void updateIsModerated({required bool isModerated}) {
-    this.isModerated = isModerated;
-    moderatedAt = isModerated ? clock.now().toUtc() : null;
-    updated = clock.now().toUtc();
-  }
 
   PublisherStatus get status {
     if (isModerated) {
@@ -135,18 +112,6 @@ class PublisherMember extends db.ExpandoModel<String> {
   /// One of [PublisherMemberRole].
   @db.StringProperty(required: true)
   String? role;
-
-  /// Returns a new [PublisherMember] object with a new parent.
-  /// Should be used only for merging users.
-  PublisherMember changeParentUserId(String? userId) {
-    return PublisherMember()
-      ..parentKey = parentKey
-      ..id = userId
-      ..userId = userId
-      ..created = created
-      ..updated = updated
-      ..role = role;
-  }
 }
 
 @JsonSerializable()
