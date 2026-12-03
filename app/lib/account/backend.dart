@@ -367,13 +367,27 @@ class AccountBackend {
         // We've found a single pre-migrated, non-deleted User with empty
         // `oauthUserId` field: link it.
         final legacy = usersWithEmail.single;
-        await db.users
-            .where((u) => u.userId.equalsValue(legacy.userId))
+        final linked = await db.users
+            .where(
+              (u) =>
+                  u.userId.equalsValue(legacy.userId) &
+                  u.oauthUserId.isNull() &
+                  u.isDeleted.not(),
+            )
             .update((_, set) => set(oauthUserId: auth.oauthUserId.asExpr))
-            .execute();
-        return legacy.userId;
-      }
-      if (usersWithEmail.length == 1) {
+            .returnUpdated()
+            .executeAndFetch();
+        if (linked.isNotEmpty) {
+          return legacy.userId;
+        }
+        // The legacy user was changed concurrently.
+        final concurrent = await db.users
+            .byOauthUserId(auth.oauthUserId)
+            .fetch();
+        if (concurrent != null) {
+          return concurrent.userId;
+        }
+      } else if (usersWithEmail.length == 1) {
         _logger.info(
           'Reusing email from User(${usersWithEmail.single.userId}) as user '
           'has a different oauth2 user_id',
