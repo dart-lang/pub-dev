@@ -6,7 +6,6 @@ import 'dart:async';
 
 import 'package:_pub_shared/data/account_api.dart' as account_api;
 import 'package:_pub_shared/data/publisher_api.dart' as api;
-import 'package:basics/basics.dart';
 import 'package:clock/clock.dart';
 import 'package:gcloud/service_scope.dart' as ss;
 import 'package:logging/logging.dart';
@@ -53,15 +52,16 @@ class PublisherBackend {
 
   PublisherBackend(this._db);
 
-  /// Makes the SQL rows of [publisherId] match the Datastore entities: the
-  /// [Publisher] and all of its [PublisherMember]s.
+  /// Imports the [Publisher] and its [PublisherMember]s of [publisherId] from
+  /// Datastore to SQL, only if the Datastore state is newer (e.g. written by an
+  /// older release).
   ///
-  /// Call it after the Datastore transaction that changed either of them. If
-  /// the [Publisher] does not exist in Datastore, it is removed from SQL
-  /// (the member rows are removed by the foreign key cascade).
+  /// Call this only right before a SQL write. If the [Publisher] is missing in
+  /// Datastore, SQL is left unchanged.
   Future<void> mirrorPublisherToSql(String publisherId) async {
     final key = _publisherKey(publisherId);
     final publisher = await _db.lookupOrNull<Publisher>(key);
+    if (publisher == null) return;
     final (current, currentMembers) = await primaryDatabase.withRetry((
       db,
     ) async {
@@ -71,13 +71,6 @@ class PublisherBackend {
           .fetch();
       return (row, members);
     });
-    if (publisher == null) {
-      if (current == null) return;
-      await primaryDatabase.withRetry(
-        (db) => db.publishers.delete(publisherId).execute(),
-      );
-      return;
-    }
     final members = await _db
         .query<PublisherMember>(ancestorKey: key)
         .run()
@@ -108,11 +101,97 @@ class PublisherBackend {
     return true;
   }
 
+  /// Makes the Datastore [Publisher] and [PublisherMember]s of [publisherId]
+  /// match the SQL rows (removing them if the SQL row is missing).
+  ///
+  /// Call it after the SQL write. A Datastore entity that is newer than the
+  /// SQL snapshot is left untouched: it was either mirrored by a later write
+  /// or written by the previous version, and [mirrorPublisherToSql] imports it.
+  Future<void> mirrorPublisherToDatastore(String publisherId) async {
+    final (row, rows) = await primaryDatabase.withRetry((db) async {
+      // The publisher row and the members are read in separate statements,
+      // retry until the publisher row did not change in between.
+      for (var i = 0; ; i++) {
+        final row = await db.publishers.byKey(publisherId).fetch();
+        final members = await db.publisherMembers
+            .where((m) => m.publisherId.equalsValue(publisherId))
+            .fetch();
+        final after = await db.publishers.byKey(publisherId).fetch();
+        if (i >= 4 ||
+            (row == null && after == null) ||
+            (row != null &&
+                after != null &&
+                row.updatedAt.isAtSameMomentAs(after.updatedAt))) {
+          return (row, members);
+        }
+      }
+    });
+    final key = _publisherKey(publisherId);
+    await withRetryTransaction(_db, (tx) async {
+      final entity = await tx.lookupOrNull<Publisher>(key);
+      final entityMembers = await tx.query<PublisherMember>(key).run().toList();
+      if (row == null) {
+        if (entity != null) tx.delete(key);
+        for (final m in entityMembers) {
+          tx.delete(m.key);
+        }
+        return;
+      }
+      if (entity != null) {
+        if (entity.updated!.isAfter(row.updatedAt)) return;
+        if (entity.updated!.isAtSameMomentAs(row.updatedAt) &&
+            _sameMembers(rows, entityMembers)) {
+          return;
+        }
+      }
+      final p = entity ?? (Publisher()..parentKey = _db.emptyKey);
+      p
+        ..id = publisherId
+        ..description = row.description
+        ..websiteUrl = row.websiteUrl
+        ..contactEmail = row.contactEmail
+        ..created = row.createdAt
+        ..updated = row.updatedAt
+        ..isAbandoned = row.isAbandoned
+        ..isModerated = row.isModerated
+        ..moderatedAt = row.moderatedAt;
+      final wanted = rows.map((r) => r.userId).toSet();
+      tx.queueMutations(
+        inserts: [
+          p,
+          for (final r in rows)
+            PublisherMember()
+              ..parentKey = key
+              ..id = r.userId
+              ..userId = r.userId
+              ..created = r.createdAt
+              ..updated = r.updatedAt
+              ..role = r.role,
+        ],
+        deletes: [
+          for (final m in entityMembers)
+            if (!wanted.contains(m.userId)) m.key,
+        ],
+      );
+    });
+  }
+
+  /// Imports the Datastore state into SQL, runs [fn] in a SQL transaction,
+  /// and then mirrors the result to Datastore.
+  Future<T> _writeSqlFirst<T>(
+    String publisherId,
+    Future<T> Function(Database<PrimarySchema> db) fn,
+  ) async {
+    await mirrorPublisherToSql(publisherId);
+    final result = await primaryDatabase.transactWithRetry(fn);
+    await mirrorPublisherToDatastore(publisherId);
+    return result;
+  }
+
   Key _publisherKey(String publisherId) =>
       _db.emptyKey.append(Publisher, id: publisherId);
 
-  Future<PublisherRow?> _mirrorAndFetch(String publisherId) async {
-    await mirrorPublisherToSql(publisherId);
+  Future<PublisherRow?> _fetchPublisher(String publisherId) async {
     return await primaryDatabase.withRetry(
       (db) => db.publishers.byKey(publisherId).fetch(),
     );
@@ -199,10 +278,16 @@ class PublisherBackend {
     }
   }
 
-  /// Copies [Publisher] and [PublisherMember] entries from Datastore into SQL
-  /// for publishers that are missing or have a different `updated` timestamp,
-  /// and removes SQL rows that have no matching Datastore entry.
-  Future<int> backfillPublishersSqlFromDatastore() async {
+  /// Reconciles Datastore with SQL.
+  ///
+  /// During rollout the previous version may still write to Datastore first,
+  /// so this never discards Datastore state that is newer than SQL or that has
+  /// no SQL row yet:
+  /// - Datastore entities newer than their SQL row are imported into SQL.
+  /// - Datastore entities without a SQL row are skipped (and logged).
+  /// - Datastore entities older than their SQL row are rewritten.
+  /// - SQL rows without a Datastore entity are written to Datastore.
+  Future<int> syncPublishersToDatastore() async {
     var count = 0;
     final sqlState = <String, DateTime>{};
     final rows = await primaryDatabase.withRetry(
@@ -213,15 +298,23 @@ class PublisherBackend {
     }
     await for (final p in _db.query<Publisher>().run()) {
       final sqlUpdatedAt = sqlState.remove(p.publisherId);
-      if (sqlUpdatedAt != null && sqlUpdatedAt.isAtOrAfter(p.updated!)) {
+      if (sqlUpdatedAt == null) {
+        _logger.warning(
+          'Skipping Datastore publisher without SQL row: ${p.publisherId}',
+        );
         continue;
       }
-      await mirrorPublisherToSql(p.publisherId);
+      if (sqlUpdatedAt.isAtSameMomentAs(p.updated!)) continue;
+      if (p.updated!.isAfter(sqlUpdatedAt)) {
+        await mirrorPublisherToSql(p.publisherId);
+      } else {
+        await mirrorPublisherToDatastore(p.publisherId);
+      }
       count++;
     }
     // The remaining entries have no matching Datastore entity.
     for (final id in sqlState.keys) {
-      await mirrorPublisherToSql(id);
+      await mirrorPublisherToDatastore(id);
       count++;
     }
     return count;
@@ -230,7 +323,7 @@ class PublisherBackend {
   /// Returns the cached publisher status.
   Future<PublisherStatus> getPublisherStatus(String publisherId) async {
     final status = await cache.publisherStatus(publisherId).get(() async {
-      final p = await _mirrorAndFetch(publisherId);
+      final p = await _fetchPublisher(publisherId);
       return p?.status ?? PublisherStatus.missing;
     });
     return status!;
@@ -239,7 +332,7 @@ class PublisherBackend {
   /// Loads a [PublisherRow] or `null` if there is no such publisher.
   Future<PublisherRow?> lookupPublisher(String publisherId) async {
     checkPublisherIdParam(publisherId);
-    return await _mirrorAndFetch(publisherId);
+    return await _fetchPublisher(publisherId);
   }
 
   /// Loads a [PublisherRow] or `null` if there is no such publisher,
@@ -407,54 +500,17 @@ class PublisherBackend {
     }
 
     // Create the publisher
-    final now = clock.now().toUtc();
     final auditLogRecord = await AuditLogRecord.publisherCreated(
       userId: user.userId,
       userEmail: user.email,
       publisherId: publisherId,
     );
-    var created = false;
-    await withRetryTransaction(_db, (tx) async {
-      final key = _publisherKey(publisherId);
-      final p = await tx.lookupOrNull<Publisher>(key);
-      if (p != null) {
-        // Check that publisher is the same as what we would create.
-        if (p.created!.isBefore(now.subtract(Duration(minutes: 10))) ||
-            p.updated!.isBefore(now.subtract(Duration(minutes: 10))) ||
-            p.contactEmail != user.email ||
-            p.description != '' ||
-            p.websiteUrl != _publisherWebsite(publisherId)) {
-          throw ConflictException.publisherAlreadyExists(publisherId);
-        }
-        // Avoid creating the same publisher again, this end-point is idempotent
-        // if we just do nothing here.
-        return;
-      }
-
-      // Create publisher
-      created = true;
-      tx.queueMutations(
-        inserts: [
-          Publisher.init(
-            parentKey: _db.emptyKey,
-            publisherId: publisherId,
-            contactEmail: user.email,
-          ),
-          PublisherMember()
-            ..parentKey = _publisherKey(publisherId)
-            ..id = user.userId
-            ..userId = user.userId
-            ..created = now
-            ..updated = now
-            ..role = PublisherMemberRole.admin,
-          auditLogRecord,
-        ],
-      );
-    });
-    if (created) {
-      await auditBackend.migrateToSql(auditLogRecord);
-    }
-    await mirrorPublisherToSql(publisherId);
+    await createPublisherWithAdmin(
+      publisherId: publisherId,
+      userId: user.userId,
+      userEmail: user.email,
+      auditLogRecord: auditLogRecord,
+    );
     await purgeAccountCache(userId: user.userId);
     await cache.allPublishersPage().purge();
 
@@ -463,6 +519,59 @@ class PublisherBackend {
       (db) => db.publishers.byKey(publisherId).fetch(),
     );
     return _asPublisherInfo(p!);
+  }
+
+  /// Creates the publisher with [userId] as its first admin member.
+  ///
+  /// Idempotent: returns `false` if an identical publisher already exists.
+  Future<bool> createPublisherWithAdmin({
+    required String publisherId,
+    required String userId,
+    required String? userEmail,
+    required AuditLogRecord auditLogRecord,
+  }) async {
+    final now = clock.now().toUtc();
+    final created = await _writeSqlFirst(publisherId, (db) async {
+      final p = await db.publishers.byKey(publisherId).fetch();
+      if (p != null) {
+        // Check that publisher is the same as what we would create.
+        if (p.createdAt.isBefore(now.subtract(Duration(minutes: 10))) ||
+            p.updatedAt.isBefore(now.subtract(Duration(minutes: 10))) ||
+            p.contactEmail != userEmail ||
+            p.description != '' ||
+            p.websiteUrl != _publisherWebsite(publisherId)) {
+          throw ConflictException.publisherAlreadyExists(publisherId);
+        }
+        // Avoid creating the same publisher again, this end-point is idempotent
+        // if we just do nothing here.
+        return false;
+      }
+      await db.publishers
+          .insertValue(
+            publisherId: publisherId,
+            description: '',
+            websiteUrl: _publisherWebsite(publisherId),
+            contactEmail: userEmail,
+            createdAt: now,
+            updatedAt: now,
+            isAbandoned: false,
+            isModerated: false,
+            moderatedAt: null,
+          )
+          .execute();
+      await db.publisherMembers
+          .insertValue(
+            publisherId: publisherId,
+            userId: userId,
+            createdAt: now,
+            updatedAt: now,
+            role: PublisherMemberRole.admin,
+          )
+          .execute();
+      await auditBackend.upsertIntoSql(db, auditLogRecord);
+      return true;
+    });
+    return created;
   }
 
   /// Gets the publisher data
@@ -513,75 +622,87 @@ class PublisherBackend {
       userEmail: user.email,
       publisherId: publisherId,
     );
-    await withRetryTransaction(_db, (tx) async {
-      final key = _publisherKey(publisherId);
-      final p = await tx.lookupValue<Publisher>(key);
 
-      // If websiteUrl has changed, check that it's under the [publisherId] domain.
-      if (update.websiteUrl != null && p.websiteUrl != update.websiteUrl) {
-        final parsedUrl = Uri.tryParse(update.websiteUrl!);
-        final isValid = parsedUrl != null && parsedUrl.isAbsolute;
-        InvalidInputException.check(isValid, 'Not a valid URL.');
-        InvalidInputException.check(
-          parsedUrl!.scheme == 'https',
-          '"scheme" must be `https`',
-        );
+    // If websiteUrl has changed, check that it's under the [publisherId] domain.
+    if (update.websiteUrl != null &&
+        publisher.websiteUrl != update.websiteUrl) {
+      final parsedUrl = Uri.tryParse(update.websiteUrl!);
+      final isValid = parsedUrl != null && parsedUrl.isAbsolute;
+      InvalidInputException.check(isValid, 'Not a valid URL.');
+      InvalidInputException.check(
+        parsedUrl!.scheme == 'https',
+        '"scheme" must be `https`',
+      );
 
-        InvalidInputException.check(
-          parsedUrl.toString() == update.websiteUrl,
-          'The parsed URL does not match its original form.',
-        );
-      }
+      InvalidInputException.check(
+        parsedUrl.toString() == update.websiteUrl,
+        'The parsed URL does not match its original form.',
+      );
+    }
 
-      // If contactEmail has changed, check that it's one of the admin's, and
-      // if it matches an admin, set it directly, otherwise send an invite.
-      if (update.contactEmail != null &&
-          update.contactEmail != p.contactEmail) {
-        InvalidInputException.checkStringLength(
-          update.contactEmail,
-          'email',
-          maximum: 4096,
-        );
-        InvalidInputException.check(
-          isValidEmail(update.contactEmail!),
-          'Invalid email: `${update.contactEmail}`',
-        );
+    // If contactEmail has changed, check that it's one of the admin's, and
+    // if it matches an admin, set it directly, otherwise send an invite.
+    String? newContactEmail;
+    var inviteContactEmail = false;
+    if (update.contactEmail != null &&
+        update.contactEmail != publisher.contactEmail) {
+      InvalidInputException.checkStringLength(
+        update.contactEmail,
+        'email',
+        maximum: 4096,
+      );
+      InvalidInputException.check(
+        isValidEmail(update.contactEmail!),
+        'Invalid email: `${update.contactEmail}`',
+      );
 
-        bool contactEmailMatchedAdmin = false;
-
-        final usersByEmail = await accountBackend.lookupUsersByEmail(
-          update.contactEmail!,
-        );
-        if (usersByEmail.isNotEmpty) {
-          for (final user in usersByEmail) {
-            if (await isMemberAdmin(publisher, user.userId)) {
-              contactEmailMatchedAdmin = true;
-              p.contactEmail = update.contactEmail;
-              break;
-            }
-          }
-        }
-
-        if (!contactEmailMatchedAdmin) {
-          await consentBackend.invitePublisherContact(
-            publisherId: publisherId,
-            contactEmail: update.contactEmail!,
-          );
+      final usersByEmail = await accountBackend.lookupUsersByEmail(
+        update.contactEmail!,
+      );
+      for (final user in usersByEmail) {
+        if (await isMemberAdmin(publisher, user.userId)) {
+          newContactEmail = update.contactEmail;
+          break;
         }
       }
+      inviteContactEmail = newContactEmail == null;
+    }
 
-      p.description = update.description ?? p.description;
-      p.websiteUrl = update.websiteUrl ?? p.websiteUrl;
-      p.updated = clock.now().toUtc();
-
-      tx.insert(p);
-      tx.insert(auditLogRecord);
+    final updated = await _writeSqlFirst(publisherId, (db) async {
+      final row = await db.publishers
+          .byKey(publisherId)
+          .update(
+            (p, set) => set(
+              // Unchanged fields keep their column value: `publisher` is a
+              // snapshot, writing it could revert concurrent updates.
+              description: update.description == null
+                  ? p.description
+                  : update.description!.asExpr,
+              websiteUrl: update.websiteUrl == null
+                  ? p.websiteUrl
+                  : update.websiteUrl!.asExpr,
+              contactEmail: newContactEmail == null
+                  ? p.contactEmail
+                  : newContactEmail.asExpr,
+              updatedAt: clock.now().toUtc().asExpr,
+            ),
+          )
+          .returnUpdated()
+          .executeAndFetch();
+      if (row == null) {
+        throw NotFoundException('Publisher $publisherId does not exists.');
+      }
+      await auditBackend.upsertIntoSql(db, auditLogRecord);
+      return row;
     });
-    await auditBackend.migrateToSql(auditLogRecord);
-    final updated = await _mirrorAndFetch(publisherId);
-
+    if (inviteContactEmail) {
+      await consentBackend.invitePublisherContact(
+        publisherId: publisherId,
+        contactEmail: update.contactEmail!,
+      );
+    }
     await purgePublisherCache(publisherId);
-    return _asPublisherInfo(updated!);
+    return _asPublisherInfo(updated);
   }
 
   /// Updates the contact email field of the publisher using a verified e-mail.
@@ -607,16 +728,22 @@ class PublisherBackend {
       publisherId: publisherId,
       contactEmail: contactEmail,
     );
-    await withRetryTransaction(_db, (tx) async {
-      final key = _publisherKey(publisherId);
-      final p = await tx.lookupValue<Publisher>(key);
-      p.contactEmail = contactEmail;
-      p.updated = clock.now().toUtc();
-      tx.insert(p);
-      tx.insert(auditLogRecord);
+    await _writeSqlFirst(publisherId, (db) async {
+      final row = await db.publishers
+          .byKey(publisherId)
+          .update(
+            (_, set) => set(
+              contactEmail: contactEmail.asExpr,
+              updatedAt: clock.now().toUtc().asExpr,
+            ),
+          )
+          .returnUpdated()
+          .executeAndFetch();
+      if (row == null) {
+        throw NotFoundException('Publisher $publisherId does not exists.');
+      }
+      await auditBackend.upsertIntoSql(db, auditLogRecord);
     });
-    await auditBackend.migrateToSql(auditLogRecord);
-    await mirrorPublisherToSql(publisherId);
   }
 
   /// Invites a user to become a publisher admin.
@@ -655,7 +782,6 @@ class PublisherBackend {
 
     final usersByEmail = await accountBackend.lookupUsersByEmail(invite.email);
     if (usersByEmail.isNotEmpty) {
-      await mirrorPublisherToSql(publisherId);
       final members = await primaryDatabase.withRetry((db) async {
         final rows = <PublisherMemberRow>[];
         for (final u in usersByEmail) {
@@ -746,13 +872,14 @@ class PublisherBackend {
     checkPublisherIdParam(publisherId);
     final user = await requireAuthenticatedWebUser();
     await requirePublisherAdmin(publisherId, user.userId);
-    final publisherKey = _publisherKey(publisherId);
-    final key = publisherKey.append(PublisherMember, id: userId);
-    final pm = await getPublisherMember(publisherId, userId);
-    if (pm == null) {
-      throw NotFoundException.resource('member: $userId');
-    }
-    if (update.role != null && update.role != pm.role) {
+    final updated = await _writeSqlFirst(publisherId, (db) async {
+      final pm = await db.publisherMembers.byKey(publisherId, userId).fetch();
+      if (pm == null) {
+        throw NotFoundException.resource('member: $userId');
+      }
+      if (update.role == null || update.role == pm.role) {
+        return pm;
+      }
       // user is not allowed to update their own role
       if (userId == user.userId) {
         throw ConflictException.cantUpdateOwnRole();
@@ -763,24 +890,21 @@ class PublisherBackend {
         'role',
         PublisherMemberRole.values,
       );
-      await withRetryTransaction(_db, (tx) async {
-        final current = await tx.lookupValue<PublisherMember>(key);
-        // fall back to current role if role is not updated
-        current.role = update.role ?? current.role;
-        final now = clock.now().toUtc();
-        current.updated = now;
-        tx.insert(current);
-        // bump the publisher too, the SQL mirror uses it to detect stale writes
-        final publisher = await tx.lookupValue<Publisher>(publisherKey);
-        publisher.updated = now;
-        tx.insert(publisher);
-      });
-    }
-    await mirrorPublisherToSql(publisherId);
-    final updated = await getPublisherMember(publisherId, userId);
+      final now = clock.now().toUtc();
+      final member = await db.publisherMembers
+          .byKey(publisherId, userId)
+          .update(
+            (_, set) => set(role: update.role!.asExpr, updatedAt: now.asExpr),
+          )
+          .returnUpdated()
+          .executeAndFetch();
+      // bump the publisher too (stale write detection)
+      await _bumpPublisher(db, publisherId, now);
+      return member!;
+    });
     await purgePublisherCache(publisherId);
     await purgeAccountCache(userId: userId);
-    return await _asPublisherMember(updated!);
+    return await _asPublisherMember(updated);
   }
 
   /// Deletes a publisher's member.
@@ -793,29 +917,22 @@ class PublisherBackend {
       throw ConflictException.cantUpdateSelf();
     }
 
-    final publisherKey = _publisherKey(publisherId);
-    final pm = await getPublisherMember(publisherId, userId);
-    if (pm != null) {
-      final memberEmail = await accountBackend.getEmailOfUserId(userId);
-      final auditLogRecord = await AuditLogRecord.publisherMemberRemoved(
-        publisherId: publisherId,
-        activeUserId: user.userId,
-        activeUserEmail: user.email,
-        memberToRemoveId: userId,
-        memberToRemoveEmail: memberEmail,
-      );
-      await withRetryTransaction(_db, (tx) async {
-        // bump the publisher, the SQL mirror uses it to detect stale writes
-        final publisher = await tx.lookupValue<Publisher>(publisherKey);
-        publisher.updated = clock.now().toUtc();
-        tx.queueMutations(
-          inserts: [publisher, auditLogRecord],
-          deletes: [publisherKey.append(PublisherMember, id: userId)],
-        );
-      });
-      await auditBackend.migrateToSql(auditLogRecord);
-      await mirrorPublisherToSql(publisherId);
-    }
+    final memberEmail = await accountBackend.getEmailOfUserId(userId);
+    final auditLogRecord = await AuditLogRecord.publisherMemberRemoved(
+      publisherId: publisherId,
+      activeUserId: user.userId,
+      activeUserEmail: user.email,
+      memberToRemoveId: userId,
+      memberToRemoveEmail: memberEmail,
+    );
+    await _writeSqlFirst(publisherId, (db) async {
+      final pm = await db.publisherMembers.byKey(publisherId, userId).fetch();
+      if (pm == null) return;
+      // bump the publisher (stale write detection)
+      await _bumpPublisher(db, publisherId, clock.now().toUtc());
+      await db.publisherMembers.delete(publisherId, userId).execute();
+      await auditBackend.upsertIntoSql(db, auditLogRecord);
+    });
     await purgePublisherCache(publisherId);
     await purgeAccountCache(userId: userId);
   }
@@ -837,38 +954,179 @@ class PublisherBackend {
       userEmail: user.email,
       publisherId: publisherId,
     );
-    var added = false;
-    await withRetryTransaction(_db, (tx) async {
-      final key = _db.emptyKey
-          .append(Publisher, id: publisherId)
-          .append(PublisherMember, id: userId);
-      final member = await tx.lookupOrNull<PublisherMember>(key);
+    await _writeSqlFirst(publisherId, (db) async {
+      final member = await db.publisherMembers
+          .byKey(publisherId, userId)
+          .fetch();
       if (member != null) return;
       final now = clock.now().toUtc();
-      added = true;
-      // bump the publisher, the SQL mirror uses it to detect stale writes
-      final publisher = await tx.lookupValue<Publisher>(key.parent!);
-      publisher.updated = now;
-      tx.queueMutations(
-        inserts: [
-          publisher,
-          PublisherMember()
-            ..parentKey = key.parent
-            ..id = userId
-            ..userId = userId
-            ..created = now
-            ..updated = now
-            ..role = PublisherMemberRole.admin,
-          auditLogRecord,
-        ],
-      );
+      // bump the publisher (stale write detection)
+      await _bumpPublisher(db, publisherId, now);
+      await db.publisherMembers
+          .insertValue(
+            publisherId: publisherId,
+            userId: userId,
+            createdAt: now,
+            updatedAt: now,
+            role: PublisherMemberRole.admin,
+          )
+          .execute();
+      await auditBackend.upsertIntoSql(db, auditLogRecord);
     });
-    if (added) {
-      await auditBackend.migrateToSql(auditLogRecord);
-    }
-    await mirrorPublisherToSql(publisherId);
     await purgePublisherCache(publisherId);
     await purgeAccountCache(userId: userId);
+  }
+
+  /// Sets `updatedAt`: every change of a publisher or its members must call
+  /// this, the mirrors use it to detect stale writes.
+  Future<void> _bumpPublisher(
+    Database<PrimarySchema> db,
+    String publisherId,
+    DateTime now,
+  ) async {
+    final row = await db.publishers
+        .byKey(publisherId)
+        .update((_, set) => set(updatedAt: now.asExpr))
+        .returnUpdated()
+        .executeAndFetch();
+    if (row == null) {
+      throw NotFoundException('Publisher $publisherId does not exists.');
+    }
+  }
+
+  Future<PublisherRow> setPublisherModerated(
+    String publisherId, {
+    required bool isModerated,
+  }) async {
+    return await _writeSqlFirst(publisherId, (db) async {
+      final now = clock.now().toUtc();
+      final DateTime? moderatedAt = isModerated ? now : null;
+      final row = await db.publishers
+          .byKey(publisherId)
+          .update(
+            (_, set) => set(
+              isModerated: isModerated.asExpr,
+              moderatedAt: moderatedAt.asExpr,
+              updatedAt: now.asExpr,
+            ),
+          )
+          .returnUpdated()
+          .executeAndFetch();
+      if (row == null) {
+        throw NotFoundException('Publisher $publisherId does not exists.');
+      }
+      return row;
+    });
+  }
+
+  /// Deletes the publisher and returns the `userId`s of its removed members.
+  Future<List<String>> deletePublisher(String publisherId) async {
+    return await _writeSqlFirst(publisherId, (db) async {
+      final userIds =
+          (await db.publisherMembers
+                  .where((m) => m.publisherId.equalsValue(publisherId))
+                  .select((m) => (m.userId,))
+                  .fetch())
+              .toList();
+      // members are removed by the foreign key cascade
+      await db.publishers.delete(publisherId).execute();
+      return userIds;
+    });
+  }
+
+  Future<List<String>> publisherIdsOfMember(String userId) async {
+    return await primaryDatabase.withRetry(
+      (db) async =>
+          (await db.publisherMembers
+                  .where((m) => m.userId.equalsValue(userId))
+                  .select((m) => (m.publisherId,))
+                  .fetch())
+              .toList(),
+    );
+  }
+
+  Future<void> transferPublisherMember(
+    String publisherId,
+    String fromUserId,
+    String toUserId,
+  ) async {
+    await _writeSqlFirst(publisherId, (db) async {
+      final from = await db.publisherMembers
+          .byKey(publisherId, fromUserId)
+          .fetch();
+      if (from == null) return;
+      final now = clock.now().toUtc();
+      // bump the publisher (stale write detection)
+      await _bumpPublisher(db, publisherId, now);
+      await db.publisherMembers.delete(publisherId, fromUserId).execute();
+      await db.publisherMembers
+          .upsertValue(
+            publisherId: publisherId,
+            userId: toUserId,
+            createdAt: from.createdAt,
+            updatedAt: now,
+            role: from.role,
+          )
+          .execute();
+    });
+  }
+
+  /// Removes the member [user] of a deleted account.
+  ///
+  /// If no members remain, the publisher is marked as abandoned. Otherwise a
+  /// contact email of the removed user is replaced with the one of the most
+  /// senior remaining member (admins first).
+  ///
+  /// Returns `true` if the publisher has been abandoned.
+  Future<bool> removeMemberOfDeletedUser(
+    String publisherId,
+    UserRow user,
+  ) async {
+    return await _writeSqlFirst(publisherId, (db) async {
+      final p = await db.publishers.byKey(publisherId).fetch();
+      if (p == null) return false;
+      final members =
+          (await db.publisherMembers
+                  .where((m) => m.publisherId.equalsValue(publisherId))
+                  .fetch())
+              .where((m) => m.userId != user.userId)
+              .toList();
+      // sort admins in the front, and on equal level sort by created time
+      members.sort((a, b) {
+        if (a.role == b.role) return a.createdAt.compareTo(b.createdAt);
+        if (a.role == PublisherMemberRole.admin) return -1;
+        if (b.role == PublisherMemberRole.admin) return 1;
+        return a.createdAt.compareTo(b.createdAt);
+      });
+      final seniorMember = members.firstOrNull;
+      // TODO: consider deleting Publisher if there are no other references to it
+      final abandoned = seniorMember == null;
+      String? contactEmail = p.contactEmail;
+      if (abandoned) {
+        contactEmail = null;
+      } else if (p.contactEmail == user.email) {
+        final seniorUser = await accountBackend.lookupUserById(
+          seniorMember.userId,
+        );
+        if (seniorUser == null) {
+          throw NotFoundException.resource('user: ${seniorMember.userId}');
+        }
+        contactEmail = seniorUser.email;
+      }
+      await db.publishers
+          .byKey(publisherId)
+          .update(
+            (_, set) => set(
+              // bump the publisher (stale write detection)
+              updatedAt: clock.now().toUtc().asExpr,
+              isAbandoned: (abandoned || p.isAbandoned).asExpr,
+              contactEmail: contactEmail.asExpr,
+            ),
+          )
+          .execute();
+      await db.publisherMembers.delete(publisherId, user.userId).execute();
+      return abandoned;
+    });
   }
 
   Future<api.PublisherMember> _asPublisherMember(PublisherMemberRow pm) async {
