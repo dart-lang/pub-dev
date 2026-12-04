@@ -30,11 +30,14 @@ final packagePublisherSet = AdminAction(
       throw InvalidInputException('Missing --publisher argument.');
     }
 
-    final package = (await packageBackend.lookupPackage(packageName))!;
+    final package = await packageBackend.lookupPackage(packageName);
+    if (package == null) {
+      throw NotFoundException.resource(packageName);
+    }
     final publisher = await publisherBackend.lookupPublisher(publisherId);
     if (publisher == null || !publisher.isVisible) {
-      InvalidInputException(
-        'Publisher `$publisherId` does not exists or is not visible.',
+      throw InvalidInputException(
+        'Publisher `$publisherId` does not exist or is not visible.',
       );
     }
     final currentPublisherId = package.publisherId;
