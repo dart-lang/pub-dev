@@ -79,6 +79,9 @@ class Pubspec {
 
   String? get description => _inner.description;
 
+  /// Whether `pubspec.yaml` declares `provenance: true`.
+  bool get provenance => _json['provenance'] == true;
+
   late final canonicalizedTopics = (_inner.topics ?? const <String>[])
       .map((e) => canonicalTopics.aliasToCanonicalMap[e] ?? e)
       .toSet()

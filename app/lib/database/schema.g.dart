@@ -12122,6 +12122,7 @@ final class _$PackageVersionRow extends PackageVersionRow {
     this.moderatedAt,
     this.isAdminDeleted,
     this.adminDeletedAt,
+    this.provenanceJson,
   );
 
   @override
@@ -12166,6 +12167,9 @@ final class _$PackageVersionRow extends PackageVersionRow {
   @override
   final DateTime? adminDeletedAt;
 
+  @override
+  final JsonValue? provenanceJson;
+
   static final _$table = $ForGeneratedCode.tableDefinition(
     tableName: 'package_versions',
     columns: <String>[
@@ -12183,6 +12187,7 @@ final class _$PackageVersionRow extends PackageVersionRow {
       'moderated_at',
       'is_admin_deleted',
       'admin_deleted_at',
+      'provenance_json',
     ],
     columnInfo: [
       $ForGeneratedCode.columnDefinition(
@@ -12283,6 +12288,13 @@ final class _$PackageVersionRow extends PackageVersionRow {
         autoIncrement: false,
         overrides: [],
       ),
+      $ForGeneratedCode.columnDefinition(
+        type: $ForGeneratedCode.jsonValue,
+        isNotNull: false,
+        defaultValue: null,
+        autoIncrement: false,
+        overrides: [],
+      ),
     ],
     primaryKey: <String>['package', 'version'],
     unique: <List<String>>[],
@@ -12321,6 +12333,7 @@ final class _$PackageVersionRow extends PackageVersionRow {
     final moderatedAt = row.readDateTime();
     final isAdminDeleted = row.readBool();
     final adminDeletedAt = row.readDateTime();
+    final provenanceJson = row.readJsonValue();
     if (package == null &&
         version == null &&
         createdAt == null &&
@@ -12334,7 +12347,8 @@ final class _$PackageVersionRow extends PackageVersionRow {
         isModerated == null &&
         moderatedAt == null &&
         isAdminDeleted == null &&
-        adminDeletedAt == null) {
+        adminDeletedAt == null &&
+        provenanceJson == null) {
       return null;
     }
     return _$PackageVersionRow._(
@@ -12352,12 +12366,13 @@ final class _$PackageVersionRow extends PackageVersionRow {
       moderatedAt,
       isAdminDeleted!,
       adminDeletedAt,
+      provenanceJson,
     );
   }
 
   @override
   String toString() =>
-      'PackageVersionRow(package: "$package", version: "$version", createdAt: "$createdAt", sha256: "$sha256", pubspecJson: "$pubspecJson", librariesJson: "$librariesJson", uploader: "$uploader", publisherId: "$publisherId", isRetracted: "$isRetracted", retractedAt: "$retractedAt", isModerated: "$isModerated", moderatedAt: "$moderatedAt", isAdminDeleted: "$isAdminDeleted", adminDeletedAt: "$adminDeletedAt")';
+      'PackageVersionRow(package: "$package", version: "$version", createdAt: "$createdAt", sha256: "$sha256", pubspecJson: "$pubspecJson", librariesJson: "$librariesJson", uploader: "$uploader", publisherId: "$publisherId", isRetracted: "$isRetracted", retractedAt: "$retractedAt", isModerated: "$isModerated", moderatedAt: "$moderatedAt", isAdminDeleted: "$isAdminDeleted", adminDeletedAt: "$adminDeletedAt", provenanceJson: "$provenanceJson")';
 }
 
 /// Extension methods for table defined in [PackageVersionRow].
@@ -12381,6 +12396,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
     Expr<DateTime?>? moderatedAt,
     required Expr<bool> isAdminDeleted,
     Expr<DateTime?>? adminDeletedAt,
+    Expr<JsonValue?>? provenanceJson,
   }) => $ForGeneratedCode.insertInto(
     table: this,
     values: [
@@ -12398,6 +12414,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
       moderatedAt,
       isAdminDeleted,
       adminDeletedAt,
+      provenanceJson,
     ],
   );
 
@@ -12406,7 +12423,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
   ///
   /// This is a shorthand for calling `.insert(...)` followed by
   /// `.onConflict(.primaryKey)` and `.update(...)` to overwrite
-  /// the fields `createdAt`, `sha256`, `pubspecJson`, `librariesJson`, `uploader`, `publisherId`, `isRetracted`, `retractedAt`, `isModerated`, `moderatedAt`, `isAdminDeleted`, `adminDeletedAt`,
+  /// the fields `createdAt`, `sha256`, `pubspecJson`, `librariesJson`, `uploader`, `publisherId`, `isRetracted`, `retractedAt`, `isModerated`, `moderatedAt`, `isAdminDeleted`, `adminDeletedAt`, `provenanceJson`,
   /// with the values given, leaving the _primary key_ untouched.
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
@@ -12426,6 +12443,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
     Expr<DateTime?>? moderatedAt,
     required Expr<bool> isAdminDeleted,
     Expr<DateTime?>? adminDeletedAt,
+    Expr<JsonValue?>? provenanceJson,
   }) =>
       insert(
             package: package,
@@ -12442,6 +12460,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
             moderatedAt: moderatedAt,
             isAdminDeleted: isAdminDeleted,
             adminDeletedAt: adminDeletedAt,
+            provenanceJson: provenanceJson,
           )
           .onConflict(.primaryKey)
           .update(
@@ -12458,6 +12477,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
               moderatedAt: excluded.moderatedAt,
               isAdminDeleted: excluded.isAdminDeleted,
               adminDeletedAt: excluded.adminDeletedAt,
+              provenanceJson: excluded.provenanceJson,
             ),
           );
 
@@ -12480,6 +12500,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
     DateTime? moderatedAt,
     required bool isAdminDeleted,
     DateTime? adminDeletedAt,
+    JsonValue? provenanceJson,
   }) => $ForGeneratedCode.insertInto(
     table: this,
     values: [
@@ -12497,6 +12518,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
       moderatedAt.asExpr,
       isAdminDeleted.asExpr,
       adminDeletedAt.asExpr,
+      provenanceJson.asExpr,
     ],
   );
 
@@ -12505,7 +12527,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
   ///
   /// This is a shorthand for calling `.insertValue(...)` followed by
   /// `.onConflict(.primaryKey)` and `.update(...)` to overwrite
-  /// the fields `createdAt`, `sha256`, `pubspecJson`, `librariesJson`, `uploader`, `publisherId`, `isRetracted`, `retractedAt`, `isModerated`, `moderatedAt`, `isAdminDeleted`, `adminDeletedAt`,
+  /// the fields `createdAt`, `sha256`, `pubspecJson`, `librariesJson`, `uploader`, `publisherId`, `isRetracted`, `retractedAt`, `isModerated`, `moderatedAt`, `isAdminDeleted`, `adminDeletedAt`, `provenanceJson`,
   /// with the values given, leaving the _primary key_ untouched.
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
@@ -12525,6 +12547,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
     DateTime? moderatedAt,
     required bool isAdminDeleted,
     DateTime? adminDeletedAt,
+    JsonValue? provenanceJson,
   }) =>
       insertValue(
             package: package,
@@ -12541,6 +12564,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
             moderatedAt: moderatedAt,
             isAdminDeleted: isAdminDeleted,
             adminDeletedAt: adminDeletedAt,
+            provenanceJson: provenanceJson,
           )
           .onConflict(.primaryKey)
           .update(
@@ -12557,6 +12581,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
               moderatedAt: excluded.moderatedAt,
               isAdminDeleted: excluded.isAdminDeleted,
               adminDeletedAt: excluded.adminDeletedAt,
+              provenanceJson: excluded.provenanceJson,
             ),
           );
 
@@ -12593,6 +12618,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
     DateTime? Function(T row)? moderatedAt,
     required bool Function(T row) isAdminDeleted,
     DateTime? Function(T row)? adminDeletedAt,
+    JsonValue? Function(T row)? provenanceJson,
   }) => $ForGeneratedCode.insertValuesMapped(
     table: this,
     rows: rows,
@@ -12611,6 +12637,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
       moderatedAt,
       isAdminDeleted,
       adminDeletedAt,
+      provenanceJson,
     ],
   );
 
@@ -12690,6 +12717,7 @@ extension QueryPackageVersionRowExt on Query<(Expr<PackageVersionRow>,)> {
         Expr<DateTime?> moderatedAt,
         Expr<bool> isAdminDeleted,
         Expr<DateTime?> adminDeletedAt,
+        Expr<JsonValue?> provenanceJson,
       })
       set,
     )
@@ -12714,6 +12742,7 @@ extension QueryPackageVersionRowExt on Query<(Expr<PackageVersionRow>,)> {
         Expr<DateTime?>? moderatedAt,
         Expr<bool>? isAdminDeleted,
         Expr<DateTime?>? adminDeletedAt,
+        Expr<JsonValue?>? provenanceJson,
       }) => $ForGeneratedCode.buildUpdate<PackageVersionRow>([
         package,
         version,
@@ -12729,6 +12758,7 @@ extension QueryPackageVersionRowExt on Query<(Expr<PackageVersionRow>,)> {
         moderatedAt,
         isAdminDeleted,
         adminDeletedAt,
+        provenanceJson,
       ]),
     ),
   );
@@ -12791,6 +12821,7 @@ extension QuerySinglePackageVersionRowExt
         Expr<DateTime?> moderatedAt,
         Expr<bool> isAdminDeleted,
         Expr<DateTime?> adminDeletedAt,
+        Expr<JsonValue?> provenanceJson,
       })
       set,
     )
@@ -12815,6 +12846,7 @@ extension QuerySinglePackageVersionRowExt
         Expr<DateTime?>? moderatedAt,
         Expr<bool>? isAdminDeleted,
         Expr<DateTime?>? adminDeletedAt,
+        Expr<JsonValue?>? provenanceJson,
       }) => $ForGeneratedCode.buildUpdate<PackageVersionRow>([
         package,
         version,
@@ -12830,6 +12862,7 @@ extension QuerySinglePackageVersionRowExt
         moderatedAt,
         isAdminDeleted,
         adminDeletedAt,
+        provenanceJson,
       ]),
     ),
   );
@@ -12890,6 +12923,11 @@ extension ExpressionPackageVersionRowExt on Expr<PackageVersionRow> {
 
   Expr<DateTime?> get adminDeletedAt =>
       $ForGeneratedCode.field(this, 13, $ForGeneratedCode.dateTime);
+
+  /// The verified Sigstore build provenance of the version, if published with
+  /// an attestation.
+  Expr<JsonValue?> get provenanceJson =>
+      $ForGeneratedCode.field(this, 14, $ForGeneratedCode.jsonValue);
 
   /// Get [SubQuery] of rows from the `packageVersionAssets` table which
   /// reference this row.
@@ -12966,6 +13004,11 @@ extension ExpressionNullablePackageVersionRowExt on Expr<PackageVersionRow?> {
 
   Expr<DateTime?> get adminDeletedAt =>
       $ForGeneratedCode.field(this, 13, $ForGeneratedCode.dateTime);
+
+  /// The verified Sigstore build provenance of the version, if published with
+  /// an attestation.
+  Expr<JsonValue?> get provenanceJson =>
+      $ForGeneratedCode.field(this, 14, $ForGeneratedCode.jsonValue);
 
   /// Get [SubQuery] of rows from the `packageVersionAssets` table which
   /// reference this row.
@@ -13178,6 +13221,7 @@ extension InsertOnConflictPackageVersionRowExt
         Expr<DateTime?> moderatedAt,
         Expr<bool> isAdminDeleted,
         Expr<DateTime?> adminDeletedAt,
+        Expr<JsonValue?> provenanceJson,
       })
       set,
     )
@@ -13202,6 +13246,7 @@ extension InsertOnConflictPackageVersionRowExt
         Expr<DateTime?>? moderatedAt,
         Expr<bool>? isAdminDeleted,
         Expr<DateTime?>? adminDeletedAt,
+        Expr<JsonValue?>? provenanceJson,
       }) => $ForGeneratedCode.buildUpdate<PackageVersionRow>([
         package,
         version,
@@ -13217,6 +13262,7 @@ extension InsertOnConflictPackageVersionRowExt
         moderatedAt,
         isAdminDeleted,
         adminDeletedAt,
+        provenanceJson,
       ]),
     ),
   );
@@ -13306,6 +13352,7 @@ extension InsertOnConflictSinglePackageVersionRowExt
         Expr<DateTime?> moderatedAt,
         Expr<bool> isAdminDeleted,
         Expr<DateTime?> adminDeletedAt,
+        Expr<JsonValue?> provenanceJson,
       })
       set,
     )
@@ -13330,6 +13377,7 @@ extension InsertOnConflictSinglePackageVersionRowExt
         Expr<DateTime?>? moderatedAt,
         Expr<bool>? isAdminDeleted,
         Expr<DateTime?>? adminDeletedAt,
+        Expr<JsonValue?>? provenanceJson,
       }) => $ForGeneratedCode.buildUpdate<PackageVersionRow>([
         package,
         version,
@@ -13345,6 +13393,7 @@ extension InsertOnConflictSinglePackageVersionRowExt
         moderatedAt,
         isAdminDeleted,
         adminDeletedAt,
+        provenanceJson,
       ]),
     ),
   );

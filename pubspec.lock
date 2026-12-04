@@ -845,8 +845,8 @@ packages:
     dependency: transitive
     description:
       path: "pkgs/sigstore"
-      ref: "72c99a986d3cd713e1a2eb7a9a66b3cce4d60032"
-      resolved-ref: "72c99a986d3cd713e1a2eb7a9a66b3cce4d60032"
+      ref: "76fb61c739ed8bcb126ae6cd094a2bf036924a59"
+      resolved-ref: "76fb61c739ed8bcb126ae6cd094a2bf036924a59"
       url: "https://github.com/dart-lang/tools.git"
     source: git
     version: "0.2.5-wip"
