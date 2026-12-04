@@ -42,11 +42,9 @@ void log(String message, {Severity severity = Severity.notice}) {
   stdout.writeln(json.encode(object));
 }
 
-bool isTesting = Platform.environment['IMAGE_PROXY_TESTING'] == 'true';
+final bool isTesting = Platform.environment['IMAGE_PROXY_TESTING'] == 'true';
 
-Duration timeoutDelay = Duration(seconds: isTesting ? 1 : 5);
-
-Duration totalTimeoutDelay = Duration(seconds: isTesting ? 3 : 12);
+final Duration timeoutDelay = Duration(seconds: isTesting ? 2 : 10);
 
 /// The keys we currently allow the url to be signed with.
 Map<int, Uint8List> _allowedKeys = {};
@@ -218,11 +216,11 @@ Future<shelf.Response> handler(shelf.Request request) async {
     >
     makeRequest(
       Uri url, {
-      required DateTime attemptDeadline,
+      required DateTime deadline,
       int redirectCount = 0,
     }) async {
       Duration remainingTime() {
-        final remaining = attemptDeadline.difference(DateTime.timestamp());
+        final remaining = deadline.difference(DateTime.timestamp());
         if (remaining <= Duration.zero) {
           throw RequestTimeoutException('No response');
         }
@@ -283,7 +281,7 @@ Future<shelf.Response> handler(shelf.Request request) async {
           }
           return await makeRequest(
             redirectUrl,
-            attemptDeadline: attemptDeadline,
+            deadline: deadline,
             redirectCount: redirectCount + 1,
           );
         }
@@ -323,23 +321,17 @@ Future<shelf.Response> handler(shelf.Request request) async {
     }
 
     try {
-      final (:statusCode, :body, :contentType, :contentEncoding) =
-          await retry(
-            maxDelay: const Duration(seconds: 1),
-            maxAttempts: 2,
-            () => makeRequest(
-              parsedImageUrl,
-              attemptDeadline: DateTime.timestamp().add(timeoutDelay),
-            ),
-            retryIf: (e) =>
-                (e is SocketException &&
-                    !e.message.startsWith('Failed host lookup:')) ||
+      final deadline = DateTime.timestamp().add(timeoutDelay);
+      final (:statusCode, :body, :contentType, :contentEncoding) = await retry(
+        maxDelay: const Duration(seconds: 1),
+        maxAttempts: 2,
+        () => makeRequest(parsedImageUrl, deadline: deadline),
+        retryIf: (e) =>
+            DateTime.timestamp().isBefore(deadline) &&
+            (e is SocketException ||
                 e is HttpException ||
-                e is ServerSideException,
-          ).timeout(
-            totalTimeoutDelay,
-            onTimeout: () => throw RequestTimeoutException('No response'),
-          );
+                e is ServerSideException),
+      );
 
       return shelf.Response(
         statusCode,
@@ -382,6 +374,11 @@ Future<shelf.Response> handler(shelf.Request request) async {
         headers: securityHeaders,
       );
     } on HttpException catch (e) {
+      return shelf.Response.badRequest(
+        body: 'Failed to retrieve image. ${e.message}',
+        headers: securityHeaders,
+      );
+    } on DnsLookupException catch (e) {
       return shelf.Response.badRequest(
         body: 'Failed to retrieve image. ${e.message}',
         headers: securityHeaders,
@@ -439,6 +436,11 @@ final class ProhibitedDestinationException implements Exception {
   ProhibitedDestinationException(this.message);
 }
 
+final class DnsLookupException implements Exception {
+  final String message;
+  DnsLookupException(this.message);
+}
+
 class RequestTimeoutException implements Exception {
   String message;
   RequestTimeoutException(this.message);
@@ -458,6 +460,10 @@ Future<Uint8List> readAllBytes(
   int maxBytes, {
   Duration? timeout,
 }) async {
+  // Use a single total Timer rather than Stream.timeout: Stream.timeout resets
+  // on every chunk, so even with an in-loop deadline check a slow-drip body
+  // that sends a byte right before the deadline and then stalls could hang for
+  // nearly 2x the budget before timing out.
   final builder = BytesBuilder();
   final completer = Completer<Uint8List>();
   late final StreamSubscription<List<int>> subscription;
@@ -513,8 +519,9 @@ Future<Uint8List> readAllBytes(
 ///    matches [isProhibitedAddress]. When isTesting is `true`, loopback IP addresses
 ///    are permitted so unit tests can run against local test servers.
 ///
-/// Propagates [SocketException] when DNS resolution fails so broken domains
-/// fail immediately without attempting a second lookup in [HttpClient.getUrl].
+/// Throws a [DnsLookupException] when DNS resolution fails so broken domains
+/// fail immediately without attempting a second lookup in [HttpClient.getUrl]
+/// or retrying.
 Future<bool> _isAllowedDestination(Uri url) async {
   if (!(url.isScheme('http') || url.isScheme('https'))) {
     return false;
@@ -540,7 +547,12 @@ Future<bool> _isAllowedDestination(Uri url) async {
       return false;
     }
   }
-  final addresses = await InternetAddress.lookup(host);
+  final List<InternetAddress> addresses;
+  try {
+    addresses = await InternetAddress.lookup(host);
+  } on SocketException catch (e) {
+    throw DnsLookupException(e.message);
+  }
   if (addresses.isEmpty) {
     return false;
   }
