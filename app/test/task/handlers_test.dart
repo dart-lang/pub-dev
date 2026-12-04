@@ -4,6 +4,8 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:_pub_shared/data/admin_api.dart';
 import 'package:_pub_shared/data/package_api.dart' show UploadInfo;
@@ -334,6 +336,100 @@ void main() {
         await expectNotFoundResponse(await issueGet(v1Path));
         await expectNotFoundResponse(await issueHttp('HEAD', v1Path));
         expect((await issueGet(v2Path)).statusCode, 200);
+      },
+    );
+
+    testWithProfile(
+      'inflates >512 KiB non-gzip responses concurrently while preserving Content-Length',
+      testProfile: _profile,
+      fn: () async {
+        // Generate incompressible data so compressed payloads exceed 512 KiB
+        // (`_inlineGzipDecodeMaxBytes`).
+        final rng = Random(42);
+        final randomBytes = Uint8List.fromList(
+          List<int>.generate(560 * 1024, (_) => rng.nextInt(256)),
+        );
+        final largeJsonString = json.encode({
+          'payload': base64.encode(randomBytes),
+        });
+        final largeJsonBytes = utf8.encode(largeJsonString);
+        final largeJsonGz = Uint8List.fromList(gzip.encode(largeJsonBytes));
+        final largeWebpGz = Uint8List.fromList(gzip.encode(randomBytes));
+        expect(largeJsonGz.length, greaterThan(512 * 1024));
+        expect(largeWebpGz.length, greaterThan(512 * 1024));
+
+        await taskBackend.backfillAndProcessAllPackages((payload) async {
+          for (final v in payload.versions) {
+            final api = createPubApiClient(authToken: v.token);
+            final uploadInfo = await api.taskUploadResult(
+              payload.package,
+              v.version,
+            );
+            final client = http.Client();
+            try {
+              final output = await BlobIndexPair.build(uploadInfo.blobId, (
+                addFile,
+              ) async {
+                await addFile(
+                  'resources/gen/large.webp',
+                  Stream.value(largeWebpGz),
+                );
+                await addFile('doc/index.json', Stream.value(largeJsonGz));
+                await addFile(
+                  'log.txt',
+                  Stream.value(gzip.encode(utf8.encode('ok'))),
+                );
+              });
+              await _upload(
+                client,
+                uploadInfo.blob,
+                () => Stream.value(output.blob),
+                output.blob.length,
+                filename: uploadInfo.blobId,
+              );
+              await _upload(
+                client,
+                uploadInfo.index,
+                () => Stream.value(output.index.asBytes()),
+                output.index.asBytes().length,
+                filename: 'blob.index',
+                contentType: 'application/json',
+              );
+            } finally {
+              client.close();
+            }
+            await api.taskUploadFinished(payload.package, v.version);
+          }
+        });
+
+        // Issue 4 concurrent non-gzip requests exceeding `Pool(2)` concurrency
+        // and verify `Content-Length` and decoded payloads are preserved.
+        final responses = await Future.wait([
+          issueGet('/documentation/oxygen/2.0.0/index.json'),
+          issueGet('/packages/oxygen/versions/2.0.0/gen-res/gen/large.webp'),
+          issueGet('/documentation/oxygen/2.0.0/index.json'),
+          issueGet('/packages/oxygen/versions/2.0.0/gen-res/gen/large.webp'),
+        ]);
+
+        for (final i in [0, 2]) {
+          final res = responses[i];
+          expect(res.statusCode, 200);
+          expect(res.headers['Content-Encoding'], isNull);
+          expect(res.headers['Vary'], 'Accept-Encoding');
+          expect(res.contentLength, largeJsonBytes.length);
+          final body = await res.read().expand((c) => c).toList();
+          expect(utf8.decode(body), equals(largeJsonString));
+        }
+
+        for (final i in [1, 3]) {
+          final res = responses[i];
+          expect(res.statusCode, 200);
+          expect(res.headers['Content-Encoding'], isNull);
+          expect(res.headers['Vary'], 'Accept-Encoding');
+          expect(res.contentLength, randomBytes.length);
+          final body = await res.read().expand((c) => c).toList();
+          expect(body, equals(randomBytes));
+        }
       },
     );
   });

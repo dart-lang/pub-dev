@@ -5,6 +5,7 @@
 import 'package:pub_dev/account/backend.dart';
 import 'package:pub_dev/account/models.dart';
 import 'package:pub_dev/database/database.dart';
+import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/package/models.dart';
 import 'package:pub_dev/shared/datastore.dart';
@@ -69,7 +70,9 @@ void main() {
         await dbService.commit(
           deletes: [dbService.emptyKey.append(User, id: user.userId)],
         );
-        await accountBackend.deleteUserMirrorFromSql(user.userId);
+        await primaryDatabase.withRetry(
+          (db) => db.users.delete(user.userId).execute(),
+        );
         final counts = await removeOrphanedLikes(
           minAgeThreshold: Duration.zero,
         );

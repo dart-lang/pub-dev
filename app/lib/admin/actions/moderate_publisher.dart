@@ -4,8 +4,6 @@
 
 import '../../database/schema.dart';
 import '../../publisher/backend.dart';
-import '../../publisher/models.dart';
-import '../../shared/datastore.dart';
 import '../backend.dart';
 import '../models.dart';
 
@@ -61,16 +59,10 @@ can't be updated, administrators must not be able to update publisher options.
 
     PublisherRow? publisher2;
     if (valueToSet != null) {
-      final publisherKey = dbService.emptyKey.append(
-        Publisher,
-        id: publisherId,
+      publisher2 = await publisherBackend.setPublisherModerated(
+        publisherId,
+        isModerated: valueToSet,
       );
-      await withRetryTransaction(dbService, (tx) async {
-        final p = await tx.lookupValue<Publisher>(publisherKey);
-        p.updateIsModerated(isModerated: valueToSet!);
-        tx.insert(p);
-      });
-      publisher2 = await publisherBackend.lookupPublisher(publisherId);
       // The case log is updated after the publisher: a failure here can be
       // repaired by re-running the action.
       if (refCase != null) {
