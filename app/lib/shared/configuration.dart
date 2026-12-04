@@ -96,6 +96,14 @@ final class Configuration {
   /// safe, as services may be deployed independently.
   final String defaultServiceBaseUrl;
 
+  /// Base URL for `pub_worker` `/api/tasks/...` callbacks targeting this
+  /// deployment version (e.g. a GCLB path-routed URL mask).
+  ///
+  /// When set, `pub_worker` uses [primaryApiUri] as `PUB_HOSTED_URL` and sends
+  /// `/api/tasks/...` callbacks to this URL instead of [defaultServiceBaseUrl].
+  @JsonKey(includeIfNull: false)
+  final String? taskCallbackBaseUrl;
+
   /// The scheme://host:port prefix for the search service on Cloud Run.
   final String? cloudRunSearchServicePrefix;
 
@@ -227,7 +235,10 @@ final class Configuration {
   /// When running on Cloud Run (`K_SERVICE` is set in [environment]),
   /// [cloudRunSearchServicePrefix], [cloudRunFallbackSearchServicePrefix], and
   /// [cloudRunDefaultServiceBaseUrl] replace [searchServicePrefix],
-  /// [fallbackSearchServicePrefix], and [defaultServiceBaseUrl] respectively.
+  /// [fallbackSearchServicePrefix], and [defaultServiceBaseUrl] respectively,
+  /// and [taskCallbackBaseUrl] is cleared when [cloudRunDefaultServiceBaseUrl]
+  /// is applied so App Engine version-routed callback URLs are not used on
+  /// Cloud Run.
   factory Configuration.fromYamlFile(
     final String path, {
     @visibleForTesting Map<String, String>? environment,
@@ -248,6 +259,7 @@ final class Configuration {
       if (map['cloudRunDefaultServiceBaseUrl'] case final String value
           when value.isNotEmpty) {
         map['defaultServiceBaseUrl'] = value;
+        map.remove('taskCallbackBaseUrl');
       }
     }
     return Configuration.fromJson(map);
@@ -306,6 +318,7 @@ final class Configuration {
     required this.primarySiteUri,
     required this.admins,
     required this.defaultServiceBaseUrl,
+    this.taskCallbackBaseUrl,
     required this.tools,
     required this.rateLimits,
     required this.imageProxyHmacKeyVersion,
@@ -389,6 +402,7 @@ final class Configuration {
     Uri? primaryApiUri,
     Uri? primarySiteUri,
     String? defaultServiceBaseUrl,
+    String? taskCallbackBaseUrl,
     String? searchServicePrefix,
     String? imageProxyServiceBaseUrl,
   }) {
@@ -418,6 +432,7 @@ final class Configuration {
           defaultServiceBaseUrl ??
           primaryApiUri?.toString() ??
           'http://localhost:0/',
+      taskCallbackBaseUrl: taskCallbackBaseUrl,
       gmailRelayServiceAccount: null, // disable email sending
       uploadSignerServiceAccount: null,
       blockRobots: true,

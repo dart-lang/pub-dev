@@ -65,10 +65,10 @@ Future<void> analyze(Payload payload) async {
   try {
     for (final p in payload.versions) {
       final api = PubApiClient(
-        // Documentation says [payload.pubHostedUrl] should not end with a slash,
+        // Documentation says callback URLs should not end with a slash,
         // but server has no out-going validation. So let's just be defensive
         // and strip trailing slashes for good measure.
-        stripTrailingSlashes(payload.pubHostedUrl),
+        stripTrailingSlashes(payload.effectiveCallbackUrl),
         client: client.withAuthorization(() => p.token),
       );
 
@@ -96,7 +96,7 @@ Future<void> analyze(Payload payload) async {
             api,
             package: payload.package,
             version: p.version,
-            pubHostedUrl: payload.pubHostedUrl,
+            pubHostedUrl: stripTrailingSlashes(payload.pubHostedUrl),
             pubCache: pubCacheDir.path,
             panaCache: panaCacheDir.path,
           );
