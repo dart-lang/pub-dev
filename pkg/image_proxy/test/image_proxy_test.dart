@@ -509,6 +509,89 @@ Future<void> main() async {
       // The proxy doesn't cache as long time as the original.
       expect(await Utf8Codec().decodeStream(response), 'No response');
     }
+    {
+      // Stalled TLS handshake after TCP connect must also be bounded by
+      // timeoutDelay rather than hanging until Cloud Run's request timeout.
+      final stallServer = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      final stalledSockets = <Socket>[];
+      addTearDown(() async {
+        for (final s in stalledSockets) {
+          s.destroy();
+        }
+        await stallServer.close();
+      });
+      stallServer.listen(stalledSockets.add);
+
+      final response = await getImage(
+        imageProxyPort: imageProxyPort,
+        imageUrl: Uri.parse('https://127.0.0.1:${stallServer.port}/badge.svg'),
+        day: today,
+      );
+      validateSecurityHeaders(response);
+      expect(response.statusCode, 400);
+      expect(await Utf8Codec().decodeStream(response), 'No response');
+    }
+    {
+      // Mid-body timeout must cancel the upstream response subscription so the
+      // origin TCP socket is closed immediately rather than left open.
+      final bodyStallServer = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      final clientDisconnected = Completer<void>();
+      final serverSockets = <Socket>[];
+      addTearDown(() async {
+        for (final s in serverSockets) {
+          s.destroy();
+        }
+        await bodyStallServer.close();
+      });
+      bodyStallServer.listen((socket) {
+        serverSockets.add(socket);
+        var sentPartialBody = false;
+        socket.listen(
+          (_) {
+            if (!sentPartialBody) {
+              sentPartialBody = true;
+              socket.add(
+                ascii.encode(
+                  'HTTP/1.1 200 OK\r\n'
+                  'Content-Type: image/jpeg\r\n'
+                  'Content-Length: 100\r\n'
+                  '\r\n'
+                  'x',
+                ),
+              );
+            }
+          },
+          onDone: () {
+            if (!clientDisconnected.isCompleted) {
+              clientDisconnected.complete();
+            }
+          },
+          onError: (_) {
+            if (!clientDisconnected.isCompleted) {
+              clientDisconnected.complete();
+            }
+          },
+        );
+      });
+
+      final response = await getImage(
+        imageProxyPort: imageProxyPort,
+        imageUrl: Uri.parse(
+          'http://127.0.0.1:${bodyStallServer.port}/partial.jpg',
+        ),
+        day: today,
+      );
+      validateSecurityHeaders(response);
+      expect(response.statusCode, 400);
+      expect(await Utf8Codec().decodeStream(response), 'No response');
+      await clientDisconnected.future.timeout(const Duration(seconds: 2));
+    }
   });
 
   test('protects against too big files', () async {
