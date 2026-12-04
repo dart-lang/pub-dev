@@ -159,7 +159,7 @@ startImageServerWithStats() async {
           return shelf.Response.notFound('Not found');
       }
     },
-    'localhost',
+    InternetAddress.loopbackIPv4,
     0,
   );
   addTearDown(() => server.close(force: true));
