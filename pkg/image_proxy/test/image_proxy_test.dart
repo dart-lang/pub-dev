@@ -101,6 +101,16 @@ startImageServerWithStats() async {
           );
         case 'redirectForever':
           return shelf.Response.movedPermanently('redirectForever');
+        case 'badRedirectLocation':
+          return shelf.Response(
+            HttpStatus.found,
+            headers: {'location': 'http://[::1'},
+          );
+        case 'badPortRedirect':
+          return shelf.Response(
+            HttpStatus.found,
+            headers: {'location': 'http://localhost:99999/img.png'},
+          );
         case 'serverError':
           return shelf.Response.internalServerError();
         case 'worksSecondTime':
@@ -702,4 +712,84 @@ Future<void> main() async {
       );
     }
   });
+
+  test('Allows URLs with fragments (e.g. #gh-dark-mode-only)', () async {
+    final imageProxyPort = await startImageProxy();
+    final imageServerPort = await startImageServer();
+    final response = await getImage(
+      day: today,
+      imageProxyPort: imageProxyPort,
+      imageUrl: Uri.parse(
+        'http://localhost:$imageServerPort/path/to/image.png#gh-dark-mode-only',
+      ),
+    );
+    validateSecurityHeaders(response);
+    expect(response.statusCode, 200);
+    final hash = await sha256.bind(response).single;
+    final expected = sha256.convert(File(pngImagePath).readAsBytesSync());
+    expect(hash, expected);
+  });
+
+  test(
+    'Handles TLS handshake errors, socket resets, and malformed authorities with cacheable 404 instead of 500',
+    () async {
+      final imageProxyPort = await startImageProxy();
+      final imageServerPort = await startImageServer();
+
+      final resetServer = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      addTearDown(resetServer.close);
+      resetServer.listen((socket) {
+        socket.destroy();
+      });
+
+      Future<HttpClientResponse> getRawImageUrl(String rawUrl) async {
+        final client = HttpClient();
+        addTearDown(() => client.close(force: true));
+        final dailySecret = await getDailySecretMock(
+          today.millisecondsSinceEpoch,
+        );
+        final signature = hmacSign(dailySecret, utf8.encode(rawUrl));
+        final url = Uri(
+          scheme: 'http',
+          host: 'localhost',
+          port: imageProxyPort,
+          pathSegments: [
+            base64Encode(signature),
+            today.millisecondsSinceEpoch.toString(),
+            rawUrl,
+          ],
+        );
+        final request = await client.getUrl(url);
+        return await request.close();
+      }
+
+      for (final badUrl in [
+        'https://localhost:$imageServerPort/path/to/image.jpg',
+        'https://localhost:${resetServer.port}/badge.svg',
+        'http://localhost:${resetServer.port}/badge.svg',
+        'http://localhost:$imageServerPort/badRedirectLocation',
+        'http://localhost:$imageServerPort/badPortRedirect',
+        'https://img.shields.io./badge/dart-3.0-blue.svg',
+        'http://metadata.google.internal./computeMetadata/v1/',
+        'https:///user-images.githubusercontent.com/123/demo.gif',
+        'https://%20img.shields.io/badge/test.svg',
+        'https://github.%0Acom/user/repo/raw/main/logo.png',
+        'http://localhost:99999/x.png',
+        'http://localhost:0/x.png',
+      ]) {
+        final response = await getRawImageUrl(badUrl);
+        await response.drain<void>();
+        validateSecurityHeaders(response);
+        expect(response.statusCode, 404, reason: 'badUrl=$badUrl');
+        expect(
+          response.headers['cache-control']!.single,
+          'public, max-age=300',
+          reason: 'badUrl=$badUrl',
+        );
+      }
+    },
+  );
 }

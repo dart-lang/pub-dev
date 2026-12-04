@@ -27,8 +27,13 @@ import 'package:crypto/crypto.dart';
 import 'package:meta/meta.dart';
 export 'src/blobindexpair.dart' show BlobIndexPair;
 
-/// Reads a byte slice from the blob.
+/// Reads a byte slice spanning `[start, end)` from the blob.
 typedef BlobSliceReader = Future<Uint8List?> Function(int start, int end);
+
+/// Loads the secondary [HashIndex] block for [subindex] spanning `[start, end)`
+/// in the blob.
+typedef SubindexReader =
+    Future<HashIndex?> Function(int subindex, int start, int end);
 
 /// Builder for creating an indexed-blob by adding files and finally generating
 /// an index.
@@ -427,20 +432,33 @@ final class HashIndex {
 final class BlobIndexReader {
   final HashIndex _hashIndex;
   final BlobSliceReader _readBlob;
+  final SubindexReader? _readSubindex;
 
-  /// Create [BlobIndexReader] from [indexFile] contents, with [readBlob] used to
-  /// fetch byte ranges from the associated blob.
+  /// Creates a [BlobIndexReader] from [indexFile] contents, with [readBlob]
+  /// used to fetch byte ranges from the associated blob and optional
+  /// [readSubindex] used to load or cache secondary [HashIndex] blocks.
   ///
   /// The format of the [indexFile] is internal to [IndexedBlobBuilder] and
   /// [BlobIndexReader], attempts to read/write the format outside of these classes
   /// is unsupported.
-  BlobIndexReader.fromBytes(List<int> indexFile, BlobSliceReader readBlob)
-    : _hashIndex = HashIndex(
-        indexFile is Uint8List ? indexFile : Uint8List.fromList(indexFile),
-      ),
-      _readBlob = readBlob;
+  BlobIndexReader.fromBytes(
+    List<int> indexFile,
+    BlobSliceReader readBlob, {
+    SubindexReader? readSubindex,
+  }) : _hashIndex = HashIndex(
+         indexFile is Uint8List ? indexFile : Uint8List.fromList(indexFile),
+       ),
+       _readBlob = readBlob,
+       _readSubindex = readSubindex;
 
-  BlobIndexReader.from(this._hashIndex, this._readBlob);
+  /// Creates a [BlobIndexReader] from a parsed [_hashIndex], with [_readBlob]
+  /// used to fetch byte ranges from the associated blob and optional
+  /// [readSubindex] used to load or cache secondary [HashIndex] blocks.
+  BlobIndexReader.from(
+    this._hashIndex,
+    this._readBlob, {
+    SubindexReader? readSubindex,
+  }) : _readSubindex = readSubindex;
 
   factory BlobIndexReader.empty() => BlobIndexReader.fromBytes(
     HashIndexHeader.empty(blobId: 'empty').asBytes(),
@@ -455,6 +473,19 @@ final class BlobIndexReader {
 
   bool get hasSubindexes => _hashIndex._subindexCount > 0;
 
+  Future<HashIndex?> _loadSubindex(int subindex) async {
+    final (contentOffset, contentLength) = _hashIndex._getSubindexRecord(
+      subindex,
+    );
+    final end = contentOffset + contentLength;
+    if (_readSubindex case final readSubindex?) {
+      return await readSubindex(subindex, contentOffset, end);
+    }
+    final subindexBytes = await _readBlob(contentOffset, end);
+    if (subindexBytes == null) return null;
+    return HashIndex(subindexBytes);
+  }
+
   /// Looks up [path], automatically resolving subindex blocks when needed.
   ///
   /// Returns a [_FileRange] describing where the file lives in the blob,
@@ -466,16 +497,10 @@ final class BlobIndexReader {
 
     final selectedSubindex = _hashIndex._searchSubindex(hashBytes);
     if (selectedSubindex >= 0) {
-      final (contentOffset, contentLength) = _hashIndex._getSubindexRecord(
-        selectedSubindex,
-      );
-      final subindexBytes = await _readBlob(
-        contentOffset,
-        contentOffset + contentLength,
-      );
-      if (subindexBytes == null) return null;
-      return BlobIndexReader.fromBytes(
-        subindexBytes,
+      final subHashIndex = await _loadSubindex(selectedSubindex);
+      if (subHashIndex == null) return null;
+      return BlobIndexReader.from(
+        subHashIndex,
         _readBlob,
       )._lookupInEntries(path, pathBytes, hashBytes);
     }
@@ -506,7 +531,7 @@ final class BlobIndexReader {
   /// Iterates entries in the main index, then fetches and iterates each
   /// subindex block in turn. For every entry, the blob reader is called once
   /// to read its path bytes; for each subindex block it is called once to load
-  /// the block itself.
+  /// the block itself (via `readSubindex` if supplied, or `readBlob`).
   ///
   /// Paths are yielded in hash order (not lexicographic path order).
   ///
@@ -519,16 +544,9 @@ final class BlobIndexReader {
   Stream<String> listFiles() async* {
     yield* _listEntries();
     for (var i = 0; i < _hashIndex._subindexCount; i++) {
-      final (contentOffset, contentLength) = _hashIndex._getSubindexRecord(i);
-      final subindexBytes = await _readBlob(
-        contentOffset,
-        contentOffset + contentLength,
-      );
-      if (subindexBytes != null) {
-        yield* BlobIndexReader.fromBytes(
-          subindexBytes,
-          _readBlob,
-        )._listEntries();
+      final subHashIndex = await _loadSubindex(i);
+      if (subHashIndex != null) {
+        yield* BlobIndexReader.from(subHashIndex, _readBlob)._listEntries();
       }
     }
   }

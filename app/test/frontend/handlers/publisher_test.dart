@@ -3,8 +3,6 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:pub_dev/publisher/backend.dart';
-import 'package:pub_dev/publisher/models.dart';
-import 'package:pub_dev/shared/datastore.dart';
 import 'package:pub_dev/tool/test_profile/models.dart';
 import 'package:test/test.dart';
 
@@ -47,11 +45,10 @@ void main() {
     testWithProfile(
       'publisher is moderated',
       fn: () async {
-        final p = await dbService.lookupValue<Publisher>(
-          dbService.emptyKey.append(Publisher, id: 'example.com'),
+        await publisherBackend.setPublisherModerated(
+          'example.com',
+          isModerated: true,
         );
-        p.updateIsModerated(isModerated: true);
-        await dbService.commit(inserts: [p]);
         await purgePublisherCache('example.com');
         await expectHtmlResponse(
           await issueGet('/publishers/example.com/packages'),

@@ -16,6 +16,7 @@ import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/fake/backend/fake_email_sender.dart';
 import 'package:pub_dev/frontend/handlers/pubapi.client.dart';
+import 'package:pub_dev/publisher/backend.dart';
 import 'package:pub_dev/publisher/models.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart' hide Query;
@@ -344,9 +345,7 @@ void main() {
             'other@pub.dev',
             () => requireAuthenticatedWebUser(),
           );
-          await dbService.commit(
-            inserts: [publisherMember(user.userId, 'example.com', 'not-admin')],
-          );
+          await setPublisherMemberRole('example.com', user.userId, 'not-admin');
           await _updateWithInvite(user.email);
         },
       );
@@ -358,9 +357,7 @@ void main() {
             'other@pub.dev',
             () => requireAuthenticatedWebUser(),
           );
-          await dbService.commit(
-            inserts: [publisherMember(user.userId, 'example.com', 'admin')],
-          );
+          await setPublisherMemberRole('example.com', user.userId, 'admin');
           final client = await createFakeAuthPubApiClient(
             email: adminAtPubDevEmail,
           );
@@ -388,9 +385,7 @@ void main() {
             'other@pub.dev',
             () => requireAuthenticatedWebUser(),
           );
-          await dbService.commit(
-            inserts: [publisherMember(user.userId, 'example.com', 'admin')],
-          );
+          await setPublisherMemberRole('example.com', user.userId, 'admin');
           final client = await createFakeAuthPubApiClient(
             email: adminAtPubDevEmail,
           );
@@ -469,14 +464,10 @@ void main() {
             'other@pub.dev',
             () => requireAuthenticatedWebUser(),
           );
-          await dbService.commit(
-            inserts: [
-              publisherMember(
-                user.userId,
-                'example.com',
-                PublisherMemberRole.admin,
-              ),
-            ],
+          await setPublisherMemberRole(
+            'example.com',
+            user.userId,
+            PublisherMemberRole.admin,
           );
           final client = await createFakeAuthPubApiClient(
             email: adminAtPubDevEmail,
@@ -852,14 +843,10 @@ void main() {
             'other@pub.dev',
             () => requireAuthenticatedWebUser(),
           );
-          await dbService.commit(
-            inserts: [
-              publisherMember(
-                user.userId,
-                'example.com',
-                PublisherMemberRole.admin,
-              ),
-            ],
+          await setPublisherMemberRole(
+            'example.com',
+            user.userId,
+            PublisherMemberRole.admin,
           );
           final client = await createFakeAuthPubApiClient(
             email: adminAtPubDevEmail,
@@ -880,10 +867,10 @@ void main() {
             'other@pub.dev',
             () => requireAuthenticatedWebUser(),
           );
-          await dbService.commit(
-            inserts: [
-              publisherMember(user.userId, 'example.com', 'someotherrole'),
-            ],
+          await setPublisherMemberRole(
+            'example.com',
+            user.userId,
+            'someotherrole',
           );
           final client = await createFakeAuthPubApiClient(
             email: adminAtPubDevEmail,
@@ -954,14 +941,10 @@ void main() {
             'other@pub.dev',
             () => requireAuthenticatedWebUser(),
           );
-          await dbService.commit(
-            inserts: [
-              publisherMember(
-                user.userId,
-                'example.com',
-                PublisherMemberRole.admin,
-              ),
-            ],
+          await setPublisherMemberRole(
+            'example.com',
+            user.userId,
+            PublisherMemberRole.admin,
           );
           final client = await createFakeAuthPubApiClient(
             email: adminAtPubDevEmail,
@@ -1016,9 +999,7 @@ void _testAdminAuthIssues(Future Function(PubApiClient client) fn) {
     'Active user is not an admin yet',
     fn: () async {
       final user = await accountBackend.lookupUserByEmail('user@pub.dev');
-      await dbService.commit(
-        inserts: [publisherMember(user.userId, 'example.com', 'non-admin')],
-      );
+      await setPublisherMemberRole('example.com', user.userId, 'non-admin');
       final client = await createFakeAuthPubApiClient(email: userAtPubDevEmail);
       final rs = fn(client);
       await expectApiException(
@@ -1032,11 +1013,10 @@ void _testAdminAuthIssues(Future Function(PubApiClient client) fn) {
   testWithProfile(
     'Publisher is not visible',
     fn: () async {
-      final p = await dbService.lookupValue<Publisher>(
-        dbService.emptyKey.append(Publisher, id: 'example.com'),
+      await publisherBackend.setPublisherModerated(
+        'example.com',
+        isModerated: true,
       );
-      p.updateIsModerated(isModerated: true);
-      await dbService.commit(inserts: [p]);
 
       final client = await createFakeAuthPubApiClient(email: userAtPubDevEmail);
       final rs = fn(client);
