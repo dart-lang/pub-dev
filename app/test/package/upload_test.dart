@@ -1735,8 +1735,10 @@ void main() {
         ),
       ],
       fn: () async {
+        final unattestedPubspecContent =
+            'name: attested_pkg\nversion: 0.9.0\ndescription: A package with attestation.\nrepository: https://github.com/mosuem/attested_pkg\nenvironment:\n  sdk: ">=2.12.0 <4.0.0"\n';
         final pubspecContent =
-            'name: attested_pkg\nversion: 1.0.0\ndescription: A package with attestation.\nrepository: https://github.com/mosuem/attested_pkg\nenvironment:\n  sdk: ">=2.12.0 <4.0.0"\n';
+            'name: attested_pkg\nversion: 1.0.0\ndescription: A package with attestation.\nrepository: https://github.com/mosuem/attested_pkg\nprovenance: true\nenvironment:\n  sdk: ">=2.12.0 <4.0.0"\n';
         final archiveBytes = await packageArchiveBytes(
           pubspecContent: pubspecContent,
         );
@@ -1753,9 +1755,7 @@ void main() {
         final client = createPubApiClient(authToken: adminClientToken);
         // A moderated version must not be the only one, see below.
         await client.uploadPackageBytes(
-          await packageArchiveBytes(
-            pubspecContent: pubspecContent.replaceFirst('1.0.0', '0.9.0'),
-          ),
+          await packageArchiveBytes(pubspecContent: unattestedPubspecContent),
         );
         final message = await client.uploadPackageBytes(
           archiveBytes,
@@ -1875,7 +1875,7 @@ void main() {
       ],
       fn: () async {
         final pubspecContent =
-            'name: attested_pkg\nversion: 1.0.0\ndescription: A package with attestation.\nrepository: https://github.com/mosuem/attested_pkg\nenvironment:\n  sdk: ">=2.12.0 <4.0.0"\n';
+            'name: attested_pkg\nversion: 1.0.0\ndescription: A package with attestation.\nrepository: https://github.com/mosuem/attested_pkg\nprovenance: true\nenvironment:\n  sdk: ">=2.12.0 <4.0.0"\n';
         final archiveBytes = await packageArchiveBytes(
           pubspecContent: pubspecContent,
         );
@@ -1928,7 +1928,7 @@ void main() {
       fn: () async {
         // 1. Mismatch between provenance repository and pubspec.yaml repository
         final pubspecContent =
-            'name: mismatched_repo_pkg\nversion: 1.0.0\ndescription: Package with mismatched repo.\nrepository: https://github.com/dart-lang/mismatched_repo_pkg\nenvironment:\n  sdk: ">=2.12.0 <4.0.0"\n';
+            'name: mismatched_repo_pkg\nversion: 1.0.0\ndescription: Package with mismatched repo.\nrepository: https://github.com/dart-lang/mismatched_repo_pkg\nprovenance: true\nenvironment:\n  sdk: ">=2.12.0 <4.0.0"\n';
         final archiveBytes = await packageArchiveBytes(
           pubspecContent: pubspecContent,
         );
@@ -1969,7 +1969,7 @@ void main() {
         });
 
         final oxygenPubspec =
-            'name: oxygen\nversion: 2.2.0\ndescription: oxygen is awesome\nrepository: https://github.com/evil/oxygen\nenvironment:\n  sdk: ">=2.12.0 <4.0.0"\n';
+            'name: oxygen\nversion: 2.2.0\ndescription: oxygen is awesome\nrepository: https://github.com/evil/oxygen\nprovenance: true\nenvironment:\n  sdk: ">=2.12.0 <4.0.0"\n';
         final oxygenBytes = await packageArchiveBytes(
           pubspecContent: oxygenPubspec,
         );
@@ -2017,7 +2017,7 @@ void main() {
       'upload fails when the attestation is for a different archive',
       fn: () async {
         final pubspecContent =
-            'name: tampered_pkg\nversion: 1.0.0\ndescription: Archive differs from the attested one.\nrepository: https://github.com/mosuem/tampered_pkg\nenvironment:\n  sdk: ">=2.12.0 <4.0.0"\n';
+            'name: tampered_pkg\nversion: 1.0.0\ndescription: Archive differs from the attested one.\nrepository: https://github.com/mosuem/tampered_pkg\nprovenance: true\nenvironment:\n  sdk: ">=2.12.0 <4.0.0"\n';
         final archiveBytes = await packageArchiveBytes(
           pubspecContent: pubspecContent,
         );
@@ -2327,7 +2327,7 @@ void main() {
       'upload fails when attestation is invalid or sha256 does not match',
       fn: () async {
         final pubspecContent =
-            'name: invalid_attested_pkg\nversion: 1.0.0\ndescription: An invalid attested package.\nrepository: https://github.com/mosuem/invalid_attested_pkg\nenvironment:\n  sdk: ">=2.12.0 <4.0.0"\n';
+            'name: invalid_attested_pkg\nversion: 1.0.0\ndescription: An invalid attested package.\nrepository: https://github.com/mosuem/invalid_attested_pkg\nprovenance: true\nenvironment:\n  sdk: ">=2.12.0 <4.0.0"\n';
         final archiveBytes = await packageArchiveBytes(
           pubspecContent: pubspecContent,
         );
@@ -2341,6 +2341,57 @@ void main() {
           status: 400,
           code: 'PackageRejected',
           message: 'Invalid package attestation',
+        );
+      },
+    );
+
+    testWithProfile(
+      'upload fails when pubspec declares provenance: true without an attestation',
+      fn: () async {
+        final pubspecContent =
+            'name: provenance_no_attestation\nversion: 1.0.0\ndescription: Declares provenance without attestation.\nrepository: https://github.com/mosuem/provenance_no_attestation\nprovenance: true\nenvironment:\n  sdk: ">=2.12.0 <4.0.0"\n';
+        final archiveBytes = await packageArchiveBytes(
+          pubspecContent: pubspecContent,
+        );
+        final rs = createPubApiClient(
+          authToken: adminClientToken,
+        ).uploadPackageBytes(archiveBytes);
+        await expectApiException(
+          rs,
+          status: 400,
+          code: 'PackageRejected',
+          message:
+              'Package declares `provenance: true` in pubspec.yaml, so it must be '
+              'published with a Sigstore attestation (`--with-attestation`).',
+        );
+      },
+    );
+
+    testWithProfile(
+      'upload fails when attestation is uploaded without provenance: true in pubspec',
+      fn: () async {
+        final pubspecContent =
+            'name: attestation_no_provenance\nversion: 1.0.0\ndescription: Uploads attestation without provenance field.\nrepository: https://github.com/mosuem/attestation_no_provenance\nenvironment:\n  sdk: ">=2.12.0 <4.0.0"\n';
+        final archiveBytes = await packageArchiveBytes(
+          pubspecContent: pubspecContent,
+        );
+        final bundleJson = _buildProvenanceBundleJson(
+          subjectName: 'attestation_no_provenance-1.0.0.tar.gz',
+          subjectSha256: sha256.convert(archiveBytes).toString(),
+          repository: 'https://github.com/mosuem/attestation_no_provenance',
+        );
+        final rs = createPubApiClient(authToken: adminClientToken)
+            .uploadPackageBytes(
+              archiveBytes,
+              attestationBytes: utf8.encode(bundleJson),
+            );
+        await expectApiException(
+          rs,
+          status: 400,
+          code: 'PackageRejected',
+          message:
+              'Package was published with a Sigstore attestation, so '
+              '`provenance: true` must be declared in pubspec.yaml.',
         );
       },
     );

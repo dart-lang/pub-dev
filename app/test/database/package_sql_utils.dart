@@ -113,6 +113,7 @@ Future<void> expectPackageInSqlMatchesDatastore(String package) async {
           'moderatedAt': _micros(v.moderatedAt),
           'isAdminDeleted': v.isAdminDeleted,
           'adminDeletedAt': _micros(v.adminDeletedAt),
+          'provenance': v.provenanceJson?.value,
         },
     },
     {
@@ -130,6 +131,9 @@ Future<void> expectPackageInSqlMatchesDatastore(String package) async {
           'moderatedAt': _micros(v.moderatedAt),
           'isAdminDeleted': v.isAdminDeleted,
           'adminDeletedAt': _micros(v.adminDeletedAt),
+          'provenance': v.provenance == null
+              ? null
+              : json.decode(json.encode(v.provenance)),
         },
     },
     reason: 'versions of $package',

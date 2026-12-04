@@ -780,6 +780,9 @@ class PackageBackend {
           moderatedAt: v.moderatedAt,
           isAdminDeleted: v.isAdminDeleted,
           adminDeletedAt: v.adminDeletedAt,
+          provenanceJson: v.provenance == null
+              ? null
+              : JsonValue(v.provenance!.toJson()),
         )
         .execute();
   }
@@ -2038,7 +2041,21 @@ class PackageBackend {
       //       uploaded, see [uploadAttestation].
       String? attestationContent;
       VersionProvenance? provenance;
-      if (await _incomingBucket.tryInfo(attestationObjectName) != null) {
+      final hasAttestation =
+          await _incomingBucket.tryInfo(attestationObjectName) != null;
+      if (pubspec.provenance && !hasAttestation) {
+        throw PackageRejectedException(
+          'Package declares `provenance: true` in pubspec.yaml, so it must be '
+          'published with a Sigstore attestation (`--with-attestation`).',
+        );
+      }
+      if (hasAttestation && !pubspec.provenance) {
+        throw PackageRejectedException(
+          'Package was published with a Sigstore attestation, so '
+          '`provenance: true` must be declared in pubspec.yaml.',
+        );
+      }
+      if (hasAttestation) {
         attestationContent = utf8.decode(
           await _incomingBucket.readAsBytes(
             attestationObjectName,
