@@ -4,6 +4,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:args/command_runner.dart';
 import 'package:http/http.dart';
@@ -108,10 +109,16 @@ class FakeServerCommand extends Command {
 
       storageServer = FakeStorageServer(storage);
       await storageServer.start(port: requestedStoragePort);
-      pubHttpServer = await IOServer.bind('localhost', requestedPort);
-      searchHttpServer = await IOServer.bind('localhost', requestedSearchPort);
+      pubHttpServer = await IOServer.bind(
+        InternetAddress.loopbackIPv4,
+        requestedPort,
+      );
+      searchHttpServer = await IOServer.bind(
+        InternetAddress.loopbackIPv4,
+        requestedSearchPort,
+      );
       analyzerHttpServer = await IOServer.bind(
-        'localhost',
+        InternetAddress.loopbackIPv4,
         requestedAnalyzerPort,
       );
 

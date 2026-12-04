@@ -4,6 +4,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:chunked_stream/chunked_stream.dart';
 import 'package:fake_gcloud/mem_storage.dart';
@@ -27,7 +28,7 @@ class FakeStorageServer {
     if (_server != null) {
       throw StateError('Server is already running.');
     }
-    _server = await IOServer.bind('localhost', port ?? 0);
+    _server = await IOServer.bind(InternetAddress.loopbackIPv4, port ?? 0);
     serveRequests(_server!.server, _handler);
     _logger.info('Storage _server running on port ${this.port}');
   }

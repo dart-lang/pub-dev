@@ -53,7 +53,10 @@ void main() {
     test(
       'exits without printing ready line when a port is already bound',
       () async {
-        final busyServer = await HttpServer.bind('localhost', 0);
+        final busyServer = await HttpServer.bind(
+          InternetAddress.loopbackIPv4,
+          0,
+        );
         try {
           final appDir = p.join(Directory.current.path, '../../app');
           final pr = await Process.run('dart', [
