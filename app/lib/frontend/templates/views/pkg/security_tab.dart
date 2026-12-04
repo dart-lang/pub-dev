@@ -2,6 +2,7 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import '../../../../database/schema.dart';
 import '../../../../package/models.dart';
 import '../../../../shared/urls.dart' as urls;
 import '../../../dom/dom.dart' as d;
@@ -98,8 +99,8 @@ d.Node _renderAttestedSecurityTab(
   PackagePageData data,
   AttestationDetails attestation,
 ) {
-  final package = data.package.name ?? data.version.package;
-  final version = data.version.version ?? data.version.id!;
+  final package = data.package.name;
+  final version = data.version.version;
   final archiveUrl = urls.pkgArchiveDownloadUrl(package, version);
   final attestationUrl = urls.pkgAttestationDownloadUrl(package, version);
 
@@ -476,8 +477,8 @@ d.Node _renderIntegrityCard(
 }
 
 d.Node _renderUnattestedSecurityTab(PackagePageData data) {
-  final package = data.package.name ?? data.version.package;
-  final version = data.version.version ?? data.version.id!;
+  final package = data.package.name;
+  final version = data.version.version;
   final archiveUrl = urls.pkgArchiveDownloadUrl(package, version);
 
   return d.div(

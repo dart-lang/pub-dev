@@ -600,7 +600,7 @@ List<Tab> buildPackageTabs({
       Tab.withLink(
         id: 'security',
         title: 'Security',
-        href: urls.pkgSecurityUrl(package.name!, version: linkVersion),
+        href: urls.pkgSecurityUrl(package.name, version: linkVersion),
       );
   final adminTab =
       contentIf(.admin) ??
