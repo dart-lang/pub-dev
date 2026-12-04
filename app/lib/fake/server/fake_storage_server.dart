@@ -4,7 +4,6 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:chunked_stream/chunked_stream.dart';
 import 'package:fake_gcloud/mem_storage.dart';
@@ -24,12 +23,6 @@ class FakeStorageServer {
 
   int? get port => _server?.server.port;
 
-  Future<void> run({int port = 8081}) async {
-    await start(port: port);
-    await ProcessSignal.sigint.watch().first;
-    await close();
-  }
-
   Future<void> start({int? port}) async {
     if (_server != null) {
       throw StateError('Server is already running.');
@@ -40,7 +33,7 @@ class FakeStorageServer {
   }
 
   Future<void> close() async {
-    await _server!.close();
+    await _server?.close();
     _server = null;
   }
 
