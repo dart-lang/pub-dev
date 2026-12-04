@@ -200,13 +200,15 @@ Future<shelf.Response> handler(shelf.Request request) async {
     final keys = await allowedKeys;
     final secret = keys[date];
     if (secret == null) {
-      final earliestAllowedDate = keys.keys.reduce((a, b) => a < b ? a : b);
-      if (date < earliestAllowedDate) {
-        return shelf.Response(
-          HttpStatus.gone,
-          body: 'malformed request, proxy url expired',
-          headers: _responseHeaders(cacheControl: _expiredUrlCacheControl),
-        );
+      if (keys.isNotEmpty) {
+        final earliestAllowedDate = keys.keys.reduce((a, b) => a < b ? a : b);
+        if (date < earliestAllowedDate) {
+          return shelf.Response(
+            HttpStatus.gone,
+            body: 'malformed request, proxy url expired',
+            headers: _responseHeaders(cacheControl: _expiredUrlCacheControl),
+          );
+        }
       }
       return shelf.Response.badRequest(
         body: 'malformed request, proxy url expired',
