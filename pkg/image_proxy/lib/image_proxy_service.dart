@@ -11,7 +11,6 @@ import 'package:crypto/crypto.dart';
 import 'package:googleapis/cloudkms/v1.dart' as kms;
 import 'package:googleapis_auth/auth_io.dart' as auth;
 import 'package:googleapis_auth/googleapis_auth.dart';
-import 'package:http/http.dart' as http;
 import 'package:retry/retry.dart';
 import 'package:shelf/shelf.dart' as shelf;
 import 'package:shelf/shelf_io.dart';
@@ -207,19 +206,6 @@ Future<shelf.Response> handler(shelf.Request request) async {
         headers: securityHeaders,
       );
     }
-    if (!(parsedImageUrl.isScheme('http') ||
-        parsedImageUrl.isScheme('https'))) {
-      return shelf.Response.badRequest(
-        body: 'Can only proxy http and https urls',
-        headers: securityHeaders,
-      );
-    }
-    if (!parsedImageUrl.isAbsolute) {
-      return shelf.Response.badRequest(
-        body: 'Can only proxy absolute urls',
-        headers: securityHeaders,
-      );
-    }
     if (!(await _isAllowedDestination(parsedImageUrl))) {
       return shelf.Response.badRequest(
         body: 'Prohibited proxied destination url',
@@ -258,7 +244,12 @@ Future<shelf.Response> handler(shelf.Request request) async {
           if (location == null) {
             throw RedirectException('No location header in redirect.');
           }
-          final redirectUrl = url.resolve(location);
+          final Uri redirectUrl;
+          try {
+            redirectUrl = url.resolve(location);
+          } on FormatException {
+            throw RedirectException('Malformed redirect location.');
+          }
           if (!(await _isAllowedDestination(redirectUrl))) {
             throw RedirectException('Prohibited redirect destination url.');
           }
@@ -309,7 +300,7 @@ Future<shelf.Response> handler(shelf.Request request) async {
         () => makeRequest(parsedImageUrl),
         retryIf: (e) =>
             e is SocketException ||
-            e is http.ClientException ||
+            e is HttpException ||
             e is ServerSideException,
       );
 
@@ -343,7 +334,12 @@ Future<shelf.Response> handler(shelf.Request request) async {
         body: 'Failed to retrieve image. Status code ${e.statusCode}',
         headers: securityHeaders,
       );
-    } on http.ClientException catch (e) {
+    } on TlsException catch (e) {
+      return shelf.Response.badRequest(
+        body: 'Failed to retrieve image. TLS error: ${e.message}',
+        headers: securityHeaders,
+      );
+    } on HttpException catch (e) {
       return shelf.Response.badRequest(
         body: 'Failed to retrieve image. ${e.message}',
         headers: securityHeaders,
@@ -353,9 +349,14 @@ Future<shelf.Response> handler(shelf.Request request) async {
         body: 'Failed to retrieve image. ${e.message}',
         headers: securityHeaders,
       );
+    } on IOException {
+      return shelf.Response.badRequest(
+        body: 'Failed to retrieve image.',
+        headers: securityHeaders,
+      );
     }
   } catch (e, st) {
-    stderr.writeln('Uncaught error: $e $st');
+    log('Uncaught error: $e\n$st', severity: Severity.error);
     return shelf.Response.internalServerError(
       body: 'Failed to retrieve image. Internal error.',
       headers: securityHeaders,
@@ -414,14 +415,15 @@ Future<Uint8List> readAllBytes(Stream<List<int>> stream, int maxBytes) async {
 
 /// Verifies whether [url] is a safe destination for proxying.
 ///
-/// Preconditions:
-/// - [url] must be an absolute HTTP or HTTPS URI.
-///
 /// Checks performed:
-/// 1. Rejects internal hostnames such as `metadata.google.internal`, `.internal` suffixes,
+/// 1. Requires `http` or `https` URLs with a non-empty authority, a valid TCP
+///    port (`1..65535`), and no `%` or trailing dot in the hostname (e.g.
+///    `img.shields.io.` or `metadata.google.internal.`). URL fragments (such as
+///    `#gh-dark-mode-only`) are permitted.
+/// 2. Rejects internal hostnames such as `metadata.google.internal`, `.internal` suffixes,
 ///    `.local` suffixes (mDNS), and cloud metadata IP string `169.254.169.254`.
-/// 2. Rejects `localhost` and `.localhost` hostnames unless isTesting is enabled.
-/// 3. Resolves the host of [url] via DNS and rejects the destination if any resolved IP address
+/// 3. Rejects `localhost` and `.localhost` hostnames unless isTesting is enabled.
+/// 4. Resolves the host of [url] via DNS and rejects the destination if any resolved IP address
 ///    matches [isProhibitedAddress]. When isTesting is `true`, loopback IP addresses
 ///    are permitted so unit tests can run against local test servers.
 ///
@@ -431,10 +433,16 @@ Future<bool> _isAllowedDestination(Uri url) async {
   if (!(url.isScheme('http') || url.isScheme('https'))) {
     return false;
   }
-  if (!url.isAbsolute) {
+  if (!url.hasAuthority) {
+    return false;
+  }
+  if (url.port <= 0 || url.port > 65535) {
     return false;
   }
   final host = url.host.toLowerCase();
+  if (host.isEmpty || host.endsWith('.') || host.contains('%')) {
+    return false;
+  }
   if (host == 'metadata.google.internal' ||
       host.endsWith('.internal') ||
       host.endsWith('.local') ||
