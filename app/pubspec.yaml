@@ -56,6 +56,13 @@ dependencies:
   ulid: '2.2.1'
   tar: '2.1.0'
   api_builder:
+  # TODO(https://github.com/dart-lang/tools/pull/2710): Depend on the hosted
+  # `^0.2.5` once `package:sigstore/provenance.dart` is published.
+  sigstore:
+    git:
+      url: https://github.com/dart-lang/tools.git
+      ref: 72c99a986d3cd713e1a2eb7a9a66b3cce4d60032
+      path: pkgs/sigstore
 
 dev_dependencies:
   build_runner: '^2.0.0'
