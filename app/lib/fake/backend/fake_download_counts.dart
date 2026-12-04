@@ -7,25 +7,23 @@ import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:gcloud/storage.dart';
-import 'package:pub_dev/package/models.dart';
+import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/service/download_counts/backend.dart';
 import 'package:pub_dev/service/download_counts/computations.dart';
 import 'package:pub_dev/shared/configuration.dart';
-import 'package:pub_dev/shared/datastore.dart';
 import 'package:pub_dev/shared/storage.dart';
 import 'package:pub_dev/shared/utils.dart';
 
-/// Scans the datastore for packages and generates download count values with a
-/// deterministic random seed.
+/// Scans the known packages and stores generated download count values (in
+/// the SQL database) with a deterministic random seed.
 ///
 /// TODO: generate download counts in bucket first
-Future<void> generateFakeDownloadCountsInDatastore() async {
-  final query = dbService.query<Package>();
-  await for (final p in query.run()) {
+Future<void> generateFakeDownloadCounts() async {
+  await for (final p in packageBackend.allPackages()) {
     final r = math.Random(p.name.hashCode.abs());
-    final count = (math.min(p.likes * p.likes, 50) + r.nextInt(50));
-    await downloadCountsBackend.updateDownloadCounts(p.name!, {
-      p.latestVersion!: count,
+    final count = (math.min(p.likesCount * p.likesCount, 50) + r.nextInt(50));
+    await downloadCountsBackend.updateDownloadCounts(p.name, {
+      p.latestVersion: count,
     }, clock.now());
   }
 }

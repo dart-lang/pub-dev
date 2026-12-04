@@ -28,6 +28,7 @@ import '../../service/download_counts/backend.dart';
 import '../../service/topics/models.dart';
 import '../../shared/redis_cache.dart';
 import '../../shared/utils.dart';
+import '../database/schema.dart';
 import '../package/backend.dart';
 import '../package/model_properties.dart';
 import '../package/models.dart';
@@ -35,13 +36,11 @@ import '../package/overrides.dart';
 import '../scorecard/backend.dart';
 import '../scorecard/models.dart';
 import '../search/mem_index.dart';
-import '../shared/datastore.dart';
 import '../shared/exceptions.dart';
 import '../shared/storage.dart';
 import '../shared/versions.dart';
 import '../task/backend.dart';
 import '../task/global_lock.dart';
-
 import 'models.dart';
 import 'result_combiner.dart';
 import 'sdk_mem_index.dart';
@@ -84,10 +83,9 @@ void registerSearchIndex(SearchIndex index) =>
 
 /// Datastore-related access methods for the search service
 class SearchBackend {
-  final DatastoreDB _db;
   final VersionedJsonStorage _snapshotStorage;
 
-  SearchBackend(this._db, Bucket snapshotBucket)
+  SearchBackend(Bucket snapshotBucket)
     : _snapshotStorage = VersionedJsonStorage(snapshotBucket, 'snapshot/');
 
   /// Runs a forever loop and tries to get a global lock.
@@ -194,7 +192,7 @@ class SearchBackend {
       }
       // This is the first scan, there isn't any existing document that we
       // can compare to, ignoring the updated field.
-      final f = pool.withResource(() => updatePackage(package.name!, null));
+      final f = pool.withResource(() => updatePackage(package.name, null));
       futures.add(f);
     }
     await Future.wait(futures);
@@ -259,7 +257,9 @@ class SearchBackend {
       }
     }
 
-    await for (final e in _db.packages.listUpdatedSince(updatedThreshold)) {
+    await for (final e in packageBackend.listPackagesUpdatedSince(
+      updatedThreshold,
+    )) {
       addResult(e.name, e.updated);
     }
 
@@ -276,7 +276,7 @@ class SearchBackend {
   /// When a package, or its latest version is missing, the method throws
   /// [RemovedPackageException].
   Future<PackageDocument> loadDocument(String packageName) async {
-    final p = await packageBackend.lookupPackage(packageName);
+    final p = await packageBackend.lookupPackageRow(packageName);
     if (p == null || p.isNotVisible) {
       throw RemovedPackageException();
     }
@@ -296,7 +296,7 @@ class SearchBackend {
 
     // Load the version with the analysis above, or the latest version if no analysis
     // has been finished yet.
-    final releases = await packageBackend.latestReleases(p);
+    final releases = p.latestReleases;
     final pv = await packageBackend.lookupPackageVersion(
       packageName,
       scoreCard.packageVersion ?? releases.stable.version,
@@ -306,7 +306,7 @@ class SearchBackend {
     }
     final readmeAsset = await packageBackend.lookupPackageVersionAsset(
       packageName,
-      pv.version!,
+      pv.version,
       AssetKind.readme,
     );
 
@@ -319,6 +319,7 @@ class SearchBackend {
       final futureVersionAnalysis = await scoreCardBackend.getScoreCardData(
         packageName,
         version,
+        package: p,
       );
       final futureTags = <String>{
         ...?futureVersion?.getTags(),
@@ -354,7 +355,7 @@ class SearchBackend {
     try {
       final pubDataBytes = await taskBackend.gzippedTaskResult(
         packageName,
-        pv.version!,
+        pv.version,
         'doc/pub-data.json',
       );
       final pubDataContent = pubDataBytes == null
@@ -370,27 +371,27 @@ class SearchBackend {
     }
 
     final descriptionAndTopics = <String>[
-      pv.pubspec!.description ?? '',
-      ...pv.pubspec!.canonicalizedTopics,
+      pv.pubspec.description ?? '',
+      ...pv.pubspec.canonicalizedTopics,
     ].join(' ');
 
     // select the latest entity updated timestamp (when available)
-    final sourceUpdated = [p.updated, scoreCard.updated].nonNulls.maxOrNull;
+    final sourceUpdated = [p.updatedAt, scoreCard.updated].nonNulls.maxOrNull;
 
     return PackageDocument(
       package: pv.package,
-      version: pv.version!,
+      version: pv.version,
       tags: tags.toList(),
       description: compactDescription(descriptionAndTopics),
-      created: p.created!,
-      updated: p.lastVersionPublished!,
+      created: p.createdAt,
+      updated: p.lastVersionPublishedAt,
       readme: compactReadme(readmeAsset?.textContent),
       downloadCount: downloadCountsBackend.lookup30DaysTotalCounts(pv.package),
       trendScore: downloadCountsBackend.lookupTrendScore(pv.package),
-      likeCount: p.likes,
+      likeCount: await packageBackend.lookupLikesCount(packageName) ?? 0,
       grantedPoints: scoreCard.grantedPubPoints,
       maxPoints: scoreCard.maxPubPoints,
-      dependencies: await _buildDependencies(pv.pubspec!, scoreCard),
+      dependencies: await _buildDependencies(pv.pubspec, scoreCard),
       apiDocPages: apiDocPages,
       timestamp: clock.now().toUtc(),
       sourceUpdated: sourceUpdated,
@@ -432,21 +433,19 @@ class SearchBackend {
 
   /// Loads a minimum set of package document data for indexing.
   Stream<PackageDocument> loadMinimumPackageIndex() async* {
-    final query = _db.query<Package>();
-    await for (final p in query.run()) {
+    await for (final p in packageBackend.allPackages()) {
       if (p.isNotVisible) continue;
       if (p.publisherId != null) {
         final ps = await publisherBackend.getPublisherStatus(p.publisherId!);
         if (!ps.isVisible) continue;
       }
-      final releases = await packageBackend.latestReleases(p);
       yield PackageDocument(
-        package: p.name!,
-        version: releases.stable.version,
+        package: p.name,
+        version: p.latestVersion,
         tags: p.getTags().toList(),
-        created: p.created!,
-        updated: p.lastVersionPublished!,
-        likeCount: p.likes,
+        created: p.createdAt,
+        updated: p.lastVersionPublishedAt,
+        likeCount: p.likesCount,
         grantedPoints: 0,
         maxPoints: 0,
         timestamp: clock.now().toUtc(),

@@ -8,6 +8,7 @@ import 'package:_pub_shared/data/account_api.dart';
 import 'package:_pub_shared/data/package_api.dart';
 import 'package:clock/clock.dart';
 import 'package:pub_dev/admin/backend.dart';
+import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/shared/configuration.dart';
 import 'package:shelf/shelf.dart' as shelf;
 
@@ -18,7 +19,6 @@ import '../../package/backend.dart';
 import '../../publisher/backend.dart';
 import '../../service/email/email_sender.dart';
 import '../../service/email/email_templates.dart';
-import '../../shared/datastore.dart';
 import '../../shared/exceptions.dart';
 import '../../shared/handlers.dart';
 import '../request_context.dart';
@@ -88,7 +88,7 @@ Future<void> verifyModerationSubjectExists(ModerationSubject? subject) async {
   final package = subject?.package;
   final version = subject?.version;
   if (package != null) {
-    final p = await packageBackend.lookupPackage(package);
+    final p = await packageBackend.lookupPackageRow(package);
     if (p == null) {
       throw NotFoundException('Package "$package" does not exist.');
     }
@@ -135,12 +135,12 @@ void _verifyUrl(String? urlParam) {
   }
 }
 
-Future<ModerationCase?> _loadAndVerifyCase(String? caseId) async {
+Future<ModerationCaseRow?> _loadAndVerifyCase(String? caseId) async {
   if (caseId == null) {
     return null;
   }
 
-  final mc = await adminBackend.lookupModerationCase(caseId);
+  final mc = await adminBackend.lookupModerationCaseRow(caseId);
   if (mc == null) {
     throw NotFoundException.resource('case_id "$caseId"');
   }
@@ -152,12 +152,14 @@ Future<ModerationCase?> _loadAndVerifyCase(String? caseId) async {
 }
 
 Future<void> _verifyCaseSubject(
-  ModerationCase mc,
+  ModerationCaseRow mc,
   ModerationSubject subject,
 ) async {
   final hasSubject =
       mc.subject == subject.fqn ||
-      mc.getActionLog().entries.any((e) => e.subject == subject.fqn);
+      (await adminBackend.fetchModerationActionLogs(
+        mc.caseId,
+      )).any((e) => e.subject == subject.fqn);
   InvalidInputException.check(
     hasSubject,
     'The reported case has no resolution on subject "${subject.fqn}".',
@@ -220,30 +222,31 @@ Future<Message> processReportPageHandler(
   bool isSubjectOwner = false;
   if (user != null) {
     if (subject.isPackage) {
-      final pkg = await packageBackend.lookupPackage(subject.package!);
-      isSubjectOwner = await packageBackend.isPackageAdmin(pkg!, user.userId);
+      final pkg = await packageBackend.lookupPackageRow(subject.package!);
+      isSubjectOwner = await packageBackend.isPackageRowAdmin(
+        pkg!,
+        user.userId,
+      );
     } else if (subject.isPublisher) {
       final p = await publisherBackend.lookupPublisher(subject.publisherId!);
       isSubjectOwner = await publisherBackend.isMemberAdmin(p!, user.userId);
     }
   }
 
-  // If the email sending fails, we may have pending [ModerationCase] entities
-  // in the datastore. These would be reviewed and processed manually.
-  await withRetryTransaction(dbService, (tx) async {
-    final mc = ModerationCase.init(
-      caseId: caseId,
-      reporterEmail: userEmail!,
-      source: ModerationSource.externalNotification,
-      kind: isAppeal ? ModerationKind.appeal : ModerationKind.notification,
-      status: ModerationStatus.pending,
-      subject: subject.fqn,
-      isSubjectOwner: isSubjectOwner,
-      url: form.url,
-      appealedCaseId: form.caseId,
-    );
-    tx.insert(mc);
-  });
+  // If the email sending fails, we may have pending [ModerationCase] entries
+  // in the database. These would be reviewed and processed manually.
+  await adminBackend.createModerationCase(
+    caseId: caseId,
+    reporterEmail: userEmail!,
+    source: ModerationSource.externalNotification,
+    kind: isAppeal ? ModerationKind.appeal : ModerationKind.notification,
+    status: ModerationStatus.pending,
+    subject: subject.fqn,
+    isSubjectOwner: isSubjectOwner,
+    url: form.url,
+    appealedCaseId: form.caseId,
+    openedAt: now,
+  );
 
   final kind = isAppeal ? 'appeal' : 'report';
   final kindLabel = isAppeal ? 'moderation appeal' : 'content policy violation';
@@ -255,13 +258,15 @@ Future<Message> processReportPageHandler(
     'Subject: ${subject.fqn}',
     'Message:\n---\n${form.message}\n---',
     'This $kind will be processed by the moderation team.',
+    // Tags matched by support_issue_greeter in Buganizer.
+    isAppeal ? '[content-moderation-appeal]' : '[content-moderation-request]',
   ].join('\n\n');
 
   await emailSender.sendMessage(
     createReportPageAdminEmail(
       caseId: caseId,
       kindLabel: kindLabel,
-      userEmail: userEmail!,
+      userEmail: userEmail,
       bodyText: bodyText,
     ),
   );

@@ -5,11 +5,14 @@
 import 'package:_pub_shared/data/account_api.dart';
 import 'package:clock/clock.dart';
 import 'package:pub_dev/admin/models.dart';
+import 'package:pub_dev/database/database.dart';
+import 'package:pub_dev/database/schema.dart' hide ModerationActionLog;
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/fake/backend/fake_email_sender.dart';
 import 'package:pub_dev/frontend/request_context.dart';
 import 'package:pub_dev/shared/datastore.dart';
 import 'package:test/test.dart';
+import 'package:ulid/ulid.dart';
 
 import '../../shared/handlers_test_utils.dart';
 import '../../shared/test_services.dart';
@@ -284,6 +287,11 @@ void main() {
           expect(email.from.email, 'noreply@pub.dev');
           expect(email.recipients.single.email, 'support@pub.dev');
           expect(email.ccRecipients.single.email, 'user2@pub.dev');
+          expect(email.bodyText, contains('[content-moderation-request]'));
+          expect(
+            email.bodyText,
+            isNot(contains('[content-moderation-appeal]')),
+          );
 
           final mc = await dbService.query<ModerationCase>().run().single;
           expect(mc.kind, 'notification');
@@ -313,6 +321,11 @@ void main() {
               expect(fakeEmailSender.sentMessages, hasLength(1));
               final email = fakeEmailSender.sentMessages.single;
               expect(email.bodyText, contains('Subject: package:oxygen'));
+              expect(email.bodyText, contains('[content-moderation-request]'));
+              expect(
+                email.bodyText,
+                isNot(contains('[content-moderation-appeal]')),
+              );
               expect(email.from.email, 'noreply@pub.dev');
               expect(email.recipients.single.email, 'support@pub.dev');
               expect(email.ccRecipients.single.email, 'user@pub.dev');
@@ -329,24 +342,37 @@ void main() {
 
   group('Appeal API test', () {
     Future<void> _prepareApplied({String? logSubject, String? status}) async {
-      final mc = ModerationCase.init(
-        caseId: 'case/1',
-        reporterEmail: 'somebody@pub.dev',
-        source: ModerationSource.externalNotification,
-        kind: ModerationKind.notification,
-        status: status ?? ModerationStatus.moderationApplied,
-        subject: 'package:oxygen',
-        url: 'https://pub.dev/packages/oxygen/example',
-        isSubjectOwner: false,
-        appealedCaseId: null,
-      );
-      if (logSubject != null) {
-        mc.addActionLogEntry(logSubject, ModerationAction.apply, null);
-      }
-      if (mc.status != ModerationStatus.pending) {
-        mc.resolved = clock.now();
-      }
-      await dbService.commit(inserts: [mc]);
+      final now = clock.now().toUtc();
+      final effectiveStatus = status ?? ModerationStatus.moderationApplied;
+      await primaryDatabase.transactWithRetry((db) async {
+        await db.moderationCases
+            .insertValue(
+              caseId: 'case/1',
+              reporterEmail: 'somebody@pub.dev',
+              openedAt: now,
+              resolvedAt: effectiveStatus == ModerationStatus.pending
+                  ? null
+                  : now,
+              source: ModerationSource.externalNotification,
+              kind: ModerationKind.notification,
+              subject: 'package:oxygen',
+              url: 'https://pub.dev/packages/oxygen/example',
+              isSubjectOwner: false,
+              status: effectiveStatus,
+            )
+            .execute();
+        if (logSubject != null) {
+          await db.moderationActionLogs
+              .insertValue(
+                caseId: 'case/1',
+                logId: Ulid().toUuid(),
+                createdAt: now,
+                subject: logSubject,
+                action: ModerationAction.apply.name,
+              )
+              .execute();
+        }
+      });
     }
 
     testWithProfile(
@@ -437,6 +463,11 @@ void main() {
           expect(email.from.email, 'noreply@pub.dev');
           expect(email.recipients.single.email, 'support@pub.dev');
           expect(email.ccRecipients.single.email, 'user2@pub.dev');
+          expect(email.bodyText, contains('[content-moderation-appeal]'));
+          expect(
+            email.bodyText,
+            isNot(contains('[content-moderation-request]')),
+          );
 
           final mc = await dbService
               .query<ModerationCase>()
@@ -492,6 +523,11 @@ void main() {
           expect(email.from.email, 'noreply@pub.dev');
           expect(email.recipients.single.email, 'support@pub.dev');
           expect(email.ccRecipients.single.email, 'admin@pub.dev');
+          expect(email.bodyText, contains('[content-moderation-appeal]'));
+          expect(
+            email.bodyText,
+            isNot(contains('[content-moderation-request]')),
+          );
 
           final mc = await dbService
               .query<ModerationCase>()

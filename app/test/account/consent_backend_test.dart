@@ -6,18 +6,23 @@ import 'package:_pub_shared/data/account_api.dart' as account_api;
 import 'package:_pub_shared/data/package_api.dart';
 import 'package:_pub_shared/data/publisher_api.dart';
 import 'package:gcloud/db.dart';
+import 'package:pub_dev/account/agent.dart';
 import 'package:pub_dev/account/backend.dart';
 import 'package:pub_dev/account/consent_backend.dart';
 import 'package:pub_dev/account/models.dart';
 import 'package:pub_dev/audit/backend.dart';
 import 'package:pub_dev/audit/models.dart';
+import 'package:pub_dev/database/database.dart';
+import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/fake/backend/fake_email_sender.dart';
 import 'package:pub_dev/package/backend.dart';
-import 'package:pub_dev/publisher/backend.dart';
+import 'package:pub_dev/service/email/models.dart';
 import 'package:pub_dev/shared/configuration.dart';
 import 'package:test/test.dart';
+import 'package:typed_sql/typed_sql.dart';
 
+import '../database/publisher_sql_utils.dart';
 import '../shared/handlers_test_utils.dart';
 import '../shared/test_models.dart';
 import '../shared/test_services.dart';
@@ -46,23 +51,38 @@ void main() {
       await withFakeAuthRequestContext(userAtPubDevEmail, () async {
         final authenticatedUser = await requireAuthenticatedWebUser();
         final user = authenticatedUser.user;
-        final consentRow = await dbService.query<Consent>().run().single;
+        final consentRow = (await _queryConsents()).single;
         final consent = await consentBackend.getConsent(
-          consentRow.consentId,
-          user,
+          consentRow.id,
+          user.email!,
         );
         expect(consent.descriptionHtml, contains('/packages/oxygen'));
         expect(consent.descriptionHtml, contains('publish new versions'));
-        consentId = consentRow.consentId;
+        consentId = consentRow.id;
       });
 
       final page = await auditBackend.listRecordsForPackage('oxygen');
-      final r = page.records.firstWhere(
-        (e) => e.kind == AuditLogRecordKind.uploaderInvited,
+      expect(
+        page.records.map((e) => e.summary),
+        contains(
+          '`$adminEmail` invited `user@pub.dev` to be an uploader for package `oxygen`.',
+        ),
+      );
+
+      // The Datastore entity is kept as a copy of the SQL row.
+      final copies = await dbService.query<Consent>().run().toList();
+      expect(copies.map((c) => c.consentId), [
+        (await _queryConsents()).single.id,
+      ]);
+      expect(await dbService.query<AuditLogRecord>().run().toList(), isEmpty);
+      final auditRows = await primaryDatabase.withRetry(
+        (db) => db.auditLogRecords.fetch(),
       );
       expect(
-        r.summary,
-        '`$adminEmail` invited `user@pub.dev` to be an uploader for package `oxygen`.',
+        auditRows.map((r) => r.summary),
+        contains(
+          '`$adminEmail` invited `user@pub.dev` to be an uploader for package `oxygen`.',
+        ),
       );
 
       return consentId;
@@ -94,12 +114,11 @@ void main() {
         expect(rs.granted, true);
 
         final page = await auditBackend.listRecordsForPackage('oxygen');
-        final r = page.records.firstWhere(
-          (e) => e.kind == AuditLogRecordKind.uploaderInviteAccepted,
-        );
         expect(
-          r.summary,
-          '`user@pub.dev` accepted uploader invite for package `oxygen`.',
+          page.records.map((e) => e.summary),
+          contains(
+            '`user@pub.dev` accepted uploader invite for package `oxygen`.',
+          ),
         );
       },
     );
@@ -118,13 +137,46 @@ void main() {
         expect(rs.granted, false);
 
         final page = await auditBackend.listRecordsForPackage('oxygen');
-        final r = page.records.firstWhere(
-          (e) => e.kind == AuditLogRecordKind.uploaderInviteRejected,
-        );
         expect(
-          r.summary,
-          '`user@pub.dev` rejected uploader invite for package `oxygen`.',
+          page.records.map((e) => e.summary),
+          contains(
+            '`user@pub.dev` rejected uploader invite for package `oxygen`.',
+          ),
         );
+      },
+    );
+
+    testWithProfile(
+      'Uploader invite accessed with a different account',
+      fn: () async {
+        final consentId = await inviteUploader();
+        final client = await createFakeAuthPubApiClient(email: 'other@pub.dev');
+        await expectApiException(
+          client.consentInfo(consentId!),
+          status: 400,
+          code: 'InvalidInput',
+          message:
+              'This invitation is not for the user account currently logged in (`other@pub.dev`).',
+        );
+        await expectApiException(
+          client.resolveConsent(
+            consentId,
+            account_api.ConsentResult(granted: true),
+          ),
+          status: 400,
+          code: 'InvalidInput',
+          message: 'email aliases are not supported',
+        );
+
+        // The invite is still available for the intended account.
+        final userClient = await createFakeAuthPubApiClient(
+          email: userAtPubDevEmail,
+        );
+        final rs = await userClient.resolveConsent(
+          consentId,
+          account_api.ConsentResult(granted: true),
+        );
+        expect(rs.granted, true);
       },
     );
 
@@ -135,12 +187,11 @@ void main() {
         await _expireConsent(consentId);
 
         final page = await auditBackend.listRecordsForPackage('oxygen');
-        final r = page.records.firstWhere(
-          (e) => e.kind == AuditLogRecordKind.uploaderInviteExpired,
-        );
         expect(
-          r.summary,
-          'Uploader invite for package `oxygen` expired, `user@pub.dev` did not respond.',
+          page.records.map((e) => e.summary),
+          contains(
+            'Uploader invite for package `oxygen` expired, `user@pub.dev` did not respond.',
+          ),
         );
       },
     );
@@ -152,11 +203,11 @@ void main() {
 
         await sendUploadInvite();
         expect(fakeEmailSender.sentMessages, hasLength(1));
-        expect(await dbService.query<Consent>().run().toList(), hasLength(1));
+        expect(await _queryConsents(), hasLength(1));
 
         await sendUploadInvite();
         expect(fakeEmailSender.sentMessages, hasLength(1));
-        expect(await dbService.query<Consent>().run().toList(), hasLength(1));
+        expect(await _queryConsents(), hasLength(1));
       },
     );
 
@@ -172,6 +223,7 @@ void main() {
           package!.uploaders = [agent.userId];
         });
         await dbService.commit(inserts: [package!]);
+        await packageBackend.mirrorPackageToSql(package);
 
         final client = await createFakeAuthPubApiClient(
           email: userAtPubDevEmail,
@@ -207,23 +259,22 @@ void main() {
       await withFakeAuthRequestContext(userAtPubDevEmail, () async {
         final authenticatedUser = await requireAuthenticatedWebUser();
         final user = authenticatedUser.user;
-        final consentRow = await dbService.query<Consent>().run().single;
+        final consentRow = (await _queryConsents()).single;
         final consent = await consentBackend.getConsent(
-          consentRow.consentId,
-          user,
+          consentRow.id,
+          user.email!,
         );
         expect(consent.descriptionHtml, contains('/publishers/example.com'));
         expect(consent.descriptionHtml, contains('contact email means'));
-        consentId = consentRow.consentId;
+        consentId = consentRow.id;
       });
 
       final page = await auditBackend.listRecordsForPublisher('example.com');
-      final r = page.records.firstWhere(
-        (e) => e.kind == AuditLogRecordKind.publisherContactInvited,
-      );
       expect(
-        r.summary,
-        '`$adminEmail` invited `info@example.com` to be contact email for publisher `example.com`.',
+        page.records.map((e) => e.summary),
+        contains(
+          '`$adminEmail` invited `info@example.com` to be contact email for publisher `example.com`.',
+        ),
       );
       return consentId;
     }
@@ -255,12 +306,11 @@ void main() {
         expect(rs.granted, true);
 
         final page = await auditBackend.listRecordsForPublisher('example.com');
-        final r = page.records.firstWhere(
-          (e) => e.kind == AuditLogRecordKind.publisherContactInviteAccepted,
-        );
         expect(
-          r.summary,
-          '`user@pub.dev` accepted `info@example.com` to be contact email for publisher `example.com`.',
+          page.records.map((e) => e.summary),
+          contains(
+            '`user@pub.dev` accepted `info@example.com` to be contact email for publisher `example.com`.',
+          ),
         );
       },
     );
@@ -280,12 +330,11 @@ void main() {
         expect(rs.granted, false);
 
         final page = await auditBackend.listRecordsForPublisher('example.com');
-        final r = page.records.firstWhere(
-          (e) => e.kind == AuditLogRecordKind.publisherContactInviteRejected,
-        );
         expect(
-          r.summary,
-          '`user@pub.dev` rejected contact invite of `info@example.com` for publisher `example.com`.',
+          page.records.map((e) => e.summary),
+          contains(
+            '`user@pub.dev` rejected contact invite of `info@example.com` for publisher `example.com`.',
+          ),
         );
       },
     );
@@ -297,12 +346,11 @@ void main() {
         await _expireConsent(consentId);
 
         final page = await auditBackend.listRecordsForPublisher('example.com');
-        final r = page.records.firstWhere(
-          (e) => e.kind == AuditLogRecordKind.publisherContactInviteExpired,
-        );
         expect(
-          r.summary,
-          'Contact invite for publisher `example.com` expired, `info@example.com` did not respond.',
+          page.records.map((e) => e.summary),
+          contains(
+            'Contact invite for publisher `example.com` expired, `info@example.com` did not respond.',
+          ),
         );
       },
     );
@@ -314,11 +362,11 @@ void main() {
 
         await sendContactInvite();
         expect(fakeEmailSender.sentMessages, hasLength(1));
-        expect(await dbService.query<Consent>().run().toList(), hasLength(1));
+        expect(await _queryConsents(), hasLength(1));
 
         await sendContactInvite();
         expect(fakeEmailSender.sentMessages, hasLength(1));
-        expect(await dbService.query<Consent>().run().toList(), hasLength(1));
+        expect(await _queryConsents(), hasLength(1));
       },
     );
 
@@ -360,26 +408,25 @@ void main() {
       await withFakeAuthRequestContext(userAtPubDevEmail, () async {
         final authenticatedUser = await requireAuthenticatedWebUser();
         final user = authenticatedUser.user;
-        final consentRow = await dbService.query<Consent>().run().single;
+        final consentRow = (await _queryConsents()).single;
         final consent = await consentBackend.getConsent(
-          consentRow.consentId,
-          user,
+          consentRow.id,
+          user.email!,
         );
         expect(consent.descriptionHtml, contains('/publishers/example.com'));
         expect(
           consent.descriptionHtml,
           contains('perform administrative actions'),
         );
-        consentId = consentRow.consentId;
+        consentId = consentRow.id;
       });
 
       final page = await auditBackend.listRecordsForPublisher('example.com');
-      final r = page.records.firstWhere(
-        (e) => e.kind == AuditLogRecordKind.publisherMemberInvited,
-      );
       expect(
-        r.summary,
-        '`$adminEmail` invited `user@pub.dev` to be a member for publisher `example.com`.',
+        page.records.map((e) => e.summary),
+        contains(
+          '`$adminEmail` invited `user@pub.dev` to be a member for publisher `example.com`.',
+        ),
       );
 
       return consentId;
@@ -412,12 +459,11 @@ void main() {
         expect(rs.granted, true);
 
         final page = await auditBackend.listRecordsForPublisher('example.com');
-        final r = page.records.firstWhere(
-          (e) => e.kind == AuditLogRecordKind.publisherMemberInviteAccepted,
-        );
         expect(
-          r.summary,
-          '`user@pub.dev` accepted member invite for publisher `example.com`.',
+          page.records.map((e) => e.summary),
+          contains(
+            '`user@pub.dev` accepted member invite for publisher `example.com`.',
+          ),
         );
       },
     );
@@ -437,13 +483,46 @@ void main() {
         expect(rs.granted, false);
 
         final page = await auditBackend.listRecordsForPublisher('example.com');
-        final r = page.records.firstWhere(
-          (e) => e.kind == AuditLogRecordKind.publisherMemberInviteRejected,
-        );
         expect(
-          r.summary,
-          '`user@pub.dev` rejected member invite for publisher `example.com`.',
+          page.records.map((e) => e.summary),
+          contains(
+            '`user@pub.dev` rejected member invite for publisher `example.com`.',
+          ),
         );
+      },
+    );
+
+    testWithProfile(
+      'Publisher member invite accessed with a different account',
+      fn: () async {
+        final consentId = await inviteMember();
+        final client = await createFakeAuthPubApiClient(email: 'other@pub.dev');
+        await expectApiException(
+          client.consentInfo(consentId!),
+          status: 400,
+          code: 'InvalidInput',
+          message:
+              'This invitation is not for the user account currently logged in (`other@pub.dev`).',
+        );
+        await expectApiException(
+          client.resolveConsent(
+            consentId,
+            account_api.ConsentResult(granted: true),
+          ),
+          status: 400,
+          code: 'InvalidInput',
+          message: 'email aliases are not supported',
+        );
+
+        // The invite is still available for the intended account.
+        final userClient = await createFakeAuthPubApiClient(
+          email: userAtPubDevEmail,
+        );
+        final rs = await userClient.resolveConsent(
+          consentId,
+          account_api.ConsentResult(granted: true),
+        );
+        expect(rs.granted, true);
       },
     );
 
@@ -454,12 +533,11 @@ void main() {
         await _expireConsent(consentId);
 
         final page = await auditBackend.listRecordsForPublisher('example.com');
-        final r = page.records.firstWhere(
-          (e) => e.kind == AuditLogRecordKind.publisherMemberInviteExpired,
-        );
         expect(
-          r.summary,
-          'Member invite for publisher `example.com` expired, `user@pub.dev` did not respond.',
+          page.records.map((e) => e.summary),
+          contains(
+            'Member invite for publisher `example.com` expired, `user@pub.dev` did not respond.',
+          ),
         );
       },
     );
@@ -471,11 +549,11 @@ void main() {
 
         await sendMemberInvite();
         expect(fakeEmailSender.sentMessages, hasLength(1));
-        expect(await dbService.query<Consent>().run().toList(), hasLength(1));
+        expect(await _queryConsents(), hasLength(1));
 
         await sendMemberInvite();
         expect(fakeEmailSender.sentMessages, hasLength(1));
-        expect(await dbService.query<Consent>().run().toList(), hasLength(1));
+        expect(await _queryConsents(), hasLength(1));
       },
     );
 
@@ -517,26 +595,244 @@ void main() {
       },
     );
   });
+
+  group('SQL migration', () {
+    testWithProfile(
+      'migrateFromDatastore copies old entities only and keeps them',
+      fn: () async {
+        final old = _testConsent();
+        old.created = old.created!.subtract(Duration(minutes: 5));
+        final fresh = Consent.init(
+          fromAgent: KnownAgents.pubSupport,
+          email: 'fresh@pub.dev',
+          kind: ConsentKind.packageUploader,
+          args: ['oxygen'],
+        );
+        await dbService.commit(inserts: [old, fresh]);
+
+        expect(await consentBackend.migrateFromDatastore(), 1);
+
+        final row = await _fetchRow(old.consentId);
+        expect(row, isNotNull);
+        expect(row!.email, old.email);
+        expect(row.dedupId, old.dedupId);
+        expect(row.kind, ConsentKind.packageUploader);
+        expect(row.argsJson.value, ['oxygen']);
+        expect(row.fromAgent, KnownAgents.pubSupport);
+        expect(row.notificationCount, 0);
+        expect(row.lastNotifiedAt, isNull);
+        expect(await _lookupInDatastore(old.consentId), isNotNull);
+        expect(await _fetchRow(fresh.consentId), isNull);
+        expect(await _lookupInDatastore(fresh.consentId), isNotNull);
+      },
+    );
+
+    testWithProfile(
+      'migrateFromDatastore is idempotent',
+      fn: () async {
+        final consent = _testConsent();
+        await dbService.commit(inserts: [consent]);
+        await consentBackend.migrateFromDatastore(minAge: Duration.zero);
+        await consentBackend.migrateFromDatastore(minAge: Duration.zero);
+
+        expect(await _queryConsents(), hasLength(1));
+      },
+    );
+
+    testWithProfile(
+      'migrateFromDatastore does not overwrite an existing row',
+      fn: () async {
+        final consent = _testConsent();
+        await dbService.commit(inserts: [consent]);
+        await consentBackend.migrateFromDatastore(minAge: Duration.zero);
+
+        consent.fromAgent = 'stale';
+        await dbService.commit(inserts: [consent]);
+        await primaryDatabase.withRetry(
+          (db) => db.consents
+              .byKey(consent.consentId)
+              .update((_, set) => set(notificationCount: 3.asExpr))
+              .execute(),
+        );
+
+        await consentBackend.migrateFromDatastore(minAge: Duration.zero);
+
+        final row = await _fetchRow(consent.consentId);
+        expect(row!.fromAgent, KnownAgents.pubSupport);
+        expect(row.notificationCount, 3);
+      },
+    );
+
+    testWithProfile(
+      'consent only in Datastore is copied on lookup',
+      fn: () async {
+        final consent = _testConsent();
+        await dbService.commit(inserts: [consent]);
+        expect(await _fetchRow(consent.consentId), isNull);
+
+        await withFakeAuthRequestContext('uploader@pub.dev', () async {
+          final user = (await requireAuthenticatedWebUser()).user;
+          final rs = await consentBackend.getConsent(
+            consent.consentId,
+            user.email!,
+          );
+          expect(rs.titleText, contains('oxygen'));
+        });
+
+        expect(await _fetchRow(consent.consentId), isNotNull);
+        expect(await _lookupInDatastore(consent.consentId), isNotNull);
+      },
+    );
+
+    testWithProfile(
+      'resolving the consent removes the row and the Datastore copy',
+      fn: () async {
+        final consent = _testConsent();
+        await dbService.commit(inserts: [consent]);
+        await consentBackend.migrateFromDatastore(minAge: Duration.zero);
+        expect(await _fetchRow(consent.consentId), isNotNull);
+        expect(await _lookupInDatastore(consent.consentId), isNotNull);
+
+        await _expireConsent(consent.consentId);
+        await consentBackend.deleteObsoleteConsents();
+
+        expect(await _fetchRow(consent.consentId), isNull);
+        expect(await _lookupInDatastore(consent.consentId), isNull);
+      },
+    );
+
+    testWithProfile(
+      'expired consent is not resurrected by migration',
+      fn: () async {
+        final consent = _testConsent();
+        await dbService.commit(inserts: [consent]);
+        await consentBackend.migrateFromDatastore(minAge: Duration.zero);
+
+        await _expireConsent(consent.consentId);
+        await consentBackend.deleteObsoleteConsents();
+        expect(await _lookupInDatastore(consent.consentId), isNull);
+
+        await consentBackend.migrateFromDatastore(minAge: Duration.zero);
+        expect(await _fetchRow(consent.consentId), isNull);
+      },
+    );
+
+    testWithProfile(
+      'sending the notification updates the row and the copy',
+      fn: () async {
+        final consent = _testConsent();
+        await dbService.commit(inserts: [consent]);
+        await consentBackend.migrateFromDatastore(minAge: Duration.zero);
+
+        await withFakeAuthRetryPubApiClient(
+          email: 'admin@pub.dev',
+          pubHostedUrl: activeConfiguration.primarySiteUri.toString(),
+          (client) async {
+            await client.invitePackageUploader(
+              'oxygen',
+              InviteUploaderRequest(email: userAtPubDevEmail),
+            );
+          },
+        );
+        final rows = await _queryConsents();
+        final row = rows.singleWhere((r) => r.email == userAtPubDevEmail);
+        expect(row.notificationCount, 1);
+        expect(row.lastNotifiedAt, isNotNull);
+
+        final copy = await _lookupInDatastore(row.id);
+        expect(copy, isNotNull);
+        expect(copy!.notificationCount, 1);
+        expect(copy.lastNotified, row.lastNotifiedAt);
+        expect(copy.dedupId, row.dedupId);
+        expect(copy.email, row.email);
+      },
+    );
+
+    testWithProfile(
+      'updateFromAgent updates the Datastore copy',
+      fn: () async {
+        final consent = _testConsent();
+        await dbService.commit(inserts: [consent]);
+        await consentBackend.migrateFromDatastore(minAge: Duration.zero);
+
+        await consentBackend.updateFromAgent(
+          KnownAgents.pubSupport,
+          'new-agent',
+        );
+
+        expect((await _fetchRow(consent.consentId))!.fromAgent, 'new-agent');
+        expect(
+          (await _lookupInDatastore(consent.consentId))!.fromAgent,
+          'new-agent',
+        );
+      },
+    );
+
+    testWithProfile(
+      'the notification OutgoingEmail is migrated to SQL',
+      fn: () async {
+        // Force the immediate send attempt to fail, so the `OutgoingEmail`
+        // row survives (rather than being deleted right away), and we can
+        // confirm it was migrated into SQL.
+        fakeEmailSender.failNextMessageCount = 1;
+        await withFakeAuthRetryPubApiClient(
+          email: 'admin@pub.dev',
+          pubHostedUrl: activeConfiguration.primarySiteUri.toString(),
+          (client) async {
+            await client.invitePackageUploader(
+              'oxygen',
+              InviteUploaderRequest(email: userAtPubDevEmail),
+            );
+          },
+        );
+
+        final rows = await primaryDatabase.withRetry(
+          (db) => db.outgoingEmails.fetch(),
+        );
+        final row = rows.singleWhere(
+          (r) =>
+              (r.recipientEmailsJson.value as List).contains(userAtPubDevEmail),
+        );
+        expect(row.recipientEmailsJson.value, [userAtPubDevEmail]);
+
+        final inDatastore = await dbService.lookupOrNull<OutgoingEmail>(
+          dbService.emptyKey.append(OutgoingEmail, id: row.id),
+        );
+        expect(inDatastore, isNull);
+      },
+    );
+  });
 }
 
+Consent _testConsent() => Consent.init(
+  fromAgent: KnownAgents.pubSupport,
+  email: 'uploader@pub.dev',
+  kind: ConsentKind.packageUploader,
+  args: ['oxygen'],
+);
+
+Future<List<ConsentRow>> _queryConsents() =>
+    primaryDatabase.withRetry((db) => db.consents.fetch());
+
+Future<ConsentRow?> _fetchRow(String consentId) =>
+    primaryDatabase.withRetry((db) => db.consents.byKey(consentId).fetch());
+
+Future<Consent?> _lookupInDatastore(String consentId) => dbService
+    .lookupOrNull<Consent>(dbService.emptyKey.append(Consent, id: consentId));
+
 Future<void> _expireConsent(String? consentId) async {
-  final consent = await dbService.lookupValue<Consent>(
-    dbService.emptyKey.append(Consent, id: consentId),
+  await primaryDatabase.withRetry(
+    (db) => db.consents
+        .byKey(consentId!)
+        .update((c, set) => set(expiresAt: c.createdAt))
+        .execute(),
   );
-  consent.expires = consent.created;
-  await dbService.commit(inserts: [consent]);
   await consentBackend.deleteObsoleteConsents();
 }
 
 Future<void> _removeAdminRole(String publisherId, String email) async {
   await withFakeAuthRequestContext(email, () async {
     final agent = await requireAuthenticatedWebUser();
-    final publisher = await publisherBackend.lookupPublisher(publisherId);
-    final member = await publisherBackend.getPublisherMember(
-      publisher!,
-      agent.userId,
-    );
-    member!.role = 'non-admin';
-    await dbService.commit(inserts: [member]);
+    await setPublisherMemberRole(publisherId, agent.userId, 'non-admin');
   });
 }

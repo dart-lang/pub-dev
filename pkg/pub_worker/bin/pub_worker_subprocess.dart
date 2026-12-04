@@ -33,7 +33,7 @@ const _totalTimeout = Duration(minutes: 50);
 
 /// The dartdoc version to use.
 /// keep in-sync with app/lib/shared/versions.dart
-const _dartdocVersion = '9.0.9';
+const _dartdocVersion = '9.0.11';
 
 /// Program to be used as subprocess for processing packages, ensuring that we
 /// capture all the output, and only run analysis in a subprocess that can
@@ -103,6 +103,7 @@ Future<void> main(List<String> args) async {
       'PUB_CACHE': unpackPubCacheDir.path,
       'PUB_HOSTED_URL': pubHostedUrl,
       'SANDBOX_OUTPUT': tempDir,
+      'SANDBOX_OUTPUT_JSON': json.encode([tempDir]),
       'SANDBOX_NETWORK_ENABLED': 'true',
     },
     throwOnError: true,

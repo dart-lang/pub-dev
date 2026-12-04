@@ -3,6 +3,7 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:clock/clock.dart';
+import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/package/models.dart';
 import 'package:pub_dev/publisher/backend.dart';
@@ -38,12 +39,14 @@ final packagePublisherSet = AdminAction(
     }
     final currentPublisherId = package.publisherId;
     if (currentPublisherId != publisherId) {
-      await withRetryTransaction(dbService, (tx) async {
+      final updated = await withRetryTransaction(dbService, (tx) async {
         final pkg = await tx.lookupValue<Package>(package.key);
         pkg.publisherId = publisherId;
         pkg.updated = clock.now().toUtc();
         tx.insert(pkg);
+        return pkg;
       });
+      await packageBackend.mirrorPackageToSql(updated);
       await purgePublisherCache(publisherId);
       triggerPackagePostUpdates(
         packageName,

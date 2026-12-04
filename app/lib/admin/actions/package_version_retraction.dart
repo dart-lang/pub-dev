@@ -4,6 +4,8 @@
 
 import 'package:pub_dev/account/agent.dart';
 import 'package:pub_dev/admin/actions/actions.dart';
+import '../../audit/backend.dart';
+import '../../audit/models.dart';
 import '../../package/backend.dart';
 import '../../package/models.dart';
 import '../../shared/datastore.dart';
@@ -63,6 +65,9 @@ value of `set-retracted`, which should either be `true` or `false`.
     }
 
     final versionKey = pkg.key.append(PackageVersion, id: version);
+    AuditLogRecord? auditLogRecord;
+    Package? updatedPackage;
+    PackageVersion? updatedVersion;
     final after = await withRetryTransaction(dbService, (tx) async {
       final p = await tx.lookupValue<Package>(pkg.key);
       final pv = await tx.lookupOrNull<PackageVersion>(versionKey);
@@ -74,13 +79,15 @@ value of `set-retracted`, which should either be `true` or `false`.
       }
 
       if (isRetracted != pv.isRetracted) {
-        await packageBackend.doUpdateRetractedStatus(
+        auditLogRecord = await packageBackend.doUpdateRetractedStatus(
           SupportAgent(),
           tx,
           p,
           pv,
           isRetracted,
         );
+        updatedPackage = p;
+        updatedVersion = pv;
       }
       return {
         'package': pv.package,
@@ -88,6 +95,15 @@ value of `set-retracted`, which should either be `true` or `false`.
         'isRetracted': pv.isRetracted,
       };
     });
+    if (auditLogRecord != null) {
+      await auditBackend.migrateToSql(auditLogRecord!);
+    }
+    if (updatedPackage != null) {
+      await packageBackend.mirrorPackageToSql(
+        updatedPackage!,
+        versions: [updatedVersion!],
+      );
+    }
     triggerPackagePostUpdates(packageName);
 
     return {'before': before, 'after': after};

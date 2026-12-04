@@ -4,11 +4,11 @@
 
 import 'package:_pub_shared/data/package_api.dart';
 import 'package:pub_dev/audit/backend.dart';
-import 'package:pub_dev/audit/models.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/package/backend.dart';
 import 'package:test/test.dart';
 
+import '../database/package_sql_utils.dart';
 import '../shared/handlers_test_utils.dart';
 import '../shared/test_models.dart';
 import '../shared/test_services.dart';
@@ -85,16 +85,14 @@ void main() {
           rs.github!.toJson(),
         );
         expect(p.publishingConfig!.gcpConfig, isNull);
+        await expectPackageInSqlMatchesDatastore('oxygen');
         final audits = await auditBackend.listRecordsForPackage('oxygen');
         // check audit log record exists
-        final record = audits.records.firstWhere(
-          (e) =>
-              e.kind == AuditLogRecordKind.packagePublicationAutomationUpdated,
-        );
-        expect(record.created, isNotNull);
         expect(
-          record.summary,
-          '`admin@pub.dev` updated the publication automation config of package `oxygen`.',
+          audits.records.map((e) => e.summary),
+          contains(
+            '`admin@pub.dev` updated the publication automation config of package `oxygen`.',
+          ),
         );
       },
     );
@@ -123,16 +121,14 @@ void main() {
         final p = await packageBackend.lookupPackage('oxygen');
         expect(p!.publishingConfig!.gcpConfig!.toJson(), rs.gcp!.toJson());
         expect(p.publishingConfig!.githubConfig, isNull);
+        await expectPackageInSqlMatchesDatastore('oxygen');
         final audits = await auditBackend.listRecordsForPackage('oxygen');
         // check audit log record exists
-        final record = audits.records.firstWhere(
-          (e) =>
-              e.kind == AuditLogRecordKind.packagePublicationAutomationUpdated,
-        );
-        expect(record.created, isNotNull);
         expect(
-          record.summary,
-          '`admin@pub.dev` updated the publication automation config of package `oxygen`.',
+          audits.records.map((e) => e.summary),
+          contains(
+            '`admin@pub.dev` updated the publication automation config of package `oxygen`.',
+          ),
         );
       },
     );

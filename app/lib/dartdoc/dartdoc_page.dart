@@ -22,6 +22,8 @@ final class DartDocPageOptions {
   /// The URL segment the version is served under (e.g. `/1.2.5/` or `/latest/`)
   final String urlSegment;
   final bool isLatestStable;
+  final bool isDiscontinued;
+  final String? replacedBy;
 
   /// Path of the current file relative to the documentation root.
   final String path;
@@ -35,6 +37,8 @@ final class DartDocPageOptions {
     required this.version,
     required this.urlSegment,
     required this.isLatestStable,
+    this.isDiscontinued = false,
+    this.replacedBy,
     required this.path,
     this.searchQueryParameter,
   });
@@ -111,6 +115,10 @@ extension DartDocPageRender on DartDocPage {
         content:
             'width=device-width, height=device-height, initial-scale=1, user-scalable=no',
       ),
+      d.meta(name: 'color-scheme', content: 'light dark'),
+      // Load synchronously in `<head>` so rendering stays blocked until
+      // the theme class on `<html>` and `color-scheme` meta are set.
+      d.script(src: staticUrls.getAssetUrl('/static/js/dark-init.js')),
       d.meta(name: 'generator', content: 'made with love by dartdoc'),
       d.meta(name: 'description', content: description),
       d.element('title', text: _pageTitle(options)),
@@ -130,8 +138,24 @@ extension DartDocPageRender on DartDocPage {
             'https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0',
       ),
 
+      d.link(
+        rel: 'stylesheet',
+        href:
+            'https://www.gstatic.com/glue/cookienotificationbar/cookienotificationbar.min.css',
+      ),
       d.link(rel: 'stylesheet', href: staticUrls.dartdocCss),
       d.link(rel: 'icon', href: staticUrls.smallDartFavicon),
+      // Dartdoc's <footer> has no CSS class, so auto-margin-class is omitted
+      // (matching api.dart.dev).
+      d.script(
+        src:
+            'https://www.gstatic.com/glue/cookienotificationbar/cookienotificationbar.min.js',
+        defer: true,
+        attributes: {
+          'data-glue-cookie-notification-bar-category': '2B',
+          'data-glue-cookie-notification-bar-site-id': 'pub.dev',
+        },
+      ),
     ],
   );
 
@@ -227,7 +251,34 @@ extension DartDocPageRender on DartDocPage {
       if (aboveSidebarUrl != null) 'data-above-sidebar': aboveSidebarUrl!,
       if (belowSidebarUrl != null) 'data-below-sidebar': belowSidebarUrl!,
     },
-    child: _content,
+    children: [
+      if (options.isDiscontinued)
+        d.div(
+          classes: ['-pub-dartdoc-discontinued-banner'],
+          children: [
+            d.span(
+              classes: ['-pub-dartdoc-discontinued-badge'],
+              text: 'discontinued',
+            ),
+            d.span(
+              children: [
+                d.text('Package '),
+                d.b(text: options.package),
+                d.text(' has been discontinued'),
+                if (options.replacedBy != null) ...[
+                  d.text(' and replaced by '),
+                  d.a(
+                    href: pkgPageUrl(options.replacedBy!),
+                    text: options.replacedBy!,
+                  ),
+                ],
+                d.text('.'),
+              ],
+            ),
+          ],
+        ),
+      _content,
+    ],
   );
 
   d.Node _renderLeftSideBar(DartDocPageOptions options) => d.div(
@@ -301,7 +352,6 @@ extension DartDocPageRender on DartDocPage {
     final dataBaseHref = p.relative('', from: p.dirname(options.path));
     return d.element(
       'body',
-      classes: ['light-theme'],
       attributes: {
         'data-base-href':
             baseHref ?? (dataBaseHref == '.' ? '' : '$dataBaseHref/'),
@@ -323,9 +373,6 @@ extension DartDocPageRender on DartDocPage {
             },
           ),
         ),
-        // NOTE: dartdoc's own initialization will still run, but it is not in conflict
-        //       with the current script.
-        d.script(src: staticUrls.getAssetUrl('/static/js/dark-init.js')),
         d.div(id: 'overlay-under-drawer'),
         _renderHeader(options),
         _renderMain(options),

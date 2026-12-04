@@ -15,8 +15,8 @@ import 'package:pub_dev/service/security_advisories/backend.dart';
 import 'package:pub_dev/shared/exceptions.dart';
 import 'package:pub_dev/shared/parallel_foreach.dart';
 
+import '../../database/schema.dart';
 import '../../search/backend.dart';
-import '../../shared/datastore.dart';
 import '../../shared/versions.dart';
 import '../../task/global_lock.dart';
 import '../backend.dart';
@@ -35,8 +35,6 @@ ApiExporter get apiExporter => ss.lookup(#_apiExporter) as ApiExporter;
 const _concurrency = 50;
 
 final class ApiExporter {
-  final DatastoreDB _db;
-
   final ExportedApi _api;
 
   /// If [stop] has been called to stop background processes.
@@ -50,11 +48,8 @@ final class ApiExporter {
   /// `null` when not started yet.
   Completer<void>? _stopped;
 
-  ApiExporter(
-    this._db, {
-    required Storage storageService,
-    required Bucket bucket,
-  }) : _api = ExportedApi(storageService, bucket);
+  ApiExporter({required Storage storageService, required Bucket bucket})
+    : _api = ExportedApi(storageService, bucket);
 
   /// Start continuous background processes for scheduling of tasks.
   ///
@@ -142,14 +137,13 @@ final class ApiExporter {
   /// This is intended to be scheduled from a daily background task.
   Future<void> synchronizeExportedApi({bool forceWrite = false}) async {
     final allPackageNames = <String>{};
-    final packageQuery = _db.query<Package>();
     var errCount = 0;
     Object? lastError;
     StackTrace? lastStackTrace;
-    await packageQuery.run().parallelForEach(
+    await packageBackend.allPackages().parallelForEach(
       _concurrency,
       (pkg) async {
-        final name = pkg.name!;
+        final name = pkg.name;
         if (pkg.isNotVisible) {
           return;
         }
@@ -195,7 +189,8 @@ final class ApiExporter {
   ///  * Version listing for [package] is up-to-date,
   ///  * Advisories for [package] is up-to-date,
   ///  * Tarballs for each version of [package] is up-to-date,
-  ///  * Delete tarballs from old versions that no-longer exist.
+  ///  * Attestations for each attested version of [package] is up-to-date,
+  ///  * Delete tarballs and attestations from old versions that no-longer exist.
   ///
   /// This is intended when:
   ///  * Running a full background synchronization.
@@ -223,7 +218,7 @@ final class ApiExporter {
       versionListing = await packageBackend.listVersions(package);
     } on NotFoundException {
       // Handle the case where package is moderated.
-      final pkg = await packageBackend.lookupPackage(package);
+      final pkg = await packageBackend.lookupPackageRow(package);
       if (pkg != null && pkg.isNotVisible) {
         // We only delete the package if it is explicitly not visible.
         // If we can't find it, then it's safer to assume that it's a bug.
@@ -238,20 +233,29 @@ final class ApiExporter {
     );
 
     if (!skipArchives) {
-      final versions = await packageBackend.listVersionsInCanonicalBucket(
-        package,
-      );
+      final (:versions, :attestations) = await packageBackend
+          .listVersionsAndAttestationsInCanonicalBucket(package);
 
       // Remove versions that are not exposed in the public API.
-      versions.removeWhere(
-        (version, _) =>
-            !versionListing.versions.any((v) => v.version == version),
-      );
+      bool isListed(String version) =>
+          versionListing.versions.any((v) => v.version == version);
+      versions.removeWhere((version, _) => !isListed(version));
+      attestations.removeWhere((version, _) => !isListed(version));
 
       await _api
           .package(package)
           .synchronizeTarballs(
             versions,
+            forceWrite: forceWrite,
+            forceDelete: forceDelete,
+          );
+      // Note: this must happen before the version listing is written below,
+      //       as clients fetch the attestation of a version when the listing
+      //       says there is one (and fail the download if it is missing).
+      await _api
+          .package(package)
+          .synchronizeAttestations(
+            attestations,
             forceWrite: forceWrite,
             forceDelete: forceDelete,
           );
@@ -321,9 +325,7 @@ final class ApiExporter {
     var since = clock.ago(days: 3);
     while (claim.valid && !abort.isCompleted) {
       // Look at all packages changed in [since]
-      final q = _db.query<Package>()
-        ..filter('updated >', since)
-        ..order('-updated');
+      final changedPackages = packageBackend.listPackagesUpdatedSince(since);
 
       if (clock.now().isAfter(nextLongScan)) {
         // Next time we'll do a longer scan
@@ -335,7 +337,7 @@ final class ApiExporter {
       }
 
       // Look at all packages that has changed
-      await for (final p in q.run()) {
+      await for (final p in changedPackages) {
         // Abort, if claim is invalid or abort has been resolved!
         if (!claim.valid || abort.isCompleted) {
           return;
@@ -343,16 +345,16 @@ final class ApiExporter {
 
         // Check if the [updated] timestamp has been seen before.
         // If so, we skip checking it!
-        final lastSeen = seen[p.name!];
-        if (lastSeen != null && lastSeen.toUtc() == p.updated!.toUtc()) {
+        final lastSeen = seen[p.name];
+        if (lastSeen != null && lastSeen.toUtc() == p.updated.toUtc()) {
           continue;
         }
         // Remember the updated time for this package, so we don't check it
         // again...
-        seen[p.name!] = p.updated!;
+        seen[p.name] = p.updated;
 
         // Check the package
-        await synchronizePackage(p.name!);
+        await synchronizePackage(p.name);
       }
 
       // Cleanup the [seen] map for anything older than [since], as this won't

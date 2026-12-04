@@ -2,9 +2,9 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'package:clock/clock.dart';
+import 'package:pub_dev/admin/backend.dart';
 import 'package:pub_dev/admin/models.dart';
-import 'package:pub_dev/shared/datastore.dart';
+import 'package:pub_dev/database/schema.dart' show ModerationCaseRowExt;
 import 'package:pub_dev/shared/utils.dart';
 
 import 'actions.dart';
@@ -40,7 +40,7 @@ Closes the moderation case and updates the status based on the actions logged on
       'case must be given',
     );
 
-    var status = options['status'];
+    final status = options['status'];
     InvalidInputException.check(
       status == null ||
           (status != ModerationStatus.pending &&
@@ -53,83 +53,15 @@ Closes the moderation case and updates the status based on the actions logged on
         options['violation']?.trimToNull() ?? ModerationViolation.none;
     final reason = options['reason']?.trimToNull();
 
-    final mc = await withRetryTransaction(dbService, (tx) async {
-      final mc = await tx.lookupOrNull<ModerationCase>(
-        dbService.emptyKey.append(ModerationCase, id: caseId!),
-      );
-      if (mc == null) {
-        throw NotFoundException.resource(caseId);
-      }
-      if (mc.status != ModerationStatus.pending) {
-        throw InvalidInputException('ModerationCase is already closed.');
-      }
+    final mc = await adminBackend.resolveModerationCase(
+      caseId!,
+      status: status,
+      grounds: grounds,
+      violation: violation,
+      reason: reason,
+    );
+    final logs = await adminBackend.fetchModerationActionLogs(caseId);
 
-      mc.resolved = clock.now().toUtc();
-
-      final hasModeratedAction = mc.getActionLog().isNotEmpty;
-
-      if (status == null) {
-        if (mc.kind == ModerationKind.notification) {
-          status = hasModeratedAction
-              ? ModerationStatus.moderationApplied
-              : ModerationStatus.noAction;
-        } else if (mc.kind == ModerationKind.appeal) {
-          final appealedCase = await tx.lookupValue<ModerationCase>(
-            dbService.emptyKey.append(ModerationCase, id: mc.appealedCaseId!),
-          );
-          final appealHadModeratedAction = appealedCase
-              .getActionLog()
-              .isNotEmpty;
-          if (appealHadModeratedAction) {
-            status = hasModeratedAction
-                ? ModerationStatus.moderationReverted
-                : ModerationStatus.moderationUpheld;
-          } else {
-            status = hasModeratedAction
-                ? ModerationStatus.noActionReverted
-                : ModerationStatus.noActionUpheld;
-          }
-        } else {
-          throw UnimplementedError('Kind "${mc.kind}" is not implemented.');
-        }
-      }
-
-      if (ModerationStatus.wasModerationApplied(status!)) {
-        InvalidInputException.checkNotNull(grounds, 'grounds');
-        InvalidInputException.checkAnyOf(
-          grounds,
-          'grounds',
-          ModerationGrounds.resolveValues,
-        );
-
-        InvalidInputException.checkNotNull(violation, 'violation');
-        InvalidInputException.checkAnyOf(
-          violation,
-          'violation',
-          ModerationViolation.violationValues,
-        );
-
-        InvalidInputException.checkNotNull(reason, 'reason');
-        InvalidInputException.checkStringLength(reason, 'reason', minimum: 10);
-      } else {
-        InvalidInputException.check(
-          grounds == ModerationGrounds.none,
-          '"grounds" must be `none`',
-        );
-        InvalidInputException.check(
-          violation == ModerationViolation.none,
-          '"violation" must be `none`',
-        );
-        InvalidInputException.checkNull(reason, 'reason');
-      }
-
-      mc.status = status!;
-      mc.violation = violation;
-      mc.reason = reason;
-      tx.insert(mc);
-      return mc;
-    });
-
-    return mc.toDebugInfo();
+    return mc.toDebugInfo(logs);
   },
 );

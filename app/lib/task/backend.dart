@@ -30,7 +30,6 @@ import 'package:pub_dev/package/models.dart';
 import 'package:pub_dev/package/upload_signer_service.dart';
 import 'package:pub_dev/scorecard/backend.dart';
 import 'package:pub_dev/shared/configuration.dart';
-import 'package:pub_dev/shared/datastore.dart';
 import 'package:pub_dev/shared/exceptions.dart';
 import 'package:pub_dev/shared/redis_cache.dart';
 import 'package:pub_dev/shared/storage.dart';
@@ -53,10 +52,12 @@ import 'package:pub_dev/task/loops/scan_packages_updated.dart';
 import 'package:pub_dev/task/models.dart'
     show
         AbortedTokenInfo,
+        FinishedTaskVersion,
+        FinishedTaskVersions,
         PackageStateInfo,
         PackageVersionStateInfo,
         PackageVersionStatus,
-        TaskStateExt,
+        TaskVersionRowExt,
         derivePendingAt,
         initialTimestamp,
         maxTaskExecutionTime;
@@ -70,6 +71,15 @@ final _log = Logger('pub.task.backend');
 /// The maximum gzipped length of task results that we are putting in the cache.
 /// Larger content will be still served, but not from the cache.
 const _gzippedTaskResultCacheSizeThreshold = 1 * 1024 * 1024;
+
+/// Maximum gzipped length of `doc/index.json` cached in Redis.
+///
+/// Large generated SDK packages (`googleapis`, `pulumi_gcp`, `pulumi_aws`, etc.)
+/// have 1–6 MiB gzipped `doc/index.json` files that dartdoc search fetches on
+/// every documentation session; other large task outputs (such as
+/// `doc/package.tar.gz` and media assets) are capped at
+/// [_gzippedTaskResultCacheSizeThreshold].
+const _gzippedIndexJsonCacheSizeThreshold = 8 * 1024 * 1024;
 
 final gzippedUtf8JsonCodec = json.fuse(utf8).fuse(gzip);
 
@@ -92,7 +102,6 @@ void registerTaskBackend(TaskBackend backend) =>
 TaskBackend get taskBackend => ss.lookup(#_taskBackend) as TaskBackend;
 
 class TaskBackend {
-  final DatastoreDB _datastore;
   final PrimaryDatabase _database;
   final Bucket _bucket;
 
@@ -112,7 +121,7 @@ class TaskBackend {
   DeleteInstancesState _deleteInstancesState = DeleteInstancesState.init();
   CreateInstancesState _createInstanesState = CreateInstancesState.init();
 
-  TaskBackend(this._datastore, this._database, this._bucket);
+  TaskBackend(this._database, this._bucket);
 
   /// Start continuous background processes for scheduling of tasks.
   ///
@@ -229,8 +238,8 @@ class TaskBackend {
   /// day or so.
   Future<void> backfillTrackingState() async {
     // Store package name, so we can skip looking at these when scanning for
-    // [PackageState] entities that shouldn't exist.
-    final packageNames = await _datastore.packages.listAllNames().toSet();
+    // [Task] rows that shouldn't exist.
+    final packageNames = await packageBackend.allPackageNames().toSet();
 
     // Allow a little concurrency
     final pool = Pool(10);
@@ -260,20 +269,21 @@ class TaskBackend {
     await pool.close();
     await pool.done;
 
-    // Check that all [PackageState] entities have a matching [Package] entity.
-    final packagesToDelete = <String>{};
-    await _database.withRetry((db) async {
-      await for (final state in db.taskListAllForCurrentRuntime()) {
-        if (packageNames.contains(state.package)) {
-          continue;
-        }
-        // Lookup the package to ensure it really doesn't exist
-        if (await _datastore.packages.exists(state.package)) {
-          continue;
-        }
-        packagesToDelete.add(state.package);
+    // Check that all [Task] rows have a matching [Package] entity.
+    final candidates = <String>{};
+    await for (final package in _allTrackedPackages()) {
+      if (!packageNames.contains(package)) {
+        candidates.add(package);
       }
-    });
+    }
+    final packagesToDelete = <String>{};
+    for (final package in candidates) {
+      if (await packageBackend.packageExists(package) ||
+          await packageBackend.lookupPackage(package) != null) {
+        continue;
+      }
+      packagesToDelete.add(package);
+    }
     for (final package in packagesToDelete) {
       try {
         await _database.withRetry((db) => db.taskDelete(package));
@@ -298,7 +308,7 @@ class TaskBackend {
     Stream<({String name, DateTime updated})> stream() async* {
       final since = _scanPackagesUpdatedState.since;
       // list packages with updated >= since
-      yield* _datastore.packages.listUpdatedSince(since);
+      yield* packageBackend.listPackagesUpdatedSince(since);
       // list tasks with dependency updated >= since
       final list = await _database.withRetry(
         (db) => db.tasks
@@ -380,27 +390,34 @@ class TaskBackend {
       );
     } on NotFoundException catch (_) {
       // If package is not visible, we should remove it!
+      final deletedVersions = <String>{};
       for (final rv in acceptedRuntimeVersions) {
-        await _database.withRetry(
-          (db) => db.tasks.delete(rv, packageName).execute(),
-        );
+        await _database.withRetry((db) async {
+          deletedVersions.addAll(
+            (await db.lookupVersions(packageName, runtimeVersion: rv)).keys,
+          );
+          await db.tasks.delete(rv, packageName).execute();
+        });
       }
+      await _purgeCache(packageName, versions: deletedVersions);
       return;
     }
     final versions = _versionsToTrack(
       data,
     ).map((v) => v.canonicalizedVersion).toList();
+    var deselectedVersions = <String>[];
     final changed = await _database.transactWithRetry((db) async {
-      final task = await db.taskLookupOrNull(packageName);
+      deselectedVersions = <String>[];
+      final task = await db.lookupTaskMetadata(packageName);
       latestVersion = data.latest.version;
 
       // Update the timestamp for when the last version was published.
       // This is used if we need to update dependents.
       lastVersionCreated = data.versions.map((pv) => pv.published!).max;
 
-      // Ensure we have PackageState entity
+      // Ensure we have a Task row
       if (task == null) {
-        // Create [PackageState] entity to track the package
+        // Create [Task] row to track the package
         _log.info('Started state tracking for $packageName');
         final versionsMap = {
           for (final version in versions)
@@ -409,12 +426,10 @@ class TaskBackend {
               attempts: 0,
             ),
         };
-        final newState = TaskState(versions: versionsMap, abortedTokens: []);
         await db.tasks
             .insert(
               runtimeVersion: runtimeVersion.asExpr,
               package: packageName.asExpr,
-              state: newState.asExpr,
               lastDependencyChanged: initialTimestamp.asExpr,
               finished: initialTimestamp.asExpr,
               pendingAt: derivePendingAt(
@@ -423,20 +438,18 @@ class TaskBackend {
               ).asExpr,
             )
             .execute();
-        await db.upsertTaskState(packageName, newState);
+        await db.updateTaskVersions(packageName, versions: versionsMap);
         return true; // no more work for this package, state is synced
       }
 
       // List versions that not tracked, but should be
-      final untrackedVersions = [
-        ...versions.whereNot(task.state.versions.containsKey),
-      ];
+      final oldVersions = await db.lookupVersions(packageName);
+
+      final untrackedVersions = [...versions.whereNot(oldVersions.containsKey)];
 
       // List of versions that are tracked, but don't exist. These have
       // probably been deselected by _versionsToTrack.
-      final deselectedVersions = [
-        ...task.state.versions.keys.whereNot(versions.contains),
-      ];
+      deselectedVersions = [...oldVersions.keys.whereNot(versions.contains)];
 
       // There should never be an overlap between versions untracked and
       // versions that tracked by now deselected.
@@ -454,54 +467,48 @@ class TaskBackend {
         return false;
       }
 
-      final oldState = task.state;
-      final newState = TaskState(
-        abortedTokens: [
-          ...oldState.versions.entries
-              .where((e) => deselectedVersions.contains(e.key))
-              .map((e) => e.value)
-              .where((vs) => vs.secretToken != null)
-              .map(
-                (vs) => AbortedTokenInfo(
-                  token: vs.secretToken!,
-                  expires: vs.scheduled.add(maxTaskExecutionTime),
-                ),
+      final oldAbortedTokens = await db.listAbortedTokens(packageName);
+      final newAbortedTokens = [
+        ...oldVersions.entries
+            .where((e) => deselectedVersions.contains(e.key))
+            .map((e) => e.value)
+            .where((vs) => vs.secretToken != null)
+            .map(
+              (vs) => AbortedTokenInfo(
+                token: vs.secretToken!,
+                expires: vs.scheduled.add(maxTaskExecutionTime),
               ),
-          ...task.state.abortedTokens,
-        ].where((t) => t.isNotExpired).take(50).toList(),
-        versions: {
-          // Remove versions that have been deselected
-          ...oldState.versions.whereKey(
-            (key) => !deselectedVersions.contains(key),
-          ),
-          // Add versions we should be tracking
-          for (final v in untrackedVersions)
-            v: PackageVersionStateInfo(
-              scheduled: initialTimestamp,
-              attempts: 0,
             ),
-        },
-      );
+        ...oldAbortedTokens,
+      ].where((t) => t.isNotExpired).take(50).toList();
+      final newVersions = {
+        // Remove versions that have been deselected
+        ...oldVersions.whereKey((key) => !deselectedVersions.contains(key)),
+        // Add versions we should be tracking
+        for (final v in untrackedVersions)
+          v: PackageVersionStateInfo(scheduled: initialTimestamp, attempts: 0),
+      };
 
       _log.info('Update state tracking for $packageName');
-      await db.tasks
-          .byKey(runtimeVersion, packageName)
-          .update(
-            (_, set) => set(
-              state: newState.asExpr,
-              pendingAt: derivePendingAt(
-                versions: newState.versions,
-                lastDependencyChanged: task.lastDependencyChanged,
-              ).asExpr,
-            ),
-          )
-          .execute();
-      await db.upsertTaskState(packageName, newState, oldState: oldState);
+      await db.updateTaskVersionsAndPendingAt(
+        packageName,
+        versions: newVersions,
+        oldVersions: oldVersions,
+        lastDependencyChanged: task.lastDependencyChanged,
+      );
+      await db.updateTaskAbortedTokens(
+        packageName,
+        abortedTokens: newAbortedTokens,
+        oldAbortedTokens: oldAbortedTokens,
+      );
       return true;
     });
 
     if (changed) {
-      await _purgeCache(packageName, latestVersion);
+      await _purgeCache(
+        packageName,
+        versions: {?latestVersion, ...deselectedVersions},
+      );
     }
 
     if (updateDependents &&
@@ -589,18 +596,21 @@ class TaskBackend {
       throw AuthenticationException.authenticationRequired();
     }
 
-    final task = await _database.withRetry(
-      (db) => db.taskLookupOrNull(package),
+    final (task, abortedTokens, versionStateRow) = await _database.withRetry(
+      (db) async => (
+        await db.lookupTaskMetadata(package),
+        await db.listAbortedTokens(package),
+        await db.lookupVersionState(package, version),
+      ),
     );
     if (task == null) {
-      throw NotFoundException.resource(
-        'PackageState($runtimeVersion/$package)',
-      );
+      throw NotFoundException.resource('Task($runtimeVersion/$package)');
     }
     final versionState = _authorizeWorkerCallback(
       package,
       version,
-      task.state,
+      versionStateRow,
+      abortedTokens,
       token,
     );
 
@@ -664,7 +674,7 @@ class TaskBackend {
     );
     final index = hashIndex == null
         ? BlobIndexReader.empty()
-        : BlobIndexReader.from(hashIndex, _blobSliceReader(hashIndex.blobId));
+        : _blobIndexReader(hashIndex);
     final summary = _panaSummaryFromGzippedBytes(
       package,
       version,
@@ -726,16 +736,18 @@ class TaskBackend {
     }
 
     await _database.transactWithRetry((db) async {
-      final task = await db.taskLookupOrNull(package);
+      final task = await db.lookupTaskMetadata(package);
       if (task == null) {
-        throw NotFoundException.resource(
-          'PackageState($runtimeVersion/$package)',
-        );
+        throw NotFoundException.resource('Task($runtimeVersion/$package)');
       }
+      final oldVersions = await db.lookupVersions(package);
+      final oldAbortedTokens = await db.listAbortedTokens(package);
+
       final versionState = _authorizeWorkerCallback(
         package,
         version,
-        task.state,
+        oldVersions[version],
+        oldAbortedTokens,
         token,
       );
 
@@ -744,7 +756,7 @@ class TaskBackend {
 
       // Remove instanceName, zone, secretToken, and set attempts = 0
       final newVersions = {
-        ...task.state.versions,
+        ...oldVersions,
         version: versionState.complete(
           docs: hasDocIndexHtml,
           pana: summary != null,
@@ -756,30 +768,17 @@ class TaskBackend {
 
       // Ensure that we update [state.pendingAt], otherwise it might be
       // re-scheduled way too soon.
-      final pendingAt = derivePendingAt(
+      await db.updateTaskVersionsAndPendingAt(
+        package,
         versions: newVersions,
+        oldVersions: oldVersions,
         lastDependencyChanged: task.lastDependencyChanged,
+        finished: clock.now().toUtc(),
       );
-
-      final newState = TaskState(
-        versions: newVersions,
-        abortedTokens: task.state.abortedTokens,
-      );
-      await db.tasks
-          .byKey(runtimeVersion, package)
-          .update(
-            (_, set) => set(
-              state: newState.asExpr,
-              pendingAt: pendingAt.asExpr,
-              finished: clock.now().toUtc().asExpr,
-            ),
-          )
-          .execute();
-      await db.upsertTaskState(package, newState, oldState: task.state);
     });
 
     // Clearing the state cache after the update.
-    await _purgeCache(package, version);
+    await _purgeCache(package, versions: [version]);
     await apiExporter.synchronizePackage(package);
 
     // If nothing else is running on the instance, delete it!
@@ -803,6 +802,16 @@ class TaskBackend {
     }
 
     return shelf.Response.ok('');
+  }
+
+  BlobIndexReader _blobIndexReader(HashIndex hashIndex) {
+    final blobId = hashIndex.blobId;
+    return BlobIndexReader.from(
+      hashIndex,
+      _blobSliceReader(blobId),
+      readSubindex: (subindex, start, end) =>
+          _taskResultSubindex(blobId, subindex, start, end),
+    );
   }
 
   BlobSliceReader _blobSliceReader(String path) {
@@ -836,13 +845,19 @@ class TaskBackend {
   }
 
   /// Purge cache entries used to serve [gzippedTaskResult] for given
-  /// [package] and [version].
-  Future<void> _purgeCache(String package, [String? version]) async {
+  /// [package] and [versions].
+  Future<void> _purgeCache(
+    String package, {
+    Iterable<String> versions = const [],
+  }) async {
     await Future.wait([
       cache.taskPackageStatus(package).purge(),
       cache.latestFinishedVersion(package).purge(),
-      if (version != null) cache.taskResultIndex(package, version).purge(),
-      if (version != null) purgeScorecardData(package, version, isLatest: true),
+      cache.finishedTaskVersions(package).purge(),
+      for (final version in versions) ...[
+        cache.taskResultIndex(package, version).purge(),
+        purgeScorecardData(package, version, isLatest: true),
+      ],
     ]);
   }
 
@@ -875,9 +890,39 @@ class TaskBackend {
         return index ?? HashIndex.empty();
       },
     );
-    return hashIndex == null
-        ? null
-        : BlobIndexReader.from(hashIndex, _blobSliceReader(hashIndex.blobId));
+    return hashIndex == null ? null : _blobIndexReader(hashIndex);
+  }
+
+  /// Fetches and caches secondary index block [subindex] spanning
+  /// `[start, end)` in [blobId].
+  ///
+  /// Returns `null` if the blob slice is missing or its header `blobId` does
+  /// not match [blobId].
+  Future<HashIndex?> _taskResultSubindex(
+    String blobId,
+    int subindex,
+    int start,
+    int end,
+  ) async {
+    return await cache.taskResultSubindex(blobId, subindex).get(() async {
+      final bytes = await _readFromBucket(
+        blobId,
+        offset: start,
+        length: end - start,
+        maxSize: blobIndexSizeLimit,
+      );
+      if (bytes == null) {
+        return null;
+      }
+      final subHashIndex = HashIndex(bytes);
+      if (subHashIndex.blobId != blobId) {
+        _log.warning(
+          'invalid blobId: "${subHashIndex.blobId}" in subindex $subindex of "$blobId"',
+        );
+        return null;
+      }
+      return subHashIndex;
+    });
   }
 
   /// Loads and verifies a hash index.
@@ -957,7 +1002,10 @@ class TaskBackend {
       return null;
     }
 
-    if (bytes.length < _gzippedTaskResultCacheSizeThreshold) {
+    final cacheSizeThreshold = path == 'doc/index.json'
+        ? _gzippedIndexJsonCacheSizeThreshold
+        : _gzippedTaskResultCacheSizeThreshold;
+    if (bytes.length < cacheSizeThreshold) {
       await cacheEntry.set(bytes);
     }
     return bytes;
@@ -1040,18 +1088,21 @@ class TaskBackend {
   Future<PackageStateInfo> packageStatus(String package) async {
     final status = await cache.taskPackageStatus(package).get(() async {
       for (final rt in acceptedRuntimeVersions) {
-        final task = await _database.withRetry(
-          (db) => db.taskLookupOrNull(package, runtimeVersion: rt),
-        );
-        // skip states where the entry was created, but no analysis has not finished yet
-        if (task == null || task.hasNeverFinished) {
-          continue;
+        final rtStatus = await _database.withRetry((db) async {
+          final task = await db.lookupTaskMetadata(package, runtimeVersion: rt);
+          // skip states where the entry was created, but no analysis has not finished yet
+          if (task == null || task.finished == initialTimestamp) {
+            return null;
+          }
+          return PackageStateInfo(
+            runtimeVersion: task.runtimeVersion,
+            package: package,
+            versions: await db.lookupVersions(package, runtimeVersion: rt),
+          );
+        });
+        if (rtStatus != null) {
+          return rtStatus;
         }
-        return PackageStateInfo(
-          runtimeVersion: task.runtimeVersion,
-          package: package,
-          versions: task.state.versions,
-        );
       }
       return PackageStateInfo.empty(package: package);
     });
@@ -1075,19 +1126,38 @@ class TaskBackend {
     Future<void> Function(Payload payload) processPayload,
   ) async {
     await backfillTrackingState();
-    await _database.withRetry((db) async {
-      await for (final state in db.taskListAllForCurrentRuntime()) {
-        final zone = taskWorkerCloudCompute.zones.first;
-        final payload = await updatePackageStateWithPendingVersions(
-          _database,
-          state.package,
-          zone,
-          taskWorkerCloudCompute.generateInstanceName(),
-        );
-        if (payload == null) continue;
-        await processPayload(payload);
-      }
-    });
+    // Note: the pages are fetched with short-lived DB access, so processing
+    // the payloads does not hold a connection or get re-run on a retry.
+    await for (final package in _allTrackedPackages()) {
+      final zone = taskWorkerCloudCompute.zones.first;
+      final payload = await updatePackageStateWithPendingVersions(
+        _database,
+        package,
+        zone,
+        taskWorkerCloudCompute.generateInstanceName(),
+      );
+      if (payload == null) continue;
+      await processPayload(payload);
+    }
+  }
+
+  /// Lists the names of all packages with a [Task] row in the current runtime.
+  Stream<String> _allTrackedPackages() {
+    return fetchAllPaginated<String, String>(
+      initialCursor: '',
+      batchSize: 1000,
+      fetchPage: (db, after, batchSize) => db.tasks
+          .where(
+            (t) =>
+                t.runtimeVersion.equalsValue(runtimeVersion) &
+                t.package.greaterThanValue(after),
+          )
+          .orderBy((t) => [(t.package, Order.ascending)])
+          .limit(batchSize)
+          .select((t) => (t.package,))
+          .fetch(),
+      cursorOf: (package) => package,
+    );
   }
 
   /// Trigger an immediate analysis scheduling or priority bump for [packageName].
@@ -1108,51 +1178,28 @@ class TaskBackend {
 
     // 1. Reset version state so it's guaranteed to be pending.
     await _database.transactWithRetry((db) async {
-      final task = await db.taskLookupOrNull(packageName);
+      final task = await db.lookupTaskMetadata(packageName);
       if (task == null) {
         throw InvalidInputException('No task found for "$packageName".');
       }
+      final oldAbortedTokens = await db.listAbortedTokens(packageName);
 
-      final versions = {...task.state.versions};
-      final targetVersions = versions.keys.toList();
-      final abortedTokens = <AbortedTokenInfo>[];
-      for (final v in targetVersions) {
-        final current = versions[v];
-        if (current == null) continue;
-        if (current.secretToken != null) {
-          abortedTokens.add(
-            AbortedTokenInfo(
-              token: current.secretToken!,
-              expires: current.scheduled.add(maxTaskExecutionTime),
-            ),
-          );
-        }
-        versions[v] = PackageVersionStateInfo(
-          scheduled: initialTimestamp,
-          attempts: 0,
-          docs: current.docs,
-          pana: current.pana,
-          finished: current.finished,
-        );
-      }
-
+      // Tokens of the versions that are currently running; after the reset
+      // their in-flight workers must be rejected.
+      final abortedTokens = await db._listAbortedTokenInfos(packageName);
       final newAbortedTokens = [
         ...abortedTokens,
-        ...task.state.abortedTokens,
+        ...oldAbortedTokens,
       ].where((t) => t.isNotExpired).take(50).toList();
 
-      final newState = TaskState(
-        versions: versions,
+      // Reset every version to pending with a single bulk UPDATE instead of
+      // reading all rows and writing them back one-by-one.
+      await db.bumpPriority(packageName);
+      await db.updateTaskAbortedTokens(
+        packageName,
         abortedTokens: newAbortedTokens,
+        oldAbortedTokens: oldAbortedTokens,
       );
-      await db.tasks
-          .byKey(runtimeVersion, packageName)
-          .update(
-            (_, set) =>
-                set(state: newState.asExpr, pendingAt: initialTimestamp.asExpr),
-          )
-          .execute();
-      await db.upsertTaskState(packageName, newState, oldState: task.state);
     });
 
     // 2. Check quota and pick zone.
@@ -1203,22 +1250,24 @@ class TaskBackend {
     };
   }
 
+  /// Returns the (cached) finished versions of the [package].
+  Future<FinishedTaskVersions?> _finishedTaskVersions(String package) {
+    return cache
+        .finishedTaskVersions(package)
+        .get(
+          () => _database.withRetry((db) => db._listFinishedVersions(package)),
+        );
+  }
+
   /// Returns the latest version of the [package] which has a finished analysis.
   ///
   /// Returns `null` if no such version exists.
   Future<String?> latestFinishedVersion(String package) async {
-    final cachedValue = await cache.latestFinishedVersion(package).get(() async {
-      for (final rt in acceptedRuntimeVersions) {
-        final task = await _database.withRetry(
-          (db) => db.taskLookupOrNull(package, runtimeVersion: rt),
-        );
-        // skip states where the entry was created, but no analysis has not finished yet
-        if (task == null || task.hasNeverFinished) {
-          continue;
-        }
-        final bestVersion = task.state.versions.entries
-            .where((e) => e.value.finished)
-            .map((e) => Version.parse(e.key))
+    final cachedValue = await cache.latestFinishedVersion(package).get(
+      () async {
+        final finished = await _finishedTaskVersions(package);
+        final bestVersion = finished?.versions
+            .map((e) => Version.parse(e.version))
             .latestVersion;
         if (bestVersion != null) {
           // sanity check: the version is not deleted
@@ -1230,9 +1279,9 @@ class TaskBackend {
             return bestVersion.toString();
           }
         }
-      }
-      return '';
-    });
+        return '';
+      },
+    );
     return (cachedValue == null || cachedValue.isEmpty) ? null : cachedValue;
   }
 
@@ -1250,53 +1299,37 @@ class TaskBackend {
     String version, {
     bool preferDocsCompleted = false,
   }) async {
-    final cachedValue = await cache.closestFinishedVersion(package, version).get(
-      () async {
-        final semanticVersion = Version.parse(version);
-        for (final rt in acceptedRuntimeVersions) {
-          final task = await _database.withRetry(
-            (db) => db.taskLookupOrNull(package, runtimeVersion: rt),
-          );
-          // Skip states where the entry was created, but the analysis has not finished yet.
-          if (task == null || task.hasNeverFinished) {
-            continue;
-          }
-          List<Version>? candidates;
-          if (preferDocsCompleted) {
-            final finishedDocCandidates = task.state.versions.entries
-                .where((e) => e.value.docs)
-                .map((e) => Version.parse(e.key))
-                .toList();
-            if (finishedDocCandidates.isNotEmpty) {
-              candidates = finishedDocCandidates;
-            }
-          }
+    final cached = await _finishedTaskVersions(package);
+    final finishedVersions = cached?.versions;
+    if (finishedVersions == null || finishedVersions.isEmpty) {
+      return null;
+    }
+    final semanticVersion = Version.parse(version);
+    List<Version>? candidates;
+    if (preferDocsCompleted) {
+      final finishedDocCandidates = finishedVersions
+          .where((e) => e.hasDocs)
+          .map((e) => Version.parse(e.version))
+          .toList();
+      if (finishedDocCandidates.isNotEmpty) {
+        candidates = finishedDocCandidates;
+      }
+    }
 
-          candidates ??= task.state.versions.entries
-              .where((e) => e.value.finished)
-              .map((e) => Version.parse(e.key))
-              .toList();
-          if (candidates.isEmpty) {
-            continue;
-          }
-          if (candidates.contains(semanticVersion)) {
-            return version;
-          }
-          final newerCandidates = candidates
-              .where((e) => isNewer(semanticVersion, e))
-              .toList();
-          if (newerCandidates.isNotEmpty) {
-            // Return the earliest finished that is newer than [version].
-            return newerCandidates
-                .reduce((a, b) => isNewer(a, b) ? a : b)
-                .toString();
-          }
-          return candidates.latestVersion!.toString();
-        }
-        return '';
-      },
-    );
-    return (cachedValue == null || cachedValue.isEmpty) ? null : cachedValue;
+    candidates ??= finishedVersions
+        .map((e) => Version.parse(e.version))
+        .toList();
+    if (candidates.contains(semanticVersion)) {
+      return version;
+    }
+    final newerCandidates = candidates
+        .where((e) => isNewer(semanticVersion, e))
+        .toList();
+    if (newerCandidates.isNotEmpty) {
+      // Return the earliest finished that is newer than [version].
+      return newerCandidates.reduce((a, b) => isNewer(a, b) ? a : b).toString();
+    }
+    return candidates.latestVersion!.toString();
   }
 
   Future<List<({String package, DateTime finished})>> listFinishedSince(
@@ -1331,18 +1364,18 @@ String? _extractBearerToken(shelf.Request request) {
 PackageVersionStateInfo _authorizeWorkerCallback(
   String package,
   String version,
-  TaskState state,
+  PackageVersionStateInfo? versionState,
+  List<AbortedTokenInfo> abortedTokens,
   String token,
 ) {
   // fixed-time verification of aborted tokens
-  final isKnownAbortedToken = state.abortedTokens
+  final isKnownAbortedToken = abortedTokens
       .map((t) => t.isAuthorized(token))
       .fold<bool>(false, (a, b) => a || b);
   if (isKnownAbortedToken) {
     throw TaskAbortedException('$package/$version has been aborted.');
   }
 
-  final versionState = state.versions[version];
   if (versionState == null) {
     throw TaskAbortedException('The provided token is invalid or expired.');
   }
@@ -1423,15 +1456,167 @@ List<Version> _versionsToTrack(package_api.PackageData data) {
   }.nonNulls.where(visibleVersions.contains).toList();
 }
 
+/// Whether [a] and [b] map to identical `taskVersions` columns.
+///
+/// Keep in sync with [TaskDatabaseExt.updateTaskVersions].
+bool _sameVersionRow(PackageVersionStateInfo a, PackageVersionStateInfo b) =>
+    a.scheduled == b.scheduled &&
+    a.attempts == b.attempts &&
+    a.zone == b.zone &&
+    a.instance == b.instance &&
+    a.secretToken == b.secretToken &&
+    a.docs == b.docs &&
+    a.pana == b.pana &&
+    a.finished == b.finished;
+
 /// Low-level, narrowly typed data access methods for [Task] entity.
 extension TaskDatabaseExt on Database<PrimarySchema> {
-  Future<Task?> taskLookupOrNull(
+  /// Returns the [Task] row metadata of [package], or `null` if missing.
+  Future<
+    ({
+      String runtimeVersion,
+      DateTime lastDependencyChanged,
+      DateTime finished,
+    })?
+  >
+  lookupTaskMetadata(String package, {String? runtimeVersion}) async {
+    final row = await tasks
+        .byKey(runtimeVersion ?? shared_versions.runtimeVersion, package)
+        .select((t) => (t.runtimeVersion, t.lastDependencyChanged, t.finished))
+        .fetch();
+    if (row == null) {
+      return null;
+    }
+    return (
+      runtimeVersion: row.$1,
+      lastDependencyChanged: row.$2,
+      finished: row.$3,
+    );
+  }
+
+  /// Returns the scheduling state of every version of [package].
+  Future<Map<String, PackageVersionStateInfo>> lookupVersions(
     String package, {
     String? runtimeVersion,
   }) async {
-    return await tasks
-        .byKey(runtimeVersion ?? shared_versions.runtimeVersion, package)
+    final rv = runtimeVersion ?? shared_versions.runtimeVersion;
+    final rows = await taskVersions
+        .where(
+          (tv) =>
+              tv.runtimeVersion.equalsValue(rv) &
+              tv.package.equalsValue(package),
+        )
         .fetch();
+    return {for (final row in rows) row.version: row.asPackageVersionStateInfo};
+  }
+
+  /// Returns the finished versions of [package] from the first accepted
+  /// runtime version that has any, using a single query.
+  Future<FinishedTaskVersions> _listFinishedVersions(String package) async {
+    final runtimeVersions = acceptedRuntimeVersions;
+    final rows = await taskVersions
+        .where(
+          (tv) =>
+              runtimeVersions
+                  .map((rv) => tv.runtimeVersion.equalsValue(rv))
+                  .reduce((a, b) => a | b) &
+              tv.package.equalsValue(package) &
+              tv.isFinished,
+        )
+        .select((tv) => (tv.runtimeVersion, tv.version, tv.hasDocs))
+        .fetch();
+    for (final rv in runtimeVersions) {
+      final versions = [
+        for (final row in rows)
+          if (row.$1 == rv)
+            FinishedTaskVersion(version: row.$2, hasDocs: row.$3),
+      ];
+      if (versions.isNotEmpty) {
+        return FinishedTaskVersions(versions: versions);
+      }
+    }
+    return FinishedTaskVersions(versions: []);
+  }
+
+  /// Returns an [AbortedTokenInfo] for each running version of [package]
+  /// (one holding a worker token).
+  Future<List<AbortedTokenInfo>> _listAbortedTokenInfos(String package) async {
+    final rows = await taskVersions
+        .where(
+          (v) =>
+              v.runtimeVersion.equalsValue(runtimeVersion) &
+              v.package.equalsValue(package) &
+              v.workerToken.isNotNull(),
+        )
+        .select((v) => (v.workerToken, v.scheduledAt))
+        .fetch();
+    return [
+      for (final row in rows)
+        AbortedTokenInfo(
+          token: row.$1!,
+          expires: row.$2.add(maxTaskExecutionTime),
+        ),
+    ];
+  }
+
+  /// Marks every version of [package] as pending, clearing worker assignment
+  /// but keeping reported results, and makes the package immediately pending.
+  Future<void> bumpPriority(String package) async {
+    await taskVersions
+        .where(
+          (v) =>
+              v.runtimeVersion.equalsValue(runtimeVersion) &
+              v.package.equalsValue(package),
+        )
+        .update(
+          (v, set) => set(
+            scheduledAt: initialTimestamp.asExpr,
+            attempts: toExpr(0),
+            workerZone: toExpr(null),
+            workerInstance: toExpr(null),
+            workerToken: toExpr(null),
+          ),
+        )
+        .execute();
+    await tasks
+        .byKey(runtimeVersion, package)
+        .update((_, set) => set(pendingAt: initialTimestamp.asExpr))
+        .execute();
+  }
+
+  /// Returns the scheduling state of [package] [version], or `null` if missing.
+  Future<PackageVersionStateInfo?> lookupVersionState(
+    String package,
+    String version, {
+    String? runtimeVersion,
+  }) async {
+    final row = await taskVersions
+        .byKey(
+          runtimeVersion ?? shared_versions.runtimeVersion,
+          package,
+          version,
+        )
+        .fetch();
+    return row?.asPackageVersionStateInfo;
+  }
+
+  /// Returns the aborted tokens of [package], the latest expiring first.
+  Future<List<AbortedTokenInfo>> listAbortedTokens(
+    String package, {
+    String? runtimeVersion,
+  }) async {
+    final rv = runtimeVersion ?? shared_versions.runtimeVersion;
+    final rows = await taskAbortedTokens
+        .where(
+          (t) =>
+              t.runtimeVersion.equalsValue(rv) & t.package.equalsValue(package),
+        )
+        .orderBy((t) => [(t.expiresAt, Order.descending)])
+        .fetch();
+    return [
+      for (final row in rows)
+        AbortedTokenInfo(token: row.workerToken, expires: row.expiresAt),
+    ];
   }
 
   Future<void> taskDelete(String package) async {
@@ -1444,14 +1629,6 @@ extension TaskDatabaseExt on Database<PrimarySchema> {
         .where((task) => task.runtimeVersion < gcBeforeRuntimeVersion.asExpr)
         .delete()
         .execute();
-  }
-
-  Stream<({String package})> taskListAllForCurrentRuntime() {
-    return tasks
-        .where((task) => task.runtimeVersion.equalsValue(runtimeVersion))
-        .select((task) => (task.package,))
-        .stream()
-        .map((row) => (package: row));
   }
 
   Stream<({String package, DateTime finished})> taskListFinishedSince(
@@ -1484,34 +1661,28 @@ extension TaskDatabaseExt on Database<PrimarySchema> {
     }
   }
 
-  Future<void> taskBumpPriority(String packageName) async {
-    await tasks
-        .where(
-          (task) =>
-              task.runtimeVersion.equalsValue(runtimeVersion) &
-              task.package.equalsValue(packageName),
-        )
-        .update((_, set) => set(pendingAt: initialTimestamp.asExpr))
-        .execute();
-  }
-
-  /// Keeps `task_versions` and `task_aborted_tokens` in sync with [state],
-  /// which must always be written to `tasks.state` too.
+  /// Stores [versions] of [package].
   ///
-  /// [oldState] is the previously stored state (if any), it is used to
-  /// find entries that have been removed from [state] and need to be
-  /// deleted. It can be omitted when [package] has no prior state, e.g.
-  /// when inserting a new [Task] row.
-  Future<void> upsertTaskState(
-    String package,
-    TaskState state, {
-    TaskState? oldState,
+  /// Using [oldVersions] (the currently stored values), it skips unchanged rows
+  /// and deletes the ones no longer present. Omit it for a package without
+  /// prior state.
+  @visibleForTesting
+  Future<void> updateTaskVersions(
+    String package, {
+    required Map<String, PackageVersionStateInfo> versions,
+    Map<String, PackageVersionStateInfo> oldVersions = const {},
   }) async {
-    for (final entry in state.versions.entries) {
+    for (final entry in versions.entries) {
       final v = entry.value;
-      // TODO: use typed_sql's upsertValue once it becomes available
+      // Skip versions whose stored columns are unchanged: most updates only
+      // touch a single version (e.g. a worker completing), while the rest of
+      // the map is carried over unchanged from [oldVersions].
+      final old = oldVersions[entry.key];
+      if (old != null && _sameVersionRow(old, v)) {
+        continue;
+      }
       await taskVersions
-          .insertValue(
+          .upsertValue(
             runtimeVersion: runtimeVersion,
             package: package,
             version: entry.key,
@@ -1524,52 +1695,74 @@ extension TaskDatabaseExt on Database<PrimarySchema> {
             hasPana: v.pana,
             isFinished: v.finished,
           )
-          .onConflict(.primaryKey)
-          .update(
-            (_, excluded, set) => set(
-              scheduledAt: excluded.scheduledAt,
-              attempts: excluded.attempts,
-              workerZone: excluded.workerZone,
-              workerInstance: excluded.workerInstance,
-              workerToken: excluded.workerToken,
-              hasDocs: excluded.hasDocs,
-              hasPana: excluded.hasPana,
-              isFinished: excluded.isFinished,
-            ),
-          )
           .execute();
     }
 
-    for (final token in state.abortedTokens) {
-      // TODO: use typed_sql's upsertValue once it becomes available
-      await taskAbortedTokens
-          .insertValue(
-            runtimeVersion: runtimeVersion,
-            package: package,
-            workerToken: token.token,
-            expiresAt: token.expires,
-          )
-          .onConflict(.primaryKey)
-          .update((_, excluded, set) => set(expiresAt: excluded.expiresAt))
-          .execute();
-    }
-
-    if (oldState == null) {
-      return;
-    }
-
-    final removedVersions = oldState.versions.keys.whereNot(
-      state.versions.containsKey,
-    );
+    final removedVersions = oldVersions.keys.whereNot(versions.containsKey);
     for (final version in removedVersions) {
       await taskVersions
           .byKey(runtimeVersion, package, version)
           .delete()
           .execute();
     }
+  }
 
-    final currentTokens = state.abortedTokens.map((t) => t.token).toSet();
-    final removedTokens = oldState.abortedTokens
+  /// Stores [versions] of [package] (see [updateTaskVersions]) and updates the
+  /// derived `pendingAt` of its [Task] row, so that the two never go out of sync.
+  ///
+  /// If [finished] is given, it is stored in the [Task] row too.
+  Future<void> updateTaskVersionsAndPendingAt(
+    String package, {
+    required Map<String, PackageVersionStateInfo> versions,
+    required Map<String, PackageVersionStateInfo> oldVersions,
+    required DateTime lastDependencyChanged,
+    DateTime? finished,
+  }) async {
+    final pendingAt = derivePendingAt(
+      versions: versions,
+      lastDependencyChanged: lastDependencyChanged,
+    );
+    await tasks
+        .byKey(runtimeVersion, package)
+        .update(
+          (task, set) => finished == null
+              ? set(pendingAt: pendingAt.asExpr)
+              : set(pendingAt: pendingAt.asExpr, finished: finished.asExpr),
+        )
+        .execute();
+    await updateTaskVersions(
+      package,
+      versions: versions,
+      oldVersions: oldVersions,
+    );
+  }
+
+  /// Stores [abortedTokens] of [package], skipping those unchanged from
+  /// [oldAbortedTokens] and deleting the ones no longer present.
+  Future<void> updateTaskAbortedTokens(
+    String package, {
+    required List<AbortedTokenInfo> abortedTokens,
+    List<AbortedTokenInfo> oldAbortedTokens = const [],
+  }) async {
+    final oldExpiryByToken = {
+      for (final t in oldAbortedTokens) t.token: t.expires,
+    };
+    for (final token in abortedTokens) {
+      if (oldExpiryByToken[token.token] == token.expires) {
+        continue;
+      }
+      await taskAbortedTokens
+          .upsertValue(
+            runtimeVersion: runtimeVersion,
+            package: package,
+            workerToken: token.token,
+            expiresAt: token.expires,
+          )
+          .execute();
+    }
+
+    final currentTokens = abortedTokens.map((t) => t.token).toSet();
+    final removedTokens = oldAbortedTokens
         .map((t) => t.token)
         .whereNot(currentTokens.contains);
     for (final token in removedTokens) {

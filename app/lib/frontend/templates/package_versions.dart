@@ -7,6 +7,7 @@ import 'package:collection/collection.dart' show IterableExtension;
 import 'package:pub_dev/frontend/static_files.dart';
 import 'package:pub_semver/pub_semver.dart';
 
+import '../../database/schema.dart';
 import '../../package/model_properties.dart';
 import '../../package/models.dart';
 import '../../shared/urls.dart' as urls;
@@ -69,7 +70,7 @@ String renderPkgVersionsPage(
       children: [
         d.text('${versions.length} $versionsPlural'),
         d.a(
-          href: urls.pkgFeedUrl(data.package.name!),
+          href: urls.pkgFeedUrl(data.package.name),
           title: 'Versions feed',
           child: d.img(
             classes: [
@@ -110,7 +111,7 @@ String renderPkgVersionsPage(
       versionSectionNode(
         id: 'preview',
         label: 'Preview',
-        packageName: data.package.name!,
+        packageName: data.package.name,
         rows: previewVersionRows,
       ),
     );
@@ -120,7 +121,7 @@ String renderPkgVersionsPage(
       versionSectionNode(
         id: 'stable',
         label: 'Stable',
-        packageName: data.package.name!,
+        packageName: data.package.name,
         rows: stableVersionRows,
       ),
     );
@@ -130,7 +131,7 @@ String renderPkgVersionsPage(
       versionSectionNode(
         id: 'prerelease',
         label: 'Prerelease',
-        packageName: data.package.name!,
+        packageName: data.package.name,
         rows: prereleaseVersionRows,
       ),
     );
@@ -140,7 +141,7 @@ String renderPkgVersionsPage(
       versionSectionNode(
         id: 'retracted',
         label: 'Retracted',
-        packageName: data.package.name!,
+        packageName: data.package.name,
         rows: retractedVersionRows,
       ),
     );
@@ -165,7 +166,7 @@ String renderPkgVersionsPage(
   );
 
   final canonicalUrl = urls.pkgPageUrl(
-    data.package.name!,
+    data.package.name,
     includeHost: true,
     pkgPageTab: urls.PkgPageTab.versions,
   );

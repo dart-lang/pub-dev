@@ -12,11 +12,14 @@ import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
 import 'package:gcloud/service_scope.dart' as ss;
 import 'package:logging/logging.dart';
+import 'package:pub_dev/database/database.dart';
+import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/service/entrypoint/analyzer.dart';
 import 'package:pub_dev/service/security_advisories/models.dart';
 import 'package:pub_dev/shared/datastore.dart';
 import 'package:pub_dev/shared/redis_cache.dart';
+import 'package:typed_sql/typed_sql.dart';
 import '../../package/models.dart' show Package;
 
 final _logger = Logger('security_advisories.backend');
@@ -34,9 +37,13 @@ class SecurityAdvisoryBackend {
 
   SecurityAdvisoryBackend(this._db);
 
-  Future<List<SecurityAdvisory>> listAdvisories() async {
-    final query = _db.query<SecurityAdvisory>();
-    return query.run().toList();
+  /// Lists all the advisories, ordered by their id.
+  Future<List<SecurityAdvisoryRow>> listAdvisories() async {
+    return await primaryDatabase.withRetry(
+      (db) => db.securityAdvisories
+          .orderBy((a) => [(a.advisoryId, Order.ascending)])
+          .fetch(),
+    );
   }
 
   Future<List<SecurityAdvisoryData>> lookupSecurityAdvisories(
@@ -44,12 +51,16 @@ class SecurityAdvisoryBackend {
     bool skipCache = false,
   }) async {
     final loadAdvisories = () async {
-      final query = _db.query<SecurityAdvisory>()
-        ..filter('affectedPackages =', package);
-      return query
-          .run()
-          .map((SecurityAdvisory adv) => SecurityAdvisoryData.fromModel(adv))
-          .toList();
+      final rows = await primaryDatabase.withRetry(
+        (db) => db.securityAdvisoryPackages
+            .where((p) => p.package.equalsValue(package))
+            .join(db.securityAdvisories)
+            .usingAdvisory()
+            .select((p, a) => (a,))
+            .fetch(),
+      );
+      return rows.map(SecurityAdvisoryData.fromRow).toList()
+        ..sort((a, b) => a.advisory.id.compareTo(b.advisory.id));
     };
     if (skipCache) {
       return await loadAdvisories();
@@ -69,9 +80,9 @@ class SecurityAdvisoryBackend {
       skipCache: skipCache,
     );
 
-    final p = await packageBackend.lookupPackage(package);
+    final p = await packageBackend.lookupPackageRow(package);
     final latestAdvisory =
-        p?.latestAdvisory ?? DateTime.fromMillisecondsSinceEpoch(0);
+        p?.latestAdvisoryAt ?? DateTime.fromMillisecondsSinceEpoch(0);
 
     return ListAdvisoriesResponse(
       advisories: advisories.map((a) => a.advisory).toList(),
@@ -82,9 +93,11 @@ class SecurityAdvisoryBackend {
     );
   }
 
-  Future<SecurityAdvisory?> lookupById(String id) async {
-    final key = _db.emptyKey.append(SecurityAdvisory, id: id);
-    return _db.lookupOrNull<SecurityAdvisory>(key);
+  /// Looks up the advisory with [id].
+  Future<SecurityAdvisoryRow?> lookupById(String id) async {
+    return await primaryDatabase.withRetry(
+      (db) => db.securityAdvisories.byKey(id).fetch(),
+    );
   }
 
   bool _isValidAdvisory(OSV osv) {
@@ -101,80 +114,167 @@ class SecurityAdvisoryBackend {
   /// taken to resolve this. Instead both advisories will be stored and served.
   /// It's assumed that security advisory database owners take care to keep the
   /// security advisories sound, and that inconsistencies are intentional.
-  Future<SecurityAdvisory?> ingestSecurityAdvisory(
+  Future<SecurityAdvisoryRow?> ingestSecurityAdvisory(
     OSV osv,
     DateTime syncTime,
   ) async {
-    final updatedPackages = <String>{};
-    final result = await withRetryTransaction(_db, (tx) async {
-      DateTime modified;
-      try {
-        modified = DateTime.parse(osv.modified);
-      } on FormatException {
-        logger.severe('Failed to parse osv.modified: "${osv.modified}".');
-        return null;
+    DateTime modified;
+    try {
+      modified = DateTime.parse(osv.modified);
+    } on FormatException {
+      logger.severe('Failed to parse osv.modified: "${osv.modified}".');
+      return null;
+    }
+
+    DateTime published;
+    try {
+      published = osv.published != null
+          ? DateTime.parse(osv.published!)
+          : modified;
+    } on FormatException {
+      logger.severe('Failed to parse osv.published: "${osv.published}".');
+      return null;
+    }
+
+    final oldAdvisory = await lookupById(osv.id);
+    if (oldAdvisory != null && oldAdvisory.modifiedAt.isAtOrAfter(modified)) {
+      return oldAdvisory;
+    }
+
+    if (!_isValidAdvisory(osv)) return null;
+
+    osv.databaseSpecific ??= <String, dynamic>{};
+    osv.databaseSpecific?['pub_display_url'] = _computeDisplayUrl([
+      osv.id,
+      ...osv.aliases,
+    ]);
+
+    final affectedPackages = osv.affectedPubPackages;
+    // Packages removed from an updated advisory need to be refreshed too.
+    final updatedPackages = await _updateLatestAdvisory(osv.id, {
+      ...affectedPackages,
+      ...?oldAdvisory?.affectedPackages,
+    }, syncTime);
+
+    // The packages are updated before the advisory is written: if the SQL write
+    // fails, the next sync still sees the old advisory and retries the update.
+    final result = await _upsertAdvisory(
+      osv,
+      affectedPackages,
+      published: published,
+      modified: modified,
+      syncTime: syncTime,
+    );
+
+    // Trigger package post-updates only after the SQL write, so that any
+    // cache repopulation doesn't read stale SQL data.
+    await _postUpdatePackages(updatedPackages);
+    return result;
+  }
+
+  /// Upserts the advisory row and syncs its affected packages.
+  Future<SecurityAdvisoryRow> _upsertAdvisory(
+    OSV osv,
+    List<String> affectedPackages, {
+    required DateTime published,
+    required DateTime modified,
+    required DateTime syncTime,
+  }) async {
+    final id = osv.id;
+    return await primaryDatabase.transactWithRetry((db) async {
+      await db.securityAdvisories
+          .upsertValue(
+            advisoryId: id,
+            publishedAt: published,
+            modifiedAt: modified,
+            syncedAt: syncTime,
+            osvJson: JsonValue(osv.toJson()),
+          )
+          .execute();
+
+      final wantedPackages = affectedPackages.toSet();
+      final existingPackages =
+          (await db.securityAdvisoryPackages
+                  .where((p) => p.advisoryId.equalsValue(id))
+                  .select((p) => (p.package,))
+                  .fetch())
+              .toSet();
+
+      final packagesToAdd = wantedPackages.difference(existingPackages);
+      if (packagesToAdd.isNotEmpty) {
+        await db.securityAdvisoryPackages
+            .insertValuesMapped(
+              packagesToAdd,
+              advisoryId: (_) => id,
+              package: (p) => p,
+            )
+            .execute();
       }
 
-      final oldAdvisory = await lookupById(osv.id);
-
-      if (oldAdvisory != null && oldAdvisory.modified!.isAtOrAfter(modified)) {
-        return oldAdvisory;
+      final packagesToRemove = existingPackages.difference(wantedPackages);
+      if (packagesToRemove.isNotEmpty) {
+        await db.securityAdvisoryPackages
+            .where(
+              (p) =>
+                  p.advisoryId.equalsValue(id) &
+                  packagesToRemove
+                      .map((pkg) => p.package.equalsValue(pkg))
+                      .reduce((a, b) => a | b),
+            )
+            .delete()
+            .execute();
       }
 
-      if (!_isValidAdvisory(osv)) return null;
-
-      final idAndAliases = [osv.id, ...osv.aliases];
-
-      osv.databaseSpecific ??= <String, dynamic>{};
-      osv.databaseSpecific?['pub_display_url'] = _computeDisplayUrl(
-        idAndAliases,
-      );
-
-      final newAdvisory = SecurityAdvisory()
-        ..id = osv.id
-        ..modified = modified
-        ..parentKey = _db.emptyKey
-        ..osv = osv
-        ..aliases = idAndAliases
-        ..affectedPackages = (osv.affected ?? [])
-            .where((a) => a.package.ecosystem.toLowerCase() == 'pub')
-            .map((a) => a.package.name)
-            .toList()
-        ..published = osv.published != null
-            ? DateTime.parse(osv.published!)
-            : modified
-        ..syncTime = syncTime;
-
-      if (newAdvisory.affectedPackages!.length > 50) {
-        // This is very unlikely to happen, since a security advisory typically
-        // affects one or a few packages. We log this to keep an eye out. If
-        // it turns out that this becomes a problem we need to consider other
-        // solutions with eventual consistency.
-        _logger.shout(
-          'Failed to update `latestAdvisory` field for packages affected by'
-          ' `${newAdvisory.name}`. Too many (>50) affected packages.',
-        );
-        tx.queueMutations(
-          // This is an upsert
-          inserts: [newAdvisory],
-        );
-      } else {
-        final packages = await _lookupAffectedPackages(newAdvisory, tx);
-        for (final pkg in packages) {
-          pkg.latestAdvisory = syncTime;
-          pkg.updated = clock.now().toUtc();
-          updatedPackages.add(pkg.name!);
-        }
-        tx.queueMutations(
-          // This is an upsert
-          inserts: [newAdvisory, ...packages],
-        );
-      }
-
-      return newAdvisory;
+      return (await db.securityAdvisories.byKey(id).fetch())!;
     });
+  }
+
+  /// Sets `latestAdvisory` on the [affectedPackageNames] affected by [advisoryId].
+  ///
+  /// Returns the updated packages by name.
+  Future<Map<String, Package>> _updateLatestAdvisory(
+    String advisoryId,
+    Iterable<String> affectedPackageNames,
+    DateTime syncTime,
+  ) async {
+    final packageNames = affectedPackageNames.toSet().toList();
+    if (packageNames.isEmpty) return const {};
+    if (packageNames.length > 50) {
+      // This is very unlikely to happen, since a security advisory typically
+      // affects one or a few packages. We log this to keep an eye out. If
+      // it turns out that this becomes a problem we need to consider other
+      // solutions with eventual consistency.
+      _logger.shout(
+        'Failed to update `latestAdvisory` field for packages affected by'
+        ' `$advisoryId`. Too many (>50) affected packages.',
+      );
+      return const {};
+    }
+    return await withRetryTransaction(_db, (tx) async {
+      final updatedPackages = <String, Package>{};
+      final packages = await _lookupAffectedPackages(
+        advisoryId,
+        packageNames,
+        tx,
+      );
+      for (final pkg in packages) {
+        pkg.latestAdvisory = syncTime;
+        pkg.updated = clock.now().toUtc();
+        updatedPackages[pkg.name!] = pkg;
+      }
+      if (packages.isNotEmpty) {
+        tx.queueMutations(inserts: packages);
+      }
+      return updatedPackages;
+    });
+  }
+
+  Future<void> _postUpdatePackages(Map<String, Package> updatedPackages) async {
+    for (final pkg in updatedPackages.values) {
+      await packageBackend.mirrorPackageToSql(pkg);
+    }
     await Future.wait(
-      updatedPackages.map(
+      updatedPackages.keys.map(
         (packageName) => triggerPackagePostUpdates(
           packageName,
           skipReanalysis: true,
@@ -182,7 +282,6 @@ class SecurityAdvisoryBackend {
         ).future,
       ),
     );
-    return result;
   }
 
   String _computeDisplayUrl(List<String> idAndAliases) {
@@ -201,61 +300,38 @@ class SecurityAdvisoryBackend {
     return 'https://osv.dev/vulnerability/${idAndAliases.first}';
   }
 
-  Future<void> deleteAdvisory(
-    SecurityAdvisory advisory,
-    DateTime syncTime,
-  ) async {
-    final updatedPackages = <String>{};
-    final result = await withRetryTransaction(_db, (tx) async {
-      final key = _db.emptyKey.append(SecurityAdvisory, id: advisory.id);
-
-      if (advisory.affectedPackages!.length > 50) {
-        // This is very unlikely to happen, since a security advisory typically
-        // affects one or a few packages. We log this to keep an eye out. If
-        // it turns out that this becomes a problem we need to consider other
-        // solutions with eventual consistency.
-        _logger.shout(
-          'Failed to update `latestAdvisory` field for packages affected by'
-          ' `${advisory.name}`. Too many (>50) affected packages.',
-        );
-
-        // If necessary this can be optimized by deleting up to 500 at once.
-        // At this point we don't expect many deletes so we keep it simple.
-        // await _db.commit(deletes: [key]);
-        tx.queueMutations(deletes: [key]);
-      } else {
-        final packages = await _lookupAffectedPackages(advisory, tx);
-        for (final pkg in packages) {
-          pkg.latestAdvisory = syncTime;
-          pkg.updated = clock.now().toUtc();
-          updatedPackages.add(pkg.name!);
-        }
-        tx.queueMutations(inserts: packages, deletes: [key]);
-      }
-    });
-    await Future.wait(
-      updatedPackages.map(
-        (packageName) => triggerPackagePostUpdates(
-          packageName,
-          skipReanalysis: true,
-          skipArchiveExport: true,
-        ).future,
-      ),
+  /// Deletes the advisory with [id].
+  Future<void> deleteAdvisory(String id, DateTime syncTime) async {
+    final advisory = await lookupById(id);
+    if (advisory == null) {
+      return;
+    }
+    // The packages are updated before the advisory is deleted: if the SQL
+    // delete fails, the next sync still sees the advisory and retries.
+    final updatedPackages = await _updateLatestAdvisory(
+      id,
+      advisory.affectedPackages,
+      syncTime,
     );
-    return result;
+    // The affected packages are removed through the cascading foreign key.
+    await primaryDatabase.withRetry(
+      (db) => db.securityAdvisories.delete(id).execute(),
+    );
+    await _postUpdatePackages(updatedPackages);
   }
 
   Future<List<Package>> _lookupAffectedPackages(
-    SecurityAdvisory advisory,
+    String advisoryId,
+    List<String> packageNames,
     TransactionWrapper tx,
   ) async {
     final packages = <Package>[];
-    for (final packageName in advisory.affectedPackages!) {
+    for (final packageName in packageNames) {
       final package = await tx.packages.lookupOrNull(packageName);
       if (package == null) {
         _logger.shout(
           'Package $packageName not found, while ingesting advisory '
-          '${advisory.id}.',
+          '$advisoryId.',
         );
         continue;
       }

@@ -4,8 +4,8 @@
 
 import 'package:pub_dev/admin/backend.dart';
 import 'package:pub_dev/admin/models.dart';
+import 'package:pub_dev/database/schema.dart' show ModerationCaseRowExt;
 import 'package:pub_dev/service/email/email_templates.dart';
-import 'package:pub_dev/shared/datastore.dart';
 
 import 'actions.dart';
 
@@ -54,29 +54,15 @@ Returns the fields of the updated moderation case.
       'invalid status',
     );
 
-    final mcase = await adminBackend.lookupModerationCase(caseId!);
-    if (mcase == null) {
-      throw NotFoundException.resource(caseId);
-    }
+    final mc = await adminBackend.updateModerationCase(
+      caseId!,
+      kind: kind,
+      reporterEmail: reporterEmail,
+      source: source,
+      status: status,
+    );
+    final logs = await adminBackend.fetchModerationActionLogs(caseId);
 
-    await withRetryTransaction(dbService, (tx) async {
-      final mc = await tx.lookupValue<ModerationCase>(mcase.key);
-
-      mc.kind = kind ?? mc.kind;
-      mc.reporterEmail = reporterEmail ?? mc.reporterEmail;
-      mc.source = source ?? mc.source;
-      mc.status = status ?? mc.status;
-
-      InvalidInputException.check(
-        (mc.resolved != null && mc.status != ModerationStatus.pending) ||
-            (mc.resolved == null && mc.status == ModerationStatus.pending),
-        'resolved timestamp in conflict with status',
-      );
-
-      tx.insert(mc);
-    });
-    final mc = await adminBackend.lookupModerationCase(caseId);
-
-    return mc!.toDebugInfo();
+    return mc.toDebugInfo(logs);
   },
 );

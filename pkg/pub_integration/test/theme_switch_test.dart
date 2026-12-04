@@ -44,13 +44,25 @@ void main() {
       // test keyboard navigation
       await user.withBrowserPage((page) async {
         Future<void> expectDarkTheme() async {
+          expect(await page.$OrNull('html.light-theme'), isNull);
+          expect(await page.$OrNull('html.dark-theme'), isNotNull);
           expect(await page.$OrNull('body.light-theme'), isNull);
           expect(await page.$OrNull('body.dark-theme'), isNotNull);
+          expect(
+            await page.$OrNull('meta[name="color-scheme"][content="dark"]'),
+            isNotNull,
+          );
         }
 
         Future<void> expectLightTheme() async {
+          expect(await page.$OrNull('html.light-theme'), isNotNull);
+          expect(await page.$OrNull('html.dark-theme'), isNull);
           expect(await page.$OrNull('body.light-theme'), isNotNull);
           expect(await page.$OrNull('body.dark-theme'), isNull);
+          expect(
+            await page.$OrNull('meta[name="color-scheme"][content="light"]'),
+            isNotNull,
+          );
         }
 
         // baseline check

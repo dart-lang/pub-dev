@@ -4,11 +4,14 @@
 
 import 'package:_pub_shared/data/admin_api.dart';
 import 'package:clock/clock.dart';
+import 'package:logging/logging.dart';
+import 'package:pub_dev/database/database.dart';
+import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/package/backend.dart';
-import 'package:pub_dev/package/models.dart';
-import 'package:pub_dev/shared/datastore.dart';
 import 'package:test/test.dart';
+import 'package:typed_sql/typed_sql.dart' hide AuthenticationException;
 
+import '../database/package_sql_utils.dart';
 import '../package/backend_test_utils.dart';
 import '../shared/handlers_test_utils.dart';
 import '../shared/test_models.dart';
@@ -32,12 +35,32 @@ void main() {
     testWithProfile(
       'tool-list',
       fn: () async {
+        final logs = <String>[];
+        final sub = Logger(
+          'pub.admin.backend',
+        ).onRecord.listen((r) => logs.add('${r.level}: ${r.message}'));
+        addTearDown(sub.cancel);
+
         final api = createPubApiClient(authToken: siteAdminToken);
         final result = await api.adminInvokeAction(
           'tool-list',
           AdminInvokeActionArguments(arguments: {}),
         );
         expect(result.output.containsKey('tools'), isTrue);
+        expect(
+          logs,
+          containsAll([
+            allOf(
+              contains('INFO: Admin '),
+              contains('invoking action "tool-list" with args: {}'),
+            ),
+            allOf(
+              contains('INFO: Admin '),
+              contains('invoked action "tool-list" in '),
+              contains('with output: {"tools":'),
+            ),
+          ]),
+        );
       },
     );
   });
@@ -74,19 +97,15 @@ void main() {
     fn: () async {
       final originalVersionList = await packageBackend.listVersions('oxygen');
 
-      // inject "bad" ModeratedPackage tombstone
-      await dbService.commit(
-        inserts: [
-          ModeratedPackage()
-            ..parentKey = dbService.emptyKey
-            ..id = 'oxygen'
-            ..name = 'oxygen'
-            ..moderated = clock.now().toUtc()
-            ..versions = [
-              originalVersionList.versions.first.version, // existing
-              '8.99.100', // non-existing
-            ]
-            ..uploaders = [],
+      // inject "bad" tombstone
+      await packageBackend.insertPackageTombstone(
+        name: 'oxygen',
+        moderatedAt: clock.now().toUtc(),
+        publisherId: null,
+        uploaders: [],
+        versions: [
+          originalVersionList.versions.first.version, // existing
+          '8.99.100', // non-existing
         ],
       );
 
@@ -106,10 +125,17 @@ void main() {
       // merge tombstone
       final api = createPubApiClient(authToken: siteAdminToken);
       final result = await api.adminInvokeAction(
-        'merge-moderated-package-into-existing',
+        'merge-package-tombstone-into-existing',
         AdminInvokeActionArguments(arguments: {'package': 'oxygen'}),
       );
       expect(result.output, {'package': 'oxygen', 'merged': true});
+
+      // verify that the SQL mirror row was removed
+      final row = await primaryDatabase.withRetry(
+        (db) => db.packageTombstones.byKey('oxygen').fetch(),
+      );
+      expect(row, isNull);
+      await expectPackageInSqlMatchesDatastore('oxygen');
 
       // verify that upload is unblocked
       final rs2 = await createPubApiClient(

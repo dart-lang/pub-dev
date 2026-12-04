@@ -40,6 +40,9 @@ d.Node pageLayoutNode({
     d.unsafeRawHtml('<!DOCTYPE html>\n'),
     d.element(
       'html',
+      classes: [
+        if (requestContext.experimentalFlags.isDarkModeDefault) 'dark-theme',
+      ],
       attributes: {'lang': 'en-us'},
       children: [
         d.element(
@@ -59,6 +62,10 @@ d.Node pageLayoutNode({
               name: 'viewport',
               content: 'width=device-width, initial-scale=1',
             ),
+            d.meta(name: 'color-scheme', content: 'light dark'),
+            // Load synchronously in `<head>` so rendering stays blocked until
+            // the theme class on `<html>` and `color-scheme` meta are set.
+            d.script(src: staticUrls.getAssetUrl('/static/js/dark-init.js')),
             if (noIndex) d.meta(name: 'robots', content: 'noindex'),
 
             // <!-- Twitter tags -->
@@ -102,7 +109,8 @@ d.Node pageLayoutNode({
 
             d.link(
               rel: 'stylesheet',
-              href: 'https://www.gstatic.com/glue/v25_0/ccb.min.css',
+              href:
+                  'https://www.gstatic.com/glue/cookienotificationbar/cookienotificationbar.min.css',
             ),
             d.link(
               rel: 'search',
@@ -138,9 +146,14 @@ d.Node pageLayoutNode({
             ),
             d.script(
               src:
-                  'https://www.gstatic.com/brandstudio/kato/cookie_choice_component/cookie_consent_bar.v3.js',
+                  'https://www.gstatic.com/glue/cookienotificationbar/cookienotificationbar.min.js',
               defer: true,
-              attributes: {'data-autoload-cookie-consent-bar': 'true'},
+              attributes: {
+                'data-glue-cookie-notification-bar-category': '2B',
+                'data-glue-cookie-notification-bar-site-id': 'pub.dev',
+                'data-glue-cookie-notification-bar-auto-margin-class':
+                    'site-footer',
+              },
             ),
             if (csrfToken != null && csrfToken.isNotEmpty)
               d.meta(name: 'csrf-token', content: csrfToken),
@@ -174,18 +187,9 @@ d.Node pageLayoutNode({
         ),
         d.element(
           'body',
-          classes: [
-            ...?bodyClasses,
-            requestContext.experimentalFlags.isDarkModeDefault
-                ? 'dark-theme'
-                : 'light-theme',
-          ],
+          classes: bodyClasses,
           attributes: {if (activeConfiguration.isStaging) 'data-staging': '1'},
           children: [
-            // The initialization of dark theme must be in a synchronous, blocking
-            // script execution, as otherwise users may see flash of unstyled content
-            // (usually white background instead of a dark theme).
-            d.script(src: staticUrls.getAssetUrl('/static/js/dark-init.js')),
             if (activeConfiguration.isStaging)
               d.div(classes: ['staging-ribbon'], text: 'staging'),
             // <!-- Google Tag Manager (noscript) -->
@@ -201,6 +205,11 @@ d.Node pageLayoutNode({
                   'width': '0',
                 },
               ),
+            ),
+            d.a(
+              classes: ['_visuallyhidden'],
+              href: '#-pub-main',
+              text: 'Skip to main content',
             ),
             siteHeader,
             d.div(
@@ -266,7 +275,12 @@ d.Node pageLayoutNode({
                 ),
               ),
 
-            d.element('main', classes: mainClasses, child: mainContent),
+            d.element(
+              'main',
+              id: '-pub-main',
+              classes: mainClasses,
+              child: mainContent,
+            ),
             _siteFooterNode(
               moderationUrl: moderationUrl,
               moderationSubject: moderationSubject,

@@ -59,7 +59,7 @@ void main() {
       String versionName,
       String? assetKind,
     ) async => loadPackagePageData(
-      (await packageBackend.lookupPackage(name))!,
+      (await packageBackend.lookupPackageRow(name))!,
       versionName,
       assetKind,
     );
@@ -198,8 +198,8 @@ void main() {
           html,
           'pkg_show_page.html',
           timestamps: {
-            'published': data.package.created,
-            'updated': data.version.created,
+            'published': data.package.createdAt,
+            'updated': data.version.createdAt,
           },
         );
       },
@@ -219,8 +219,8 @@ void main() {
           html,
           'pkg_changelog_page.html',
           timestamps: {
-            'published': data.package.created,
-            'updated': data.version.created,
+            'published': data.package.createdAt,
+            'updated': data.version.createdAt,
           },
         );
       },
@@ -240,8 +240,8 @@ void main() {
           html,
           'pkg_example_page.html',
           timestamps: {
-            'published': data.package.created,
-            'updated': data.version.created,
+            'published': data.package.createdAt,
+            'updated': data.version.createdAt,
           },
         );
       },
@@ -257,8 +257,8 @@ void main() {
           html,
           'pkg_install_page.html',
           timestamps: {
-            'published': data.package.created,
-            'updated': data.version.created,
+            'published': data.package.createdAt,
+            'updated': data.version.createdAt,
           },
         );
       },
@@ -274,8 +274,8 @@ void main() {
           html,
           'pkg_score_page.html',
           timestamps: {
-            'published': data.package.created,
-            'updated': data.version.created,
+            'published': data.package.createdAt,
+            'updated': data.version.createdAt,
           },
         );
       },
@@ -310,8 +310,8 @@ void main() {
           html,
           'pkg_score_page_with_downloads_chart.html',
           timestamps: {
-            'published': data.package.created,
-            'updated': data.version.created,
+            'published': data.package.createdAt,
+            'updated': data.version.createdAt,
           },
         );
       },
@@ -331,8 +331,8 @@ void main() {
           html,
           'pkg_show_version_page.html',
           timestamps: {
-            'published': data.package.created,
-            'updated': data.version.created,
+            'published': data.package.createdAt,
+            'updated': data.version.createdAt,
           },
         );
       },
@@ -355,8 +355,8 @@ void main() {
           html,
           'pkg_show_page_flutter_plugin.html',
           timestamps: {
-            'published': data.package.created,
-            'updated': data.version.created,
+            'published': data.package.createdAt,
+            'updated': data.version.createdAt,
           },
         );
       },
@@ -388,8 +388,8 @@ void main() {
           html,
           'pkg_show_page_discontinued.html',
           timestamps: {
-            'published': data.package.created,
-            'updated': data.version.created,
+            'published': data.package.createdAt,
+            'updated': data.version.createdAt,
           },
         );
       },
@@ -422,8 +422,8 @@ void main() {
           html,
           'pkg_show_page_retracted.html',
           timestamps: {
-            'published': data.package.created,
-            'updated': data.version.created,
+            'published': data.package.createdAt,
+            'updated': data.version.createdAt,
           },
         );
 
@@ -437,8 +437,8 @@ void main() {
           html2,
           'pkg_show_page_retracted_non_retracted_version.html',
           timestamps: {
-            'published': data2.package.created,
-            'updated': data2.version.created,
+            'published': data2.package.createdAt,
+            'updated': data2.version.createdAt,
           },
         );
       },
@@ -471,8 +471,8 @@ void main() {
           html2,
           'pkg_show_page_retracted_non_retracted_version.html',
           timestamps: {
-            'published': data2.package.created,
-            'updated': data2.version.created,
+            'published': data2.package.createdAt,
+            'updated': data2.version.createdAt,
           },
         );
       },
@@ -492,8 +492,8 @@ void main() {
           html,
           'pkg_show_page_publisher.html',
           timestamps: {
-            'published': data.package.created,
-            'updated': data.package.lastVersionPublished,
+            'published': data.package.createdAt,
+            'updated': data.package.lastVersionPublishedAt,
           },
         );
       },
@@ -528,7 +528,7 @@ void main() {
           final html = renderPkgAdminPage(
             data,
             ['example.com'],
-            await accountBackend.lookupUsersByEmail('admin@pub.dev'),
+            ['admin@pub.dev'],
             ['2.0.0'],
             ['1.0.0'],
           );
@@ -536,8 +536,8 @@ void main() {
             html,
             'pkg_admin_page.html',
             timestamps: {
-              'published': data.package.created,
-              'updated': data.version.created,
+              'published': data.package.createdAt,
+              'updated': data.version.createdAt,
             },
           );
         });
@@ -557,27 +557,32 @@ void main() {
           final mockPresent = clock.now();
           activities.records.insert(
             0,
-            AuditLogRecord()
-              ..created = mockPresent
-              ..expires = mockPresent.add(Duration(days: 61))
-              ..summary = 'recent action',
+            AuditLogRecordView(
+              recordId: 'mock-recent',
+              createdAt: mockPresent,
+              expiresAt: mockPresent.add(Duration(days: 61)),
+              summary: 'recent action',
+            ),
           );
 
-          final mockPast = data.package.created!.subtract(Duration(days: 75));
+          final mockPast = data.package.createdAt.subtract(Duration(days: 75));
           activities.records.add(
-            AuditLogRecord()
-              ..created = mockPast
-              ..expires = auditLogRecordExpiresInFarFuture
-              ..summary = 'old action',
+            AuditLogRecordView(
+              recordId: 'mock-old',
+              createdAt: mockPast,
+              expiresAt: auditLogRecordExpiresInFarFuture,
+              summary: 'old action',
+            ),
           );
 
+          _sortActivitiesForGolden(activities);
           final html = renderPkgActivityLogPage(data, activities);
           expectGoldenFile(
             html,
             'pkg_activity_log_page.html',
             timestamps: {
-              'published': data.package.created,
-              'updated': data.version.created,
+              'published': data.package.createdAt,
+              'updated': data.version.createdAt,
               ..._activityLogTimestamps(activities),
             },
           );
@@ -672,8 +677,8 @@ void main() {
           html,
           'pkg_versions_page.html',
           timestamps: {
-            'version-created': data.version.created,
-            'package-created': data.package.created,
+            'version-created': data.version.createdAt,
+            'package-created': data.package.createdAt,
           },
         );
       },
@@ -743,8 +748,8 @@ void main() {
           timestamps: {
             'neon-created': neon.created,
             'titanium-created': titanium.created,
-            'publisher-created': publisher.created,
-            'publisher-updated': publisher.updated,
+            'publisher-created': publisher.createdAt,
+            'publisher-updated': publisher.updatedAt,
           },
         );
       },
@@ -785,8 +790,8 @@ void main() {
           timestamps: {
             'neon-created': neon.created,
             'titanium-created': titanium.created,
-            'publisher-created': publisher.created,
-            'publisher-updated': publisher.updated,
+            'publisher-created': publisher.createdAt,
+            'publisher-updated': publisher.updatedAt,
           },
         );
       },
@@ -810,8 +815,8 @@ void main() {
           html,
           'publisher_admin_page.html',
           timestamps: {
-            'publisher-created': publisher.created,
-            'publisher-updated': publisher.updated,
+            'publisher-created': publisher.createdAt,
+            'publisher-updated': publisher.updatedAt,
           },
           replacements: {
             ...Map.fromIterables(
@@ -834,6 +839,7 @@ void main() {
           'example.com',
         );
         expect(activities.records, isNotEmpty);
+        _sortActivitiesForGolden(activities);
         final html = renderPublisherActivityLogPage(
           publisher: publisher,
           activities: activities,
@@ -842,8 +848,8 @@ void main() {
           html,
           'publisher_activity_log_page.html',
           timestamps: {
-            'publisher-created': publisher.created,
-            'publisher-updated': publisher.updated,
+            'publisher-created': publisher.createdAt,
+            'publisher-updated': publisher.updatedAt,
             ..._activityLogTimestamps(activities),
           },
         );
@@ -860,7 +866,8 @@ void main() {
           final authenticatedUser = await requireAuthenticatedWebUser();
           final user = authenticatedUser.user;
           final html = renderAccountPackagesPage(
-            user: user,
+            userEmail: user.email!,
+            userCreatedAt: user.createdAt!,
             userSessionData: requestContext.sessionData!,
             packageHits: [oxygen!, neon!],
             startPackage: 'oxygen',
@@ -888,7 +895,8 @@ void main() {
           final user = authenticatedUser.user;
           final searchForm = SearchForm(query: 'is:liked-by-me');
           final html = renderMyLikedPackagesPage(
-            user: user,
+            userEmail: user.email!,
+            userCreatedAt: user.createdAt!,
             userSessionData: requestContext.sessionData!,
             searchForm: searchForm,
             searchResult: SearchResultPage(
@@ -901,7 +909,7 @@ void main() {
             html,
             'my_liked_packages.html',
             timestamps: {
-              'user-created': user.created,
+              'user-created': user.createdAt,
               'oxygen-created': oxygen.created,
               'neon-created': neon.created,
             },
@@ -918,7 +926,8 @@ void main() {
           final user = authenticatedUser.user;
           final publisherCreated = DateTime(2021, 07, 01, 16, 05);
           final html = renderAccountPublishersPage(
-            user: user,
+            userEmail: user.email!,
+            userCreatedAt: user.createdAt!,
             userSessionData: requestContext.sessionData!,
             publishers: [
               PublisherSummary(
@@ -931,7 +940,7 @@ void main() {
             html,
             'my_publishers.html',
             timestamps: {
-              'user-created': user.created,
+              'user-created': user.createdAt,
               'publisher-created': publisherCreated,
             },
           );
@@ -949,8 +958,10 @@ void main() {
             user.userId,
           );
           expect(activities.records, isNotEmpty);
+          _sortActivitiesForGolden(activities);
           final html = renderAccountMyActivityPage(
-            user: user,
+            userEmail: user.email!,
+            userCreatedAt: user.createdAt!,
             userSessionData: requestContext.sessionData!,
             activities: activities,
           );
@@ -958,7 +969,7 @@ void main() {
             html,
             'my_activity_log_page.html',
             timestamps: {
-              'user-created': user.created,
+              'user-created': user.createdAt,
               ..._activityLogTimestamps(activities),
             },
           );
@@ -1223,11 +1234,26 @@ void main() {
   });
 }
 
+/// Resolves the ordering of records that share a `createdAt` (e.g. the
+/// `package-created` / `package-published` pair emitted by a single publish)
+/// so the golden output is stable.
+///
+/// The backend orders by `(createdAt desc, recordId asc)`, which is stable in
+/// production where `recordId` is a persisted UUID, but the test profile
+/// regenerates those UUIDs on every run, so tied records would otherwise be
+/// rendered in a random order.
+void _sortActivitiesForGolden(AuditLogRecordPage page) {
+  page.records.sort((a, b) {
+    final byCreated = b.createdAt.compareTo(a.createdAt);
+    return byCreated != 0 ? byCreated : a.summary.compareTo(b.summary);
+  });
+}
+
 Map<String, DateTime> _activityLogTimestamps(AuditLogRecordPage page) {
   final map = <String, DateTime>{};
   for (final record in page.records) {
     final index = map.length;
-    map['activity-$index'] = record.created!;
+    map['activity-$index'] = record.createdAt;
   }
   return map;
 }

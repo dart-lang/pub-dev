@@ -51,14 +51,27 @@ Map<String, dynamic> _$PackageStateInfoToJson(PackageStateInfo instance) =>
       'versions': instance.versions,
     };
 
-AbortedTokenInfo _$AbortedTokenInfoFromJson(Map<String, dynamic> json) =>
-    AbortedTokenInfo(
-      token: json['token'] as String,
-      expires: DateTime.parse(json['expires'] as String),
+FinishedTaskVersion _$FinishedTaskVersionFromJson(Map<String, dynamic> json) =>
+    FinishedTaskVersion(
+      version: json['version'] as String,
+      hasDocs: json['hasDocs'] as bool,
     );
 
-Map<String, dynamic> _$AbortedTokenInfoToJson(AbortedTokenInfo instance) =>
-    <String, dynamic>{
-      'token': instance.token,
-      'expires': instance.expires.toIso8601String(),
-    };
+Map<String, dynamic> _$FinishedTaskVersionToJson(
+  FinishedTaskVersion instance,
+) => <String, dynamic>{
+  'version': instance.version,
+  'hasDocs': instance.hasDocs,
+};
+
+FinishedTaskVersions _$FinishedTaskVersionsFromJson(
+  Map<String, dynamic> json,
+) => FinishedTaskVersions(
+  versions: (json['versions'] as List<dynamic>)
+      .map((e) => FinishedTaskVersion.fromJson(e as Map<String, dynamic>))
+      .toList(),
+);
+
+Map<String, dynamic> _$FinishedTaskVersionsToJson(
+  FinishedTaskVersions instance,
+) => <String, dynamic>{'versions': instance.versions};

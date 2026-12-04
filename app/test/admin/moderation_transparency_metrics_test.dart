@@ -8,8 +8,11 @@ import 'package:clock/clock.dart';
 import 'package:pub_dev/account/models.dart';
 import 'package:pub_dev/admin/backend.dart';
 import 'package:pub_dev/admin/models.dart';
+import 'package:pub_dev/database/database.dart';
+import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/shared/datastore.dart';
 import 'package:test/test.dart';
+import 'package:typed_sql/typed_sql.dart';
 
 import '../shared/test_models.dart';
 import '../shared/test_services.dart';
@@ -128,6 +131,57 @@ void main() {
         });
         final text = rs.output['text'] as String;
         expect(text, contains('Total number of actions taken,0\r\n'));
+      },
+    );
+
+    testWithProfile(
+      'resolved range boundaries',
+      expectedLogMessages: [
+        RegExp(
+          r'SHOUT Deleting object from public bucket: ".*/api/archives/oxygen-.*.tar.gz".',
+        ),
+      ],
+      fn: () async {
+        final start = DateTime.utc(2020, 3, 10);
+        final lastIncluded = DateTime.utc(
+          2020,
+          3,
+          11,
+        ).subtract(Duration(microseconds: 1));
+        final times = {
+          // TODO: use a microsecond once the implementation can use `>=` on dates.
+          'before start': start.subtract(Duration(milliseconds: 1)),
+          'at start': start,
+          'last included': lastIncluded,
+          'after end': DateTime.utc(2020, 3, 11),
+        };
+
+        for (final name in times.keys) {
+          final mc = await _report('oxygen');
+          await _moderatePkg('oxygen', caseId: mc.caseId, state: true);
+          await _resolve(mc.caseId, reason: 'reason for $name');
+          await primaryDatabase.withRetry(
+            (db) => db.moderationCases
+                .byKey(mc.caseId)
+                .update(
+                  (_, set) => set(
+                    openedAt: times[name]!.subtract(Duration(days: 1)).asExpr,
+                    resolvedAt: times[name]!.asExpr,
+                  ),
+                )
+                .execute(),
+          );
+        }
+
+        final api = createPubApiClient(authToken: siteAdminToken);
+        final rs = await api.adminInvokeAction(
+          'moderation-transparency-metrics',
+          AdminInvokeActionArguments(
+            arguments: {'start': '2020-03-10', 'end': '2020-03-10'},
+          ),
+        );
+        // only the cases resolved at start and last included are counted
+        expect((rs.output['moderations'] as Map)['total'], 2);
       },
     );
 

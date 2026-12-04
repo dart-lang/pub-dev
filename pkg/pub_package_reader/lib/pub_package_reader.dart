@@ -141,8 +141,15 @@ Future<PackageSummary> summarizePackageArchive(
     return PackageSummary(issues: issues);
   }
 
+  final String rawPubspecContent;
+  try {
+    rawPubspecContent = await tar.readContentAsString(pubspecPath);
+  } on FormatException {
+    issues.add(ArchiveIssue('`$pubspecPath` is not valid UTF-8.'));
+    return PackageSummary(issues: issues);
+  }
   final pubspecContent = overridePubspecYamlIfNeeded(
-    pubspecYaml: await tar.readContentAsString(pubspecPath),
+    pubspecYaml: rawPubspecContent,
     published: published ?? clock.now().toUtc(),
   );
   // Large pubspec content should be rejected, as either a storage limit will be
@@ -239,7 +246,19 @@ Future<PackageSummary> summarizePackageArchive(
         ),
       );
     }
-    String content = utf8.decode(bytes, allowMalformed: true);
+    String content;
+    try {
+      content = utf8.decode(bytes);
+    } on FormatException {
+      issues.add(ArchiveIssue('`$contentPath` is not valid UTF-8.'));
+      return null;
+    }
+    if (bytes.contains(0)) {
+      issues.add(
+        ArchiveIssue('`$contentPath` contains NUL (0x00) characters.'),
+      );
+      return null;
+    }
     if (content.length > maxContentLength) {
       content = content.substring(0, maxContentLength) + '[...]\n\n';
     }
@@ -247,6 +266,9 @@ Future<PackageSummary> summarizePackageArchive(
   }
 
   final readmeContent = tryParseContentBytes(readmePath);
+  if (readmePath == null || readmeContent != null) {
+    issues.addAll(requireReadme(readmePath, readmeContent));
+  }
   if (readmeContent == null) {
     readmePath = null;
   }
@@ -259,11 +281,12 @@ Future<PackageSummary> summarizePackageArchive(
     examplePath = null;
   }
   final licenseContent = tryParseContentBytes(licensePath);
-  issues.addAll(requireNonEmptyLicense(licensePath, licenseContent));
+  if (licensePath == null || licenseContent != null) {
+    issues.addAll(requireNonEmptyLicense(licensePath, licenseContent));
+  }
   if (licenseContent == null) {
     licensePath = null;
   }
-  issues.addAll(requireReadme(readmePath, readmeContent));
 
   final libraries = tar.fileNames
       .where((file) => file.startsWith('lib/'))
@@ -638,8 +661,14 @@ Iterable<ArchiveIssue> forbidGitDependencies(Pubspec pubspec) sync* {
 /// Check whether the pubspecContent can be converted to JSON
 Iterable<ArchiveIssue> checkValidJson(String pubspecContent) sync* {
   try {
-    final map = loadYaml(pubspecContent) as Map?;
-    json.decode(json.encode(map)) as Map<String, dynamic>?;
+    final map = loadYaml(pubspecContent);
+    if (map is! Map) {
+      yield ArchiveIssue(
+        'pubspec.yaml contains values that can\'t be converted to JSON.',
+      );
+      return;
+    }
+    json.decode(json.encode(map)) as Map<String, dynamic>;
   } on JsonUnsupportedObjectError catch (_) {
     yield ArchiveIssue(
       'pubspec.yaml contains values that can\'t be converted to JSON.',
@@ -805,101 +834,95 @@ Iterable<ArchiveIssue> checkScreenshots(
 }
 
 Iterable<ArchiveIssue> checkFunding(String pubspecContent) sync* {
-  final map = loadYaml(pubspecContent) as Map;
-  if (!map.containsKey('funding')) {
-    return;
-  }
-  final funding = map['funding'];
-  if (funding == null || funding is! List || funding.isEmpty) {
-    yield ArchiveIssue(
-      '`pubspec.yaml` has invalid `funding`: only a list of URLs are allowed.',
-    );
-    return;
-  }
-  for (final item in funding) {
-    if (item is! String || item.trim().isEmpty) {
+  if (loadYaml(pubspecContent) case {'funding': final funding}) {
+    if (funding is! List || funding.isEmpty) {
       yield ArchiveIssue(
-        'Invalid `funding` value (`$item`): only URLs are allowed.',
+        '`pubspec.yaml` has invalid `funding`: only a list of URLs are allowed.',
       );
-      continue;
+      return;
     }
-    final uri = Uri.tryParse(item.trim());
-    if (uri == null || uri.scheme != 'https') {
-      yield ArchiveIssue(
-        'Invalid `funding` value (`$item`): only `https` URLs are allowed.',
-      );
-      continue;
-    }
-    if (item.length > 255) {
-      yield ArchiveIssue(
-        'Invalid `funding` value (`$item`): maximum URL length is 255 characters.',
-      );
+    for (final item in funding) {
+      if (item is! String || item.trim().isEmpty) {
+        yield ArchiveIssue(
+          'Invalid `funding` value (`$item`): only URLs are allowed.',
+        );
+        continue;
+      }
+      final uri = Uri.tryParse(item.trim());
+      if (uri == null || uri.scheme != 'https') {
+        yield ArchiveIssue(
+          'Invalid `funding` value (`$item`): only `https` URLs are allowed.',
+        );
+        continue;
+      }
+      if (item.length > 255) {
+        yield ArchiveIssue(
+          'Invalid `funding` value (`$item`): maximum URL length is 255 characters.',
+        );
+      }
     }
   }
 }
 
 Iterable<ArchiveIssue> checkTopics(String pubspecContent) sync* {
-  final map = loadYaml(pubspecContent) as Map;
-  if (!map.containsKey('topics')) {
-    return;
-  }
-  final topics = map['topics'];
-  if (topics == null || topics is! List || topics.isEmpty) {
-    yield ArchiveIssue(
-      '`pubspec.yaml` has invalid `topics`: only a list of topic names are allowed.',
-    );
-    return;
-  }
-  if (topics.length > 5) {
-    yield ArchiveIssue(
-      '`pubspec.yaml` has invalid `topics`: at most 5 topics are allowed.',
-    );
-    return;
-  }
-
-  for (var item in topics) {
-    if (item is! String) {
+  if (loadYaml(pubspecContent) case {'topics': final topics}) {
+    if (topics is! List || topics.isEmpty) {
       yield ArchiveIssue(
-        'Invalid `topics` value (`$item`): only strings are allowed.',
+        '`pubspec.yaml` has invalid `topics`: only a list of topic names are allowed.',
       );
-      continue;
+      return;
     }
-    item = item.trim();
-    if (item.length < 2) {
+    if (topics.length > 5) {
       yield ArchiveIssue(
-        'Invalid `topics` value (`$item`): name is too short (less than 2 characters).',
+        '`pubspec.yaml` has invalid `topics`: at most 5 topics are allowed.',
       );
-      continue;
+      return;
     }
 
-    if (item.length > 32) {
-      yield ArchiveIssue(
-        'Invalid `topics` value (`$item`): name is too long (over 32 characters).',
-      );
-      continue;
-    }
+    for (var item in topics) {
+      if (item is! String) {
+        yield ArchiveIssue(
+          'Invalid `topics` value (`$item`): only strings are allowed.',
+        );
+        continue;
+      }
+      item = item.trim();
+      if (item.length < 2) {
+        yield ArchiveIssue(
+          'Invalid `topics` value (`$item`): name is too short (less than 2 characters).',
+        );
+        continue;
+      }
 
-    if (topics.where((x) => x == item).length > 1) {
-      yield ArchiveIssue(
-        'Invalid `topics` value (`$item`): name must only be present once.',
-      );
-      continue;
-    }
+      if (item.length > 32) {
+        yield ArchiveIssue(
+          'Invalid `topics` value (`$item`): name is too long (over 32 characters).',
+        );
+        continue;
+      }
 
-    final RegExp regExp = RegExp(
-      r'^' // Start at beginning.
-      r'[a-z]' // Start with alphabetic character.
-      r'([a-z0-9]|\-(?=[^\-]))*' // Can contain alphanumeric or dash but no double dash.
-      r'[a-z0-9]' // Must end with alphanumeric character.
-      r'$', // End of string.
-    );
-    if (!regExp.hasMatch(item)) {
-      yield ArchiveIssue(
-        'Invalid `topics` value (`$item`): must consist of lowercase '
-        'alphanumerical characters or dash (but no double dash), starting '
-        'with a-z and ending with a-z or 0-9.',
+      if (topics.where((x) => x == item).length > 1) {
+        yield ArchiveIssue(
+          'Invalid `topics` value (`$item`): name must only be present once.',
+        );
+        continue;
+      }
+
+      final RegExp regExp = RegExp(
+        r'^' // Start at beginning.
+        r'[a-z]' // Start with alphabetic character.
+        r'([a-z0-9]|\-(?=[^\-]))*' // Can contain alphanumeric or dash but no double dash.
+        r'[a-z0-9]' // Must end with alphanumeric character.
+        r'$', // End of string.
       );
-      continue;
+      if (!regExp.hasMatch(item)) {
+        yield ArchiveIssue(
+          'Invalid `topics` value (`$item`): must consist of lowercase '
+          'alphanumerical characters or dash (but no double dash), starting '
+          'with a-z and ending with a-z or 0-9.',
+        );
+        continue;
+      }
     }
   }
 }

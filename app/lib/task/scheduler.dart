@@ -11,11 +11,9 @@ import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/shared/configuration.dart';
 import 'package:pub_dev/shared/utils.dart';
-import 'package:pub_dev/shared/versions.dart';
 import 'package:pub_dev/task/backend.dart';
 import 'package:pub_dev/task/cloudcompute/cloudcompute.dart';
 import 'package:pub_dev/task/models.dart';
-import 'package:typed_sql/typed_sql.dart';
 
 final _log = Logger('pub.task.schedule');
 
@@ -198,7 +196,7 @@ Future<SchedulePackageResult?> schedulePackageInstance({
       'package:${payload.package} analysis of ${payload.versions.length} '
       'versions.';
 
-  var rollbackPackageState = true;
+  var rollbackTask = true;
   try {
     // Purging cache is important for the edge case, where the new upload happens
     // on a different runtime version, and the current one's cache is still stale
@@ -213,7 +211,7 @@ Future<SchedulePackageResult?> schedulePackageInstance({
       arguments: [json.encode(payload)],
       description: description,
     );
-    rollbackPackageState = false;
+    rollbackTask = false;
     return SchedulePackageResult(
       instanceName: instanceName,
       zone: zone,
@@ -228,8 +226,8 @@ Future<SchedulePackageResult?> schedulePackageInstance({
     );
     onZoneFailure?.call(e.zone, minutes: 30);
   } on QuotaExhaustedException catch (e, st) {
-    // Quota exhausted, this can happen, but it shouldn't.
-    _log.severe(
+    // Quota exhausted, this can happen when multiple instances schedule concurrently.
+    _log.warning(
       'Quota exhausted trying to create $instanceName, banning all zones for 10 minutes',
       e,
       st,
@@ -251,45 +249,32 @@ Future<SchedulePackageResult?> schedulePackageInstance({
     );
     onZoneFailure?.call(zone, minutes: 15);
   } finally {
-    if (rollbackPackageState) {
-      // Restore the state of the PackageState for versions that were
+    if (rollbackTask) {
+      // Restore the state of the Task for versions that were
       // supposed to run on the instance we just failed to create.
       // If this doesn't work, we'll eventually retry. Hence, correctness
       // does not hinge on this transaction being successful.
       await database.transactWithRetry((db) async {
-        final s = await db.taskLookupOrNull(package);
+        final s = await db.lookupTaskMetadata(package);
         if (s == null) {
           return; // Presumably, the package was deleted.
         }
 
-        final oldState = TaskState(
-          versions: {...s.state.versions},
-          abortedTokens: s.state.abortedTokens,
-        );
-        final versions = s.state.versions;
+        final oldVersions = await db.lookupVersions(package);
+
+        final versions = {...oldVersions};
         versions.addEntries(
           versions.entries
               .where((e) => e.value.instance == instanceName)
               .map((e) => MapEntry(e.key, e.value.resetAfterFailedAttempt())),
         );
 
-        final newState = TaskState(
+        await db.updateTaskVersionsAndPendingAt(
+          package,
           versions: versions,
-          abortedTokens: s.state.abortedTokens,
+          oldVersions: oldVersions,
+          lastDependencyChanged: s.lastDependencyChanged,
         );
-        await db.tasks
-            .byKey(runtimeVersion, package)
-            .update(
-              (_, set) => set(
-                state: newState.asExpr,
-                pendingAt: derivePendingAt(
-                  versions: versions,
-                  lastDependencyChanged: s.lastDependencyChanged,
-                ).asExpr,
-              ),
-            )
-            .execute();
-        await db.upsertTaskState(package, newState, oldState: oldState);
       });
     }
   }
@@ -307,15 +292,17 @@ Future<Payload?> updatePackageStateWithPendingVersions(
   String instanceName,
 ) async {
   return database.transactWithRetry((db) async {
-    final task = await db.taskLookupOrNull(package);
+    final task = await db.lookupTaskMetadata(package);
     if (task == null) {
       // presumably the package was deleted.
       return null;
     }
 
+    final oldVersions = await db.lookupVersions(package);
+
     final now = clock.now();
     final pendingVersions = derivePendingVersions(
-      versions: task.state.versions,
+      versions: oldVersions,
       lastDependencyChanged: task.lastDependencyChanged,
       at: now,
     ).toList();
@@ -324,38 +311,27 @@ Future<Payload?> updatePackageStateWithPendingVersions(
       return null;
     }
 
-    // Update PackageState
+    // Update Task
     final newVersions = {
-      ...task.state.versions,
+      ...oldVersions,
       for (final v in pendingVersions.map((v) => v.toString()))
-        v: task.state.versions[v]!.scheduleNew(
+        v: oldVersions[v]!.scheduleNew(
           scheduled: now,
           zone: zone,
           instanceName: instanceName,
           secretToken: createUuid(),
         ),
     };
-    final newState = TaskState(
+    await db.updateTaskVersionsAndPendingAt(
+      package,
       versions: newVersions,
-      abortedTokens: task.state.abortedTokens,
+      oldVersions: oldVersions,
+      lastDependencyChanged: task.lastDependencyChanged,
     );
-    await db.tasks
-        .byKey(runtimeVersion, package)
-        .update(
-          (_, set) => set(
-            state: newState.asExpr,
-            pendingAt: derivePendingAt(
-              versions: newVersions,
-              lastDependencyChanged: task.lastDependencyChanged,
-            ).asExpr,
-          ),
-        )
-        .execute();
-    await db.upsertTaskState(package, newState, oldState: task.state);
 
     // Create payload
     final payload = Payload(
-      package: task.package,
+      package: package,
       pubHostedUrl: activeConfiguration.defaultServiceBaseUrl,
       versions: pendingVersions.map(
         (v) => VersionTokenPair(

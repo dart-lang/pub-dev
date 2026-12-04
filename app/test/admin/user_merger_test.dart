@@ -5,6 +5,7 @@
 import 'package:clock/clock.dart';
 import 'package:gcloud/db.dart';
 import 'package:pub_dev/account/backend.dart';
+import 'package:pub_dev/account/consent_backend.dart';
 import 'package:pub_dev/account/like_backend.dart';
 import 'package:pub_dev/account/models.dart';
 import 'package:pub_dev/admin/tools/user_merger.dart';
@@ -18,17 +19,24 @@ import 'package:pub_dev/tool/test_profile/models.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
 
+import '../database/like_sql_utils.dart';
+import '../database/package_sql_utils.dart';
+import '../database/publisher_sql_utils.dart';
 import '../shared/test_services.dart';
 
 void main() {
   Future<void> _corruptAndFix() async {
-    final admin = await accountBackend.lookupUserByEmail('admin@pub.dev');
-    final user = await accountBackend.lookupUserByEmail('user@pub.dev');
+    // Using Datastore entities, as the SQL mirror may be missing on purpose.
+    final users = await dbService.query<User>().run().toList();
+    final admin = users.singleWhere((u) => u.email == 'admin@pub.dev');
+    final user = users.singleWhere((u) => u.email == 'user@pub.dev');
     await dbService.withTransaction((tx) async {
       final oauth = await tx.lookupValue<OAuthUserID>(
         dbService.emptyKey.append(OAuthUserID, id: admin.oauthUserId),
       );
-      final u = await tx.lookupValue<User>(admin.key);
+      final u = await tx.lookupValue<User>(
+        dbService.emptyKey.append(User, id: admin.userId),
+      );
       u.oauthUserId = user.oauthUserId;
       tx.queueMutations(inserts: [u], deletes: [oauth.key]);
       await tx.commit();
@@ -59,6 +67,23 @@ void main() {
         pkg.latestVersion!,
       ))!;
       expect(pv.uploader, user.userId);
+      await expectPackageInSqlMatchesDatastore('oxygen');
+    },
+  );
+
+  testWithProfile(
+    'packages and versions when the target user is missing from SQL',
+    fn: () async {
+      final user = await accountBackend.lookupUserByEmail('user@pub.dev');
+      await primaryDatabase.withRetry(
+        (db) => db.users.delete(user.userId).execute(),
+      );
+
+      await _corruptAndFix();
+
+      final pkg = (await packageBackend.lookupPackage('oxygen'))!;
+      expect(pkg.uploaders, [user.userId]);
+      await expectPackageInSqlMatchesDatastore('oxygen');
     },
   );
 
@@ -130,8 +155,10 @@ void main() {
       await dbService.commit(inserts: [target1, target2, controlConsent]);
 
       await _corruptAndFix();
+      // the merge migrates only the affected entities
+      await consentBackend.migrateFromDatastore(minAge: Duration.zero);
 
-      final list = await dbService.query<Consent>().run().toList();
+      final list = await primaryDatabase.withRetry((db) => db.consents.fetch());
       final updated1 = list.firstWhere((c) => c.id == target1.id);
       final updated2 = list.firstWhere((c) => c.id == target2.id);
       final updated3 = list.firstWhere((c) => c.id == controlConsent.id);
@@ -166,6 +193,8 @@ void main() {
       expect(await publisherBackend.getAdminMemberEmails('verified.com'), [
         'control@pub.dev',
       ]);
+      await expectPublisherInSqlMatchesDatastore('example.com');
+      await expectPublisherInSqlMatchesDatastore('verified.com');
     },
   );
 
@@ -174,7 +203,7 @@ void main() {
     fn: () async {
       final user = await accountBackend.lookupUserByEmail('user@pub.dev');
       final admin = await accountBackend.lookupUserByEmail('admin@pub.dev');
-      await likeBackend.likePackage(admin, 'oxygen');
+      await likeBackend.likePackage(admin.userId, 'oxygen');
       expect(
         (await likeBackend.listPackageLikes(
           admin.userId,
@@ -192,6 +221,30 @@ void main() {
         )).map((e) => e.package).toList(),
         ['oxygen'],
       );
+      await expectLikesInSqlMatchDatastore();
+    },
+  );
+
+  testWithProfile(
+    'like when the target user already likes the package',
+    fn: () async {
+      final user = await accountBackend.lookupUserByEmail('user@pub.dev');
+      final admin = await accountBackend.lookupUserByEmail('admin@pub.dev');
+      await likeBackend.likePackage(user.userId, 'oxygen');
+      await likeBackend.likePackage(admin.userId, 'oxygen');
+      expect((await packageBackend.lookupPackage('oxygen'))!.likes, 2);
+
+      await _corruptAndFix();
+
+      expect(await likeBackend.listPackageLikes(admin.userId), isEmpty);
+      expect(
+        (await likeBackend.listPackageLikes(
+          user.userId,
+        )).map((e) => e.package).toList(),
+        ['oxygen'],
+      );
+      expect((await packageBackend.lookupPackage('oxygen'))!.likes, 1);
+      await expectLikesInSqlMatchDatastore();
     },
   );
 

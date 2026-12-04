@@ -181,10 +181,10 @@ Future<shelf.Response> consentPageHandler(
     throw NotFoundException('Missing consent id.');
   }
 
-  final user = await accountBackend.lookupUserById(
+  final userEmail = await accountBackend.getEmailOfUserId(
     requestContext.authenticatedUserId!,
   );
-  final consent = await consentBackend.getConsent(consentId, user!);
+  final consent = await consentBackend.getConsent(consentId, userEmail!);
   // If consent does not exists (or does not belong to the user), the `getConsent`
   // call above will throw, and the generic error page will be shown.
   // TODO: handle missing/expired consent gracefully
@@ -209,12 +209,12 @@ Future<AccountPkgOptions> accountPkgOptionsHandler(
 ) async {
   checkPackageVersionParams(package);
   final user = await requireAuthenticatedWebUser();
-  final p = await packageBackend.lookupPackage(package);
+  final p = await packageBackend.lookupPackageRow(package);
   if (p == null) {
     throw NotFoundException.resource(package);
   }
   return AccountPkgOptions(
-    isAdmin: await packageBackend.isPackageAdmin(p, user.userId),
+    isAdmin: await packageBackend.isPackageRowAdmin(p, user.userId),
   );
 }
 
@@ -244,8 +244,7 @@ Future<PackageLikeResponse> getLikePackageHandler(
 ) async {
   checkPackageVersionParams(package);
   final user = await requireAuthenticatedWebUser();
-  final p = await packageBackend.lookupPackage(package);
-  if (p == null) {
+  if (!await packageBackend.packageExists(package)) {
     throw NotFoundException.resource(package);
   }
 
@@ -253,7 +252,7 @@ Future<PackageLikeResponse> getLikePackageHandler(
   return PackageLikeResponse(
     liked: like != null,
     package: package,
-    created: like?.created,
+    created: like?.createdAt,
   );
 }
 
@@ -263,9 +262,11 @@ Future<PackageLikeResponse> likePackageHandler(
   String package,
 ) async {
   final authenticatedUser = await requireAuthenticatedWebUser();
-  final user = authenticatedUser.user;
-  final l = await likeBackend.likePackage(user, package);
-  return PackageLikeResponse(liked: true, package: package, created: l.created);
+  final created = await likeBackend.likePackage(
+    authenticatedUser.userId,
+    package,
+  );
+  return PackageLikeResponse(liked: true, package: package, created: created);
 }
 
 /// Handles `DELETE /api/account/likes/<package>`.
@@ -274,8 +275,7 @@ Future<shelf.Response> unlikePackageHandler(
   String package,
 ) async {
   final authenticatedUser = await requireAuthenticatedWebUser();
-  final user = authenticatedUser.user;
-  await likeBackend.unlikePackage(user, package);
+  await likeBackend.unlikePackage(authenticatedUser.userId, package);
   return shelf.Response(204);
 }
 
@@ -291,7 +291,7 @@ Future<AccountPublisherOptions> accountPublisherOptionsHandler(
     throw NotFoundException.resource('publisher "$publisherId"');
   }
   final member = await publisherBackend.getPublisherMember(
-    publisher,
+    publisher.publisherId,
     user.userId,
   );
   final isAdmin = member != null && member.role == PublisherMemberRole.admin;
@@ -317,10 +317,12 @@ Future<shelf.Response> accountPackagesPageHandler(shelf.Request request) async {
   );
   final hits = await scoreCardBackend.getPackageViews(page.packages);
 
+  final user = (await accountBackend.lookupUserById(
+    requestContext.authenticatedUserId!,
+  ))!;
   final html = renderAccountPackagesPage(
-    user: (await accountBackend.lookupUserById(
-      requestContext.authenticatedUserId!,
-    ))!,
+    userEmail: user.email!,
+    userCreatedAt: user.createdAt!,
     userSessionData: requestContext.sessionData!,
     startPackage: next,
     packageHits: hits.nonNulls.toList(),
@@ -367,7 +369,8 @@ Future<shelf.Response> accountMyLikedPackagesPageHandler(
     rateLimitKey: null,
   );
   final html = renderMyLikedPackagesPage(
-    user: user,
+    userEmail: user.email!,
+    userCreatedAt: user.createdAt!,
     userSessionData: requestContext.sessionData!,
     searchForm: appliedSearchForm,
     searchResult: searchResult,
@@ -387,10 +390,12 @@ Future<shelf.Response> accountPublishersPageHandler(
   final page = await publisherBackend.listPublishersForUser(
     requestContext.authenticatedUserId!,
   );
+  final user = (await accountBackend.lookupUserById(
+    requestContext.authenticatedUserId!,
+  ))!;
   final content = renderAccountPublishersPage(
-    user: (await accountBackend.lookupUserById(
-      requestContext.authenticatedUserId!,
-    ))!,
+    userEmail: user.email!,
+    userCreatedAt: user.createdAt!,
     userSessionData: requestContext.sessionData!,
     publishers: page.publishers!,
   );
@@ -412,10 +417,12 @@ Future<shelf.Response> accountMyActivityLogPageHandler(
     requestContext.authenticatedUserId!,
     before: before,
   );
+  final user = (await accountBackend.lookupUserById(
+    requestContext.authenticatedUserId!,
+  ))!;
   final content = renderAccountMyActivityPage(
-    user: (await accountBackend.lookupUserById(
-      requestContext.authenticatedUserId!,
-    ))!,
+    userEmail: user.email!,
+    userCreatedAt: user.createdAt!,
     userSessionData: requestContext.sessionData!,
     activities: activities,
   );
