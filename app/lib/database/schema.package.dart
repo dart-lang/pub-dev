@@ -160,6 +160,9 @@ abstract final class PackageVersionRow extends Row {
   /// The verified Sigstore build provenance of the version, if published with
   /// an attestation.
   JsonValue? get provenanceJson;
+
+  /// The SLSA provenance level (e.g. 2) if this version is attested.
+  int? get slsaLevel;
 }
 
 extension PackageRowExt on PackageRow {
@@ -285,6 +288,96 @@ extension PackageVersionRowExt on PackageVersionRow {
     return '${description.substring(0, 200)} [...]';
   }
 }
+
+@visibleForTesting
+PackageRow createPackageRowForTest({
+  required String name,
+  required DateTime createdAt,
+  DateTime? updatedAt,
+  DateTime? lastVersionPublishedAt,
+  required String latestVersion,
+  DateTime? latestPublishedAt,
+  String? latestPrereleaseVersion,
+  DateTime? latestPrereleasePublishedAt,
+  String? latestPreviewVersion,
+  DateTime? latestPreviewPublishedAt,
+  String? publisherId,
+  int versionsCount = 1,
+  int likesCount = 0,
+  bool isDiscontinued = false,
+  String? replacedBy,
+  bool isUnlisted = false,
+  bool isModerated = false,
+  DateTime? moderatedAt,
+  bool isAdminDeleted = false,
+  DateTime? adminDeletedAt,
+  List<String> assignedTags = const [],
+  List<String> deletedVersions = const [],
+  PublishingConfig? publishingConfig,
+  DateTime? latestAdvisoryAt,
+}) => _$PackageRow._(
+  name,
+  createdAt,
+  updatedAt ?? createdAt,
+  lastVersionPublishedAt ?? createdAt,
+  latestVersion,
+  latestPublishedAt ?? createdAt,
+  latestPrereleaseVersion,
+  latestPrereleasePublishedAt,
+  latestPreviewVersion,
+  latestPreviewPublishedAt,
+  publisherId,
+  versionsCount,
+  likesCount,
+  isDiscontinued,
+  replacedBy,
+  isUnlisted,
+  isModerated,
+  moderatedAt,
+  isAdminDeleted,
+  adminDeletedAt,
+  JsonValue(assignedTags),
+  JsonValue(deletedVersions),
+  publishingConfig == null ? null : JsonValue(publishingConfig.toJson()),
+  latestAdvisoryAt,
+);
+
+@visibleForTesting
+PackageVersionRow createPackageVersionRowForTest({
+  required String package,
+  required String version,
+  required DateTime createdAt,
+  Uint8List? sha256,
+  required Map<String, dynamic> pubspecJson,
+  List<String> libraries = const [],
+  String uploader = 'test@example.com',
+  String? publisherId,
+  bool isRetracted = false,
+  DateTime? retractedAt,
+  bool isModerated = false,
+  DateTime? moderatedAt,
+  bool isAdminDeleted = false,
+  DateTime? adminDeletedAt,
+  VersionProvenance? provenance,
+  int? slsaLevel,
+}) => _$PackageVersionRow._(
+  package,
+  version,
+  createdAt,
+  sha256,
+  JsonValue(pubspecJson),
+  JsonValue(libraries),
+  uploader,
+  publisherId,
+  isRetracted,
+  retractedAt,
+  isModerated,
+  moderatedAt,
+  isAdminDeleted,
+  adminDeletedAt,
+  provenance == null ? null : JsonValue(provenance.toJson()),
+  slsaLevel,
+);
 
 /// An extracted asset (pubspec, readme, changelog, example, license) of a
 /// package version archive.

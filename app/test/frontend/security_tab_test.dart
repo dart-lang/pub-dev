@@ -2,7 +2,9 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'package:gcloud/db.dart' as db;
+import 'dart:typed_data';
+
+import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/frontend/dom/dom.dart' as d;
 import 'package:pub_dev/frontend/templates/views/pkg/badge.dart';
 import 'package:pub_dev/frontend/templates/views/pkg/info_box.dart';
@@ -50,23 +52,23 @@ description: A package for testing.
 repository: https://github.com/example/test_pkg
 ''');
 
-  final partition = db.Partition(null);
-  final rootKey = db.Key.emptyKey(partition);
-  final packageKey = rootKey.append(Package, id: 'test_pkg');
+  final createdAt = DateTime.utc(2026, 1, 1);
+  final version = createPackageVersionRowForTest(
+    package: 'test_pkg',
+    version: '1.0.0',
+    createdAt: createdAt,
+    pubspecJson: pubspec.asJson,
+    uploader: 'test@example.com',
+    sha256: Uint8List.fromList(_sampleSha256),
+    slsaLevel: slsaLevel,
+    provenance: provenance,
+  );
 
-  final version = PackageVersion.init()
-    ..id = '1.0.0'
-    ..version = '1.0.0'
-    ..parentKey = packageKey
-    ..packageKey = packageKey
-    ..created = DateTime.utc(2026, 1, 1)
-    ..pubspec = pubspec
-    ..uploader = 'test@example.com'
-    ..sha256 = _sampleSha256
-    ..slsaLevel = slsaLevel
-    ..provenance = provenance;
-
-  final package = Package.fromVersion(version);
+  final package = createPackageRowForTest(
+    name: 'test_pkg',
+    createdAt: createdAt,
+    latestVersion: '1.0.0',
+  );
 
   return PackagePageData(
     package: package,
@@ -76,6 +78,7 @@ repository: https://github.com/example/test_pkg
     scoreCard: ScoreCardData(),
     isAdmin: false,
     isLiked: false,
+    likesCount: 0,
     weeklyDownloadCounts: null,
   );
 }

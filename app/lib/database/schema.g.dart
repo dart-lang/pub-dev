@@ -12123,6 +12123,7 @@ final class _$PackageVersionRow extends PackageVersionRow {
     this.isAdminDeleted,
     this.adminDeletedAt,
     this.provenanceJson,
+    this.slsaLevel,
   );
 
   @override
@@ -12170,6 +12171,9 @@ final class _$PackageVersionRow extends PackageVersionRow {
   @override
   final JsonValue? provenanceJson;
 
+  @override
+  final int? slsaLevel;
+
   static final _$table = $ForGeneratedCode.tableDefinition(
     tableName: 'package_versions',
     columns: <String>[
@@ -12188,6 +12192,7 @@ final class _$PackageVersionRow extends PackageVersionRow {
       'is_admin_deleted',
       'admin_deleted_at',
       'provenance_json',
+      'slsa_level',
     ],
     columnInfo: [
       $ForGeneratedCode.columnDefinition(
@@ -12295,6 +12300,13 @@ final class _$PackageVersionRow extends PackageVersionRow {
         autoIncrement: false,
         overrides: [],
       ),
+      $ForGeneratedCode.columnDefinition(
+        type: $ForGeneratedCode.integer,
+        isNotNull: false,
+        defaultValue: null,
+        autoIncrement: false,
+        overrides: [],
+      ),
     ],
     primaryKey: <String>['package', 'version'],
     unique: <List<String>>[],
@@ -12334,6 +12346,7 @@ final class _$PackageVersionRow extends PackageVersionRow {
     final isAdminDeleted = row.readBool();
     final adminDeletedAt = row.readDateTime();
     final provenanceJson = row.readJsonValue();
+    final slsaLevel = row.readInt();
     if (package == null &&
         version == null &&
         createdAt == null &&
@@ -12348,7 +12361,8 @@ final class _$PackageVersionRow extends PackageVersionRow {
         moderatedAt == null &&
         isAdminDeleted == null &&
         adminDeletedAt == null &&
-        provenanceJson == null) {
+        provenanceJson == null &&
+        slsaLevel == null) {
       return null;
     }
     return _$PackageVersionRow._(
@@ -12367,12 +12381,13 @@ final class _$PackageVersionRow extends PackageVersionRow {
       isAdminDeleted!,
       adminDeletedAt,
       provenanceJson,
+      slsaLevel,
     );
   }
 
   @override
   String toString() =>
-      'PackageVersionRow(package: "$package", version: "$version", createdAt: "$createdAt", sha256: "$sha256", pubspecJson: "$pubspecJson", librariesJson: "$librariesJson", uploader: "$uploader", publisherId: "$publisherId", isRetracted: "$isRetracted", retractedAt: "$retractedAt", isModerated: "$isModerated", moderatedAt: "$moderatedAt", isAdminDeleted: "$isAdminDeleted", adminDeletedAt: "$adminDeletedAt", provenanceJson: "$provenanceJson")';
+      'PackageVersionRow(package: "$package", version: "$version", createdAt: "$createdAt", sha256: "$sha256", pubspecJson: "$pubspecJson", librariesJson: "$librariesJson", uploader: "$uploader", publisherId: "$publisherId", isRetracted: "$isRetracted", retractedAt: "$retractedAt", isModerated: "$isModerated", moderatedAt: "$moderatedAt", isAdminDeleted: "$isAdminDeleted", adminDeletedAt: "$adminDeletedAt", provenanceJson: "$provenanceJson", slsaLevel: "$slsaLevel")';
 }
 
 /// Extension methods for table defined in [PackageVersionRow].
@@ -12397,6 +12412,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
     required Expr<bool> isAdminDeleted,
     Expr<DateTime?>? adminDeletedAt,
     Expr<JsonValue?>? provenanceJson,
+    Expr<int?>? slsaLevel,
   }) => $ForGeneratedCode.insertInto(
     table: this,
     values: [
@@ -12415,6 +12431,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
       isAdminDeleted,
       adminDeletedAt,
       provenanceJson,
+      slsaLevel,
     ],
   );
 
@@ -12423,7 +12440,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
   ///
   /// This is a shorthand for calling `.insert(...)` followed by
   /// `.onConflict(.primaryKey)` and `.update(...)` to overwrite
-  /// the fields `createdAt`, `sha256`, `pubspecJson`, `librariesJson`, `uploader`, `publisherId`, `isRetracted`, `retractedAt`, `isModerated`, `moderatedAt`, `isAdminDeleted`, `adminDeletedAt`, `provenanceJson`,
+  /// the fields `createdAt`, `sha256`, `pubspecJson`, `librariesJson`, `uploader`, `publisherId`, `isRetracted`, `retractedAt`, `isModerated`, `moderatedAt`, `isAdminDeleted`, `adminDeletedAt`, `provenanceJson`, `slsaLevel`,
   /// with the values given, leaving the _primary key_ untouched.
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
@@ -12444,6 +12461,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
     required Expr<bool> isAdminDeleted,
     Expr<DateTime?>? adminDeletedAt,
     Expr<JsonValue?>? provenanceJson,
+    Expr<int?>? slsaLevel,
   }) =>
       insert(
             package: package,
@@ -12461,6 +12479,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
             isAdminDeleted: isAdminDeleted,
             adminDeletedAt: adminDeletedAt,
             provenanceJson: provenanceJson,
+            slsaLevel: slsaLevel,
           )
           .onConflict(.primaryKey)
           .update(
@@ -12478,6 +12497,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
               isAdminDeleted: excluded.isAdminDeleted,
               adminDeletedAt: excluded.adminDeletedAt,
               provenanceJson: excluded.provenanceJson,
+              slsaLevel: excluded.slsaLevel,
             ),
           );
 
@@ -12501,6 +12521,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
     required bool isAdminDeleted,
     DateTime? adminDeletedAt,
     JsonValue? provenanceJson,
+    int? slsaLevel,
   }) => $ForGeneratedCode.insertInto(
     table: this,
     values: [
@@ -12519,6 +12540,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
       isAdminDeleted.asExpr,
       adminDeletedAt.asExpr,
       provenanceJson.asExpr,
+      slsaLevel.asExpr,
     ],
   );
 
@@ -12527,7 +12549,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
   ///
   /// This is a shorthand for calling `.insertValue(...)` followed by
   /// `.onConflict(.primaryKey)` and `.update(...)` to overwrite
-  /// the fields `createdAt`, `sha256`, `pubspecJson`, `librariesJson`, `uploader`, `publisherId`, `isRetracted`, `retractedAt`, `isModerated`, `moderatedAt`, `isAdminDeleted`, `adminDeletedAt`, `provenanceJson`,
+  /// the fields `createdAt`, `sha256`, `pubspecJson`, `librariesJson`, `uploader`, `publisherId`, `isRetracted`, `retractedAt`, `isModerated`, `moderatedAt`, `isAdminDeleted`, `adminDeletedAt`, `provenanceJson`, `slsaLevel`,
   /// with the values given, leaving the _primary key_ untouched.
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
@@ -12548,6 +12570,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
     required bool isAdminDeleted,
     DateTime? adminDeletedAt,
     JsonValue? provenanceJson,
+    int? slsaLevel,
   }) =>
       insertValue(
             package: package,
@@ -12565,6 +12588,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
             isAdminDeleted: isAdminDeleted,
             adminDeletedAt: adminDeletedAt,
             provenanceJson: provenanceJson,
+            slsaLevel: slsaLevel,
           )
           .onConflict(.primaryKey)
           .update(
@@ -12582,6 +12606,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
               isAdminDeleted: excluded.isAdminDeleted,
               adminDeletedAt: excluded.adminDeletedAt,
               provenanceJson: excluded.provenanceJson,
+              slsaLevel: excluded.slsaLevel,
             ),
           );
 
@@ -12619,6 +12644,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
     required bool Function(T row) isAdminDeleted,
     DateTime? Function(T row)? adminDeletedAt,
     JsonValue? Function(T row)? provenanceJson,
+    int? Function(T row)? slsaLevel,
   }) => $ForGeneratedCode.insertValuesMapped(
     table: this,
     rows: rows,
@@ -12638,6 +12664,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
       isAdminDeleted,
       adminDeletedAt,
       provenanceJson,
+      slsaLevel,
     ],
   );
 
@@ -12718,6 +12745,7 @@ extension QueryPackageVersionRowExt on Query<(Expr<PackageVersionRow>,)> {
         Expr<bool> isAdminDeleted,
         Expr<DateTime?> adminDeletedAt,
         Expr<JsonValue?> provenanceJson,
+        Expr<int?> slsaLevel,
       })
       set,
     )
@@ -12743,6 +12771,7 @@ extension QueryPackageVersionRowExt on Query<(Expr<PackageVersionRow>,)> {
         Expr<bool>? isAdminDeleted,
         Expr<DateTime?>? adminDeletedAt,
         Expr<JsonValue?>? provenanceJson,
+        Expr<int?>? slsaLevel,
       }) => $ForGeneratedCode.buildUpdate<PackageVersionRow>([
         package,
         version,
@@ -12759,6 +12788,7 @@ extension QueryPackageVersionRowExt on Query<(Expr<PackageVersionRow>,)> {
         isAdminDeleted,
         adminDeletedAt,
         provenanceJson,
+        slsaLevel,
       ]),
     ),
   );
@@ -12822,6 +12852,7 @@ extension QuerySinglePackageVersionRowExt
         Expr<bool> isAdminDeleted,
         Expr<DateTime?> adminDeletedAt,
         Expr<JsonValue?> provenanceJson,
+        Expr<int?> slsaLevel,
       })
       set,
     )
@@ -12847,6 +12878,7 @@ extension QuerySinglePackageVersionRowExt
         Expr<bool>? isAdminDeleted,
         Expr<DateTime?>? adminDeletedAt,
         Expr<JsonValue?>? provenanceJson,
+        Expr<int?>? slsaLevel,
       }) => $ForGeneratedCode.buildUpdate<PackageVersionRow>([
         package,
         version,
@@ -12863,6 +12895,7 @@ extension QuerySinglePackageVersionRowExt
         isAdminDeleted,
         adminDeletedAt,
         provenanceJson,
+        slsaLevel,
       ]),
     ),
   );
@@ -12928,6 +12961,10 @@ extension ExpressionPackageVersionRowExt on Expr<PackageVersionRow> {
   /// an attestation.
   Expr<JsonValue?> get provenanceJson =>
       $ForGeneratedCode.field(this, 14, $ForGeneratedCode.jsonValue);
+
+  /// The SLSA provenance level (e.g. 2) if this version is attested.
+  Expr<int?> get slsaLevel =>
+      $ForGeneratedCode.field(this, 15, $ForGeneratedCode.integer);
 
   /// Get [SubQuery] of rows from the `packageVersionAssets` table which
   /// reference this row.
@@ -13009,6 +13046,10 @@ extension ExpressionNullablePackageVersionRowExt on Expr<PackageVersionRow?> {
   /// an attestation.
   Expr<JsonValue?> get provenanceJson =>
       $ForGeneratedCode.field(this, 14, $ForGeneratedCode.jsonValue);
+
+  /// The SLSA provenance level (e.g. 2) if this version is attested.
+  Expr<int?> get slsaLevel =>
+      $ForGeneratedCode.field(this, 15, $ForGeneratedCode.integer);
 
   /// Get [SubQuery] of rows from the `packageVersionAssets` table which
   /// reference this row.
@@ -13222,6 +13263,7 @@ extension InsertOnConflictPackageVersionRowExt
         Expr<bool> isAdminDeleted,
         Expr<DateTime?> adminDeletedAt,
         Expr<JsonValue?> provenanceJson,
+        Expr<int?> slsaLevel,
       })
       set,
     )
@@ -13247,6 +13289,7 @@ extension InsertOnConflictPackageVersionRowExt
         Expr<bool>? isAdminDeleted,
         Expr<DateTime?>? adminDeletedAt,
         Expr<JsonValue?>? provenanceJson,
+        Expr<int?>? slsaLevel,
       }) => $ForGeneratedCode.buildUpdate<PackageVersionRow>([
         package,
         version,
@@ -13263,6 +13306,7 @@ extension InsertOnConflictPackageVersionRowExt
         isAdminDeleted,
         adminDeletedAt,
         provenanceJson,
+        slsaLevel,
       ]),
     ),
   );
@@ -13353,6 +13397,7 @@ extension InsertOnConflictSinglePackageVersionRowExt
         Expr<bool> isAdminDeleted,
         Expr<DateTime?> adminDeletedAt,
         Expr<JsonValue?> provenanceJson,
+        Expr<int?> slsaLevel,
       })
       set,
     )
@@ -13378,6 +13423,7 @@ extension InsertOnConflictSinglePackageVersionRowExt
         Expr<bool>? isAdminDeleted,
         Expr<DateTime?>? adminDeletedAt,
         Expr<JsonValue?>? provenanceJson,
+        Expr<int?>? slsaLevel,
       }) => $ForGeneratedCode.buildUpdate<PackageVersionRow>([
         package,
         version,
@@ -13394,6 +13440,7 @@ extension InsertOnConflictSinglePackageVersionRowExt
         isAdminDeleted,
         adminDeletedAt,
         provenanceJson,
+        slsaLevel,
       ]),
     ),
   );

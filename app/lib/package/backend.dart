@@ -783,6 +783,7 @@ class PackageBackend {
           provenanceJson: v.provenance == null
               ? null
               : JsonValue(v.provenance!.toJson()),
+          slsaLevel: v.slsaLevel,
         )
         .execute();
   }

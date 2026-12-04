@@ -202,7 +202,7 @@ d.Node _more(String packageName, {required bool showImplementsLink}) {
 d.Node _provenance(PackagePageData data) {
   final slsaLevel = data.version.slsaLevel!;
   final url = urls.pkgSecurityUrl(
-    data.package.name!,
+    data.package.name,
     version: data.isLatestStable ? null : data.version.version,
   );
   return _block(
