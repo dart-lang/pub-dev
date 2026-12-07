@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:_pub_shared/search/tags.dart'
     show PackageTags, PackageVersionTags;
 import 'package:clock/clock.dart';
+import 'package:meta/meta.dart';
 import 'package:pub_dev/package/model_properties.dart' show Pubspec;
 import 'package:pub_dev/package/models.dart'
     show
