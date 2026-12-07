@@ -7,8 +7,10 @@ import 'dart:convert';
 
 import 'package:_pub_shared/utils/http.dart';
 import 'package:gcloud/service_scope.dart' as ss;
+import 'package:googleapis/cloudresourcemanager/v3.dart'
+    show CloudResourceManagerApi, TestIamPermissionsRequest;
 import 'package:googleapis/compute/v1.dart'
-    show CacheInvalidationRule, ComputeApi;
+    show CacheInvalidationRule, ComputeApi, DetailedApiRequestError;
 import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 import 'package:meta/meta.dart';
@@ -25,7 +27,12 @@ final _cdnInvalidatorKey = #_cdnInvalidator;
 /// Maximum UTF-8 byte length accepted by Cloud CDN invalidation path rules.
 const _maxInvalidationPathBytes = 1024;
 
+/// The IAM permission required on the GCP project to invoke Cloud CDN
+/// `urlMaps.invalidateCache`.
+const requiredCdnInvalidationIamPermission = 'compute.urlMaps.invalidateCache';
+
 const _retryableOperationStatusCodes = {408, 429, 500, 502, 503, 504};
+const _misconfigurationStatusCodes = {401, 403, 404};
 
 /// Sets the active [CdnInvalidator].
 void registerCdnInvalidator(CdnInvalidator value) =>
@@ -85,6 +92,13 @@ abstract interface class CdnInvalidator {
   /// than rethrown.
   Future<void> invalidatePaths(Iterable<String> paths);
 
+  /// Verifies that this invalidator has the required IAM permissions.
+  ///
+  /// Logs loudly on missing permissions or misconfiguration rather than
+  /// throwing, so a transient API error or permission issue does not prevent
+  /// service startup.
+  Future<void> verifyAccess();
+
   /// Releases resources held by this invalidator.
   Future<void> close();
 }
@@ -101,13 +115,23 @@ final class NoopCdnInvalidator implements CdnInvalidator {
   }
 
   @override
+  Future<void> verifyAccess() async {}
+
+  @override
   Future<void> close() async {}
 }
 
 /// Invalidates cached entries in Google Cloud CDN via Compute Engine
 /// `urlMaps.invalidateCache`.
+///
+/// The authenticated service account must have the
+/// [requiredCdnInvalidationIamPermission] (`compute.urlMaps.invalidateCache`)
+/// permission on the target GCP project. [verifyAccess] additionally calls
+/// Cloud Resource Manager `projects.testIamPermissions` (requiring
+/// `cloudresourcemanager.googleapis.com` and `cloud-platform` scope).
 final class GoogleCloudCdnInvalidator implements CdnInvalidator {
   final ComputeApi _computeApi;
+  final CloudResourceManagerApi _resourceManagerApi;
   final String _projectId;
   final String _urlMap;
   final Duration _requestTimeout;
@@ -126,6 +150,7 @@ final class GoogleCloudCdnInvalidator implements CdnInvalidator {
     Duration requestTimeout = const Duration(seconds: 30),
     @visibleForTesting RetryOptions? retryOptions,
   }) : _computeApi = ComputeApi(client),
+       _resourceManagerApi = CloudResourceManagerApi(client),
        _projectId = projectId,
        _urlMap = urlMap,
        _requestTimeout = requestTimeout,
@@ -212,18 +237,93 @@ final class GoogleCloudCdnInvalidator implements CdnInvalidator {
       );
       _log.info('Invalidated Cloud CDN cache path "$path" (urlMap=$_urlMap).');
     } catch (e, st) {
-      _log.pubNoticeWarning(
-        'cdn-invalidation-failed',
-        'Failed to invalidate Cloud CDN cache path "$path" '
-            '(project=$_projectId, urlMap=$_urlMap, requestId=$requestId).',
-        e,
-        st,
+      if (_isMisconfigurationError(e)) {
+        _log.pubNoticeShout(
+          'cdn-invalidation-misconfigured',
+          'Cloud CDN invalidation failed with auth/config error for "$path" '
+              '(project=$_projectId, urlMap=$_urlMap, requestId=$requestId; '
+              'ensure the service account has '
+              '"$requiredCdnInvalidationIamPermission" and urlMap "$_urlMap" '
+              'exists).',
+          e,
+          st,
+        );
+      } else {
+        _log.pubNoticeWarning(
+          'cdn-invalidation-failed',
+          'Failed to invalidate Cloud CDN cache path "$path" '
+              '(project=$_projectId, urlMap=$_urlMap, requestId=$requestId).',
+          e,
+          st,
+        );
+      }
+    }
+  }
+
+  @override
+  Future<void> verifyAccess() async {
+    try {
+      final response = await _retryOptions.retry(
+        () => _resourceManagerApi.projects
+            .testIamPermissions(
+              TestIamPermissionsRequest(
+                permissions: const [requiredCdnInvalidationIamPermission],
+              ),
+              'projects/$_projectId',
+            )
+            .timeout(_requestTimeout),
+        retryIf: isRetryableException,
+        onRetry: (e) {
+          _log.warning(
+            'Retrying Cloud CDN IAM permission check '
+            '(project=$_projectId, urlMap=$_urlMap): $e',
+          );
+        },
       );
+      final granted = response.permissions ?? const <String>[];
+      if (!granted.contains(requiredCdnInvalidationIamPermission)) {
+        _log.pubNoticeShout(
+          'cdn-invalidation-permission-missing',
+          'Service account lacks IAM permission '
+              '"$requiredCdnInvalidationIamPermission" on project '
+              '"$_projectId" (required to invalidate Cloud CDN urlMap '
+              '"$_urlMap").',
+        );
+      }
+    } catch (e, st) {
+      if (_isMisconfigurationError(e)) {
+        _log.pubNoticeShout(
+          'cdn-invalidation-misconfigured',
+          'Cloud CDN IAM permission check failed with auth/config error '
+              '(project=$_projectId, urlMap=$_urlMap).',
+          e,
+          st,
+        );
+      } else {
+        _log.pubNoticeWarning(
+          'cdn-invalidation-access-check-failed',
+          'Failed to verify Cloud CDN IAM permission '
+              '"$requiredCdnInvalidationIamPermission" '
+              '(project=$_projectId, urlMap=$_urlMap).',
+          e,
+          st,
+        );
+      }
     }
   }
 
   @override
   Future<void> close() => _pool.close();
+}
+
+bool _isMisconfigurationError(Object error) {
+  return switch (error) {
+    DetailedApiRequestError(:final status) =>
+      _misconfigurationStatusCodes.contains(status),
+    _CdnInvalidationOperationException(:final statusCode) =>
+      _misconfigurationStatusCodes.contains(statusCode),
+    _ => false,
+  };
 }
 
 final class _CdnInvalidationOperationException implements Exception {

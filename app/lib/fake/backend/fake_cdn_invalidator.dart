@@ -34,6 +34,14 @@ final class FakeCdnInvalidator implements CdnInvalidator {
     await onInvalidate?.call(batch);
   }
 
+  /// Number of times [verifyAccess] was invoked.
+  int verifyAccessCount = 0;
+
+  @override
+  Future<void> verifyAccess() async {
+    verifyAccessCount++;
+  }
+
   @override
   Future<void> close() async {}
 }

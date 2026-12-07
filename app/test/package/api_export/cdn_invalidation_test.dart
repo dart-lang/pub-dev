@@ -73,6 +73,8 @@ void main() {
     'bulk synchronizeExportedApi does not invalidate CDN',
     testProfile: _testProfile,
     fn: () async {
+      expect(fakeCdnInvalidator.verifyAccessCount, 1);
+
       await apiExporter.synchronizeExportedApi();
       expect(fakeCdnInvalidator.invalidatedPaths, isEmpty);
 

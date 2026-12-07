@@ -64,6 +64,7 @@ void main() {
   group('NoopCdnInvalidator', () {
     test('validates paths and completes', () async {
       const invalidator = NoopCdnInvalidator();
+      await invalidator.verifyAccess();
       await invalidator.invalidatePaths(const []);
       await invalidator.invalidatePaths(const ['/api/packages/foo']);
       await expectLater(
@@ -78,6 +79,10 @@ void main() {
       final invalidator = FakeCdnInvalidator();
       final batches = <List<String>>[];
       invalidator.onInvalidate = batches.add;
+
+      expect(invalidator.verifyAccessCount, 0);
+      await invalidator.verifyAccess();
+      expect(invalidator.verifyAccessCount, 1);
 
       await invalidator.invalidatePaths(const []);
       expect(invalidator.invalidatedPaths, isEmpty);
@@ -288,19 +293,54 @@ void main() {
     });
 
     test(
-      'logs pubNoticeWarning without throwing on non-retryable error and isolates sibling paths',
+      'logs pubNoticeShout on 401/403/404 and pubNoticeWarning on 400 while isolating sibling paths',
       () async {
         final pathsSeen = <String>[];
         final client = MockClient((request) async {
           final body = json.decode(request.body) as Map<String, Object?>;
           final path = body['path'] as String;
           pathsSeen.add(path);
+          if (path == '/api/packages/unauthorized') {
+            return http.Response(
+              json.encode({
+                'error': {'code': 401, 'message': 'Unauthorized'},
+              }),
+              401,
+              headers: {'content-type': 'application/json'},
+            );
+          }
           if (path == '/api/packages/forbidden') {
             return http.Response(
               json.encode({
                 'error': {'code': 403, 'message': 'Permission denied'},
               }),
               403,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          if (path == '/api/packages/missing_urlmap') {
+            return http.Response(
+              json.encode({
+                'error': {'code': 404, 'message': 'UrlMap not found'},
+              }),
+              404,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          if (path == '/api/packages/op_forbidden') {
+            return http.Response(
+              json.encode({
+                'name': 'op-forbidden',
+                'status': 'DONE',
+                'httpErrorStatusCode': 403,
+                'httpErrorMessage': 'FORBIDDEN',
+                'error': {
+                  'errors': [
+                    {'code': 'FORBIDDEN', 'message': 'Missing permission'},
+                  ],
+                },
+              }),
+              200,
               headers: {'content-type': 'application/json'},
             );
           }
@@ -340,7 +380,10 @@ void main() {
         addTearDown(sub.cancel);
 
         await invalidator.invalidatePaths(const [
+          '/api/packages/unauthorized',
           '/api/packages/forbidden',
+          '/api/packages/missing_urlmap',
+          '/api/packages/op_forbidden',
           '/api/packages/op_bad_request',
           '/api/packages/ok',
         ]);
@@ -349,18 +392,31 @@ void main() {
         expect(
           pathsSeen,
           unorderedEquals([
+            '/api/packages/unauthorized',
             '/api/packages/forbidden',
+            '/api/packages/missing_urlmap',
+            '/api/packages/op_forbidden',
             '/api/packages/op_bad_request',
             '/api/packages/ok',
           ]),
         );
+        final shouts = logs
+            .where(
+              (r) => r.message.contains(
+                '[pub-notice:cdn-invalidation-misconfigured]',
+              ),
+            )
+            .toList();
+        expect(shouts, hasLength(4));
+        expect(shouts.every((r) => r.level == Level.SHOUT), isTrue);
+
         final warnings = logs
             .where(
               (r) => r.message.contains('[pub-notice:cdn-invalidation-failed]'),
             )
             .toList();
-        expect(warnings, hasLength(2));
-        expect(warnings.every((r) => r.level == Level.WARNING), isTrue);
+        expect(warnings, hasLength(1));
+        expect(warnings.single.level, Level.WARNING);
       },
     );
 
@@ -393,5 +449,185 @@ void main() {
       expect(warnings, hasLength(1));
       expect(warnings.single.level == Level.WARNING, isTrue);
     });
+
+    test('verifyAccess succeeds silently when permission is granted', () async {
+      final requests = <http.Request>[];
+      final client = MockClient((request) async {
+        requests.add(request);
+        return http.Response(
+          json.encode({
+            'permissions': [requiredCdnInvalidationIamPermission],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+
+      final invalidator = GoogleCloudCdnInvalidator(
+        client,
+        projectId: 'dartlang-pub',
+        urlMap: 'pub-urlmap',
+        retryOptions: _fastRetry,
+      );
+
+      final logs = <LogRecord>[];
+      final sub = Logger('pub.cdn_invalidator').onRecord.listen(logs.add);
+      addTearDown(sub.cancel);
+
+      await invalidator.verifyAccess();
+
+      expect(requests, hasLength(1));
+      expect(requests.single.method, 'POST');
+      expect(requests.single.url.host, 'cloudresourcemanager.googleapis.com');
+      expect(
+        requests.single.url.path,
+        '/v3/projects/dartlang-pub:testIamPermissions',
+      );
+      expect(json.decode(requests.single.body), {
+        'permissions': [requiredCdnInvalidationIamPermission],
+      });
+      expect(logs.where((r) => r.level >= Level.WARNING), isEmpty);
+    });
+
+    test(
+      'verifyAccess logs pubNoticeShout without throwing when permission is missing',
+      () async {
+        final client = MockClient(
+          (_) async => http.Response(
+            json.encode({}),
+            200,
+            headers: {'content-type': 'application/json'},
+          ),
+        );
+
+        final invalidator = GoogleCloudCdnInvalidator(
+          client,
+          projectId: 'dartlang-pub',
+          urlMap: 'pub-urlmap',
+          retryOptions: _fastRetry,
+        );
+
+        final logs = <LogRecord>[];
+        final sub = Logger('pub.cdn_invalidator').onRecord.listen(logs.add);
+        addTearDown(sub.cancel);
+
+        await invalidator.verifyAccess();
+
+        final shouts = logs
+            .where(
+              (r) => r.message.contains(
+                '[pub-notice:cdn-invalidation-permission-missing]',
+              ),
+            )
+            .toList();
+        expect(shouts, hasLength(1));
+        expect(shouts.single.level, Level.SHOUT);
+        expect(
+          shouts.single.message,
+          contains(requiredCdnInvalidationIamPermission),
+        );
+      },
+    );
+
+    test('verifyAccess retries transient errors and succeeds', () async {
+      var calls = 0;
+      final client = MockClient((_) async {
+        calls++;
+        if (calls < 2) {
+          return http.Response(
+            json.encode({
+              'error': {'code': 503, 'message': 'Unavailable'},
+            }),
+            503,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response(
+          json.encode({
+            'permissions': [requiredCdnInvalidationIamPermission],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+
+      final invalidator = GoogleCloudCdnInvalidator(
+        client,
+        projectId: 'dartlang-pub',
+        urlMap: 'pub-urlmap',
+        retryOptions: _fastRetry,
+      );
+
+      final logs = <LogRecord>[];
+      final sub = Logger('pub.cdn_invalidator').onRecord.listen(logs.add);
+      addTearDown(sub.cancel);
+
+      await invalidator.verifyAccess();
+
+      expect(calls, 2);
+      expect(logs.where((r) => r.message.contains('[pub-notice:')), isEmpty);
+    });
+
+    test(
+      'verifyAccess logs pubNoticeShout on 403 and pubNoticeWarning on transient failure',
+      () async {
+        var forbiddenCalls = 0;
+        final forbiddenInvalidator = GoogleCloudCdnInvalidator(
+          MockClient((_) async {
+            forbiddenCalls++;
+            return http.Response(
+              json.encode({
+                'error': {'code': 403, 'message': 'CRM API disabled'},
+              }),
+              403,
+              headers: {'content-type': 'application/json'},
+            );
+          }),
+          projectId: 'dartlang-pub',
+          urlMap: 'pub-urlmap',
+          retryOptions: _fastRetry,
+        );
+
+        var transientCalls = 0;
+        final transientInvalidator = GoogleCloudCdnInvalidator(
+          MockClient((_) async {
+            transientCalls++;
+            throw http.ClientException('network down');
+          }),
+          projectId: 'dartlang-pub',
+          urlMap: 'pub-urlmap',
+          retryOptions: _fastRetry,
+        );
+
+        final logs = <LogRecord>[];
+        final sub = Logger('pub.cdn_invalidator').onRecord.listen(logs.add);
+        addTearDown(sub.cancel);
+
+        await forbiddenInvalidator.verifyAccess();
+        await transientInvalidator.verifyAccess();
+
+        expect(forbiddenCalls, 1);
+        expect(transientCalls, 3);
+        final shouts = logs
+            .where(
+              (r) => r.message.contains(
+                '[pub-notice:cdn-invalidation-misconfigured]',
+              ),
+            )
+            .toList();
+        expect(shouts, hasLength(1));
+        expect(shouts.single.level, Level.SHOUT);
+
+        final warnings = logs
+            .where(
+              (r) => r.message.contains(
+                '[pub-notice:cdn-invalidation-access-check-failed]',
+              ),
+            )
+            .toList();
+        expect(warnings, hasLength(1));
+        expect(warnings.single.level, Level.WARNING);
+      },
+    );
   });
 }

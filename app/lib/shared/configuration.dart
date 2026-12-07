@@ -81,6 +81,12 @@ final class Configuration {
   /// The name of the Cloud CDN URL map in [projectId] to invalidate when
   /// package API responses or archives change (e.g. `pub-urlmap`).
   ///
+  /// The service account running the server must have the
+  /// `compute.urlMaps.invalidateCache` IAM permission on [projectId] (for
+  /// example via a dedicated custom role when running on Cloud Run without
+  /// `roles/editor`). Startup access verification also calls
+  /// `projects.testIamPermissions` on `cloudresourcemanager.googleapis.com`.
+  ///
   /// **Optional**, if omitted Cloud CDN cache invalidation is disabled.
   final String? cdnUrlMapName;
 

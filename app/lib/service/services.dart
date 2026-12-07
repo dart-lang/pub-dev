@@ -263,6 +263,7 @@ Future<R> _withPubServices<R>(FutureOr<R> Function() fn) async {
         for (final bucketName in activeConfiguration.allBucketNames) {
           await storageService.verifyBucketExistenceAndAccess(bucketName);
         }
+        await cdnInvalidator.verifyAccess();
 
         await PrimaryDatabase.tryRegisterInScope();
         await setupCache();
