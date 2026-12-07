@@ -168,7 +168,7 @@ class PrimaryDatabase {
         .toList();
 
     await migrateScripts(
-      target: _adapter,
+      target: _serializableAdapter,
       table: migrationDb.schemaMigrations,
       schemaName: 'pub-dev-primary',
       scripts: scripts,
