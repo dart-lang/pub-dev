@@ -19,8 +19,9 @@ import 'package:pub_dev/service/secret/backend.dart';
 import 'package:pub_dev/shared/configuration.dart';
 import 'package:pub_dev/shared/env_config.dart';
 import 'package:pub_dev/shared/exceptions.dart';
-import 'package:pub_dev/shared/versions.dart';
 import 'package:retry/retry.dart';
+// ignore: implementation_imports
+import 'package:typed_sql/src/adapter/adapter.dart' show Executor, QueryResult;
 import 'package:typed_sql/typed_sql.dart';
 
 final _logger = Logger('database');
@@ -44,12 +45,19 @@ class PrimaryDatabase {
   PrimaryDatabase._(this._pg, this._closeFn);
 
   late final _adapter = DatabaseAdapter.postgres(_pg);
+  late final _serializableAdapter = _IsolationAdapter(_adapter, always: true);
+  late final _zoneAdapter = _IsolationAdapter(_adapter, always: false);
   late final _dialect = SqlDialect.postgres();
-  late final _db = Database<PrimarySchema>(_adapter, _dialect);
+  late final _db = Database<PrimarySchema>(_zoneAdapter, _dialect);
 
   /// The underlying database adapter for testing.
   @visibleForTesting
   DatabaseAdapter get adapterForTesting => _adapter;
+
+  /// The adapter that opens transactions with SERIALIZABLE isolation level,
+  /// for testing.
+  @visibleForTesting
+  DatabaseAdapter get serializableAdapterForTesting => _serializableAdapter;
 
   /// Gets the connection string either from the environment variable or from
   /// the secret backend, connects to it and registers the primary database
@@ -142,7 +150,7 @@ class PrimaryDatabase {
 
   Future<void> _migrateSchema() async {
     final migrationDb = Database<SchemaMigrationSchema>(
-      _adapter,
+      _serializableAdapter,
       SqlDialect.postgres(),
     );
 
@@ -165,7 +173,7 @@ class PrimaryDatabase {
         .toList();
 
     await migrateScripts(
-      target: _adapter,
+      target: _serializableAdapter,
       table: migrationDb.schemaMigrations,
       schemaName: 'pub-dev-primary',
       scripts: scripts,
@@ -268,25 +276,6 @@ class PrimaryDatabase {
         SqlDialect.postgres(),
       );
       return {
-        'tasks':
-            (await _db.tasks
-                    .where(
-                      (task) => task.runtimeVersion.equalsValue(runtimeVersion),
-                    )
-                    .orderBy((task) => [(task.finished, .descending)])
-                    .limit(10)
-                    .fetch())
-                .map((e) => [e.package, e.finished.toIso8601String()])
-                .toList(),
-        'task_dependencies':
-            (await _db.taskDependencies
-                    .where(
-                      (td) => td.runtimeVersion.equalsValue(runtimeVersion),
-                    )
-                    .limit(10)
-                    .fetch())
-                .map((e) => [e.package, e.dependency])
-                .toList(),
         'schema_migrations': (await migrationDb.schemaMigrations.fetch())
             .map(
               (e) => [
@@ -301,6 +290,57 @@ class PrimaryDatabase {
     } catch (e, st) {
       return {'error': e.toString(), 'st': st.toString()};
     }
+  }
+}
+
+/// Opens SERIALIZABLE transactions, leaving everything else at the default level.
+///
+/// With `always` each transaction is serializable. Otherwise only the ones
+/// opened inside a zone marked by [_serializableTxKey] (see
+/// `PrimaryDatabaseExt.transactWithRetry`).
+///
+/// Nested transactions (savepoints) are opened on the [Executor] and do not
+/// reach this adapter, as `SET TRANSACTION` is only valid as the first
+/// statement of a transaction.
+final class _IsolationAdapter extends DatabaseAdapter {
+  final DatabaseAdapter _inner;
+  final bool _always;
+  _IsolationAdapter(this._inner, {required bool always}) : _always = always;
+
+  @override
+  Future<T> transact<T>(Future<T> Function(Executor tx) fn) async {
+    final serializable = _always || Zone.current[_serializableTxKey] == true;
+    return _inner.transact((tx) async {
+      if (serializable) {
+        await tx.script('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
+      }
+      return fn(tx);
+    });
+  }
+
+  @override
+  Future<void> close({bool force = false}) async {
+    return await _inner.close(force: force);
+  }
+
+  @override
+  Future<QueryResult> execute(String sql, List<Object?> params) async {
+    return await _inner.execute(sql, params);
+  }
+
+  @override
+  Stream<RowReader> query(String sql, List<Object?> params) {
+    return _inner.query(sql, params);
+  }
+
+  @override
+  Stream<RowReader> queryMany(String sql, Iterable<List<Object?>> paramsList) {
+    return _inner.queryMany(sql, paramsList);
+  }
+
+  @override
+  Future<void> script(String sql) async {
+    return await _inner.script(sql);
   }
 }
 
@@ -417,6 +457,9 @@ Future<void> _dropCustomDatabase(String url, String dbName) async {
 
 final _retryKey = #dbRetryKey;
 
+/// Marks the zone where new top-level transactions should be serializable.
+final _serializableTxKey = #dbSerializableTx;
+
 extension PrimaryDatabaseExt on PrimaryDatabase {
   /// Runs [fn] in a retry block (without wrapping it in a transaction).
   ///
@@ -447,7 +490,12 @@ extension PrimaryDatabaseExt on PrimaryDatabase {
   Future<K> transactWithRetry<K>(
     Future<K> Function(Database<PrimarySchema> db) fn,
   ) async {
-    return await _withRetryZone((db) => db.transact(() => fn(db)));
+    return await _withRetryZone(
+      (db) => runZoned(
+        () => db.transact(() => fn(db)),
+        zoneValues: {_serializableTxKey: true},
+      ),
+    );
   }
 
   /// Executes the DDL [sql] in a transaction that is **always** rolled back.
