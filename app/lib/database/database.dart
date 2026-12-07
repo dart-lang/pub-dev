@@ -293,7 +293,7 @@ final class _SerializableTxAdapter extends DatabaseAdapter {
 
   @override
   Future<void> script(String sql) async {
-    return await script(sql);
+    return await _inner.script(sql);
   }
 }
 
