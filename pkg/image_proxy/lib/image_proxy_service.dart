@@ -42,9 +42,9 @@ void log(String message, {Severity severity = Severity.notice}) {
   stdout.writeln(json.encode(object));
 }
 
-bool isTesting = Platform.environment['IMAGE_PROXY_TESTING'] == 'true';
+final bool isTesting = Platform.environment['IMAGE_PROXY_TESTING'] == 'true';
 
-Duration timeoutDelay = Duration(seconds: isTesting ? 1 : 8);
+final Duration timeoutDelay = Duration(seconds: isTesting ? 2 : 10);
 
 const String _successCacheControl =
     'public, max-age=3600, stale-while-revalidate=300';
@@ -157,8 +157,8 @@ bool _constantTimeEquals(Uint8List a, Uint8List b) {
 // Using raw dart:io client such that we can disable autoUncompress.
 final HttpClient client = HttpClient()
   ..autoUncompress = false
-  ..connectionTimeout = Duration(seconds: 10)
-  ..idleTimeout = Duration(seconds: 15);
+  ..connectionTimeout = const Duration(seconds: 5)
+  ..idleTimeout = const Duration(seconds: 15);
 
 final maxImageSize = 1024 * 1024 * 10; // At most 10 MB.
 
@@ -237,13 +237,6 @@ Future<shelf.Response> handler(shelf.Request request) async {
         headers: _responseHeaders(cacheControl: _malformedPathCacheControl),
       );
     }
-    if (!(await _isAllowedDestination(parsedImageUrl))) {
-      return shelf.Response.notFound(
-        'Prohibited proxied destination url',
-        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
-      );
-    }
-
     Future<
       ({
         int statusCode,
@@ -252,25 +245,61 @@ Future<shelf.Response> handler(shelf.Request request) async {
         String? contentEncoding,
       })
     >
-    makeRequest(Uri url, {int redirectCount = 0}) async {
+    makeRequest(
+      Uri url, {
+      required DateTime deadline,
+      int redirectCount = 0,
+    }) async {
+      Duration remainingTime() {
+        final remaining = deadline.difference(DateTime.timestamp());
+        if (remaining <= Duration.zero) {
+          throw RequestTimeoutException('No response');
+        }
+        return remaining;
+      }
+
       stderr.writeln('Requesting $url');
       if (redirectCount > 10) {
         throw RedirectException('Too many redirects.');
       }
-      final request = await client.getUrl(url);
-      final timeout = Timer(timeoutDelay, () {
-        request.abort(RequestTimeoutException('No response'));
-      });
+      final dnsTimeout = remainingTime();
+      final isAllowed = await _isAllowedDestination(url).timeout(
+        dnsTimeout,
+        onTimeout: () => throw RequestTimeoutException('No response'),
+      );
+      if (!isAllowed) {
+        throw ProhibitedDestinationException(
+          redirectCount == 0
+              ? 'Prohibited proxied destination url'
+              : 'Prohibited redirect destination url.',
+        );
+      }
+      final connectTimeout = remainingTime();
+      final requestFuture = client.getUrl(url);
+      HttpClientRequest? upstreamRequest;
       HttpClientResponse? response;
+      var responseListened = false;
       try {
-        request.headers.add(
+        upstreamRequest = await requestFuture.timeout(
+          connectTimeout,
+          onTimeout: () {
+            unawaited(requestFuture.then((r) => r.abort(), onError: (_) {}));
+            throw RequestTimeoutException('No response');
+          },
+        );
+        upstreamRequest.headers.add(
           'user-agent',
           'Image proxy for pub.dev. See https://github.com/dart-lang/pub-dev/pkg/image-proxy. If you have any issues, contact support@pub.dev.',
         );
-        request.followRedirects = false;
-        response = await request.close();
+        upstreamRequest.followRedirects = false;
+        final headersTimeout = remainingTime();
+        response = await upstreamRequest.close().timeout(
+          headersTimeout,
+          onTimeout: () => throw RequestTimeoutException('No response'),
+        );
         if (response.isRedirect) {
-          await response.listen((_) => null).cancel();
+          responseListened = true;
+          await response.listen(null).cancel();
           final location = response.headers.value(HttpHeaders.locationHeader);
           if (location == null) {
             throw RedirectException('No location header in redirect.');
@@ -281,11 +310,9 @@ Future<shelf.Response> handler(shelf.Request request) async {
           } on FormatException {
             throw RedirectException('Malformed redirect location.');
           }
-          if (!(await _isAllowedDestination(redirectUrl))) {
-            throw RedirectException('Prohibited redirect destination url.');
-          }
           return await makeRequest(
             redirectUrl,
+            deadline: deadline,
             redirectCount: redirectCount + 1,
           );
         }
@@ -301,40 +328,42 @@ Future<shelf.Response> handler(shelf.Request request) async {
         if (contentLength != -1 && contentLength > maxImageSize) {
           throw TooLargeException();
         }
+        final bodyTimeout = remainingTime();
+        responseListened = true;
+        final body = await readAllBytes(
+          response,
+          contentLength == -1 ? maxImageSize : contentLength,
+          timeout: bodyTimeout,
+        );
         return (
           statusCode: response.statusCode,
-          body:
-              await readAllBytes(
-                response,
-                contentLength == -1 ? maxImageSize : contentLength,
-              ).timeout(
-                timeoutDelay,
-                onTimeout: () {
-                  throw RequestTimeoutException('No response');
-                },
-              ),
+          body: body,
           contentType: response.headers.value('content-type'),
           contentEncoding: response.headers.value('content-encoding'),
         );
       } finally {
-        timeout.cancel();
-        try {
-          // Attempt closing resources
-          request.abort();
-          await response?.listen((_) => null).cancel();
-        } catch (_) {}
+        if (!responseListened) {
+          try {
+            upstreamRequest?.abort();
+          } catch (_) {}
+          try {
+            await response?.listen(null).cancel();
+          } catch (_) {}
+        }
       }
     }
 
     try {
+      final deadline = DateTime.timestamp().add(timeoutDelay);
       final (:statusCode, :body, :contentType, :contentEncoding) = await retry(
-        maxDelay: timeoutDelay,
-        maxAttempts: isTesting ? 2 : 8,
-        () => makeRequest(parsedImageUrl),
+        maxDelay: const Duration(seconds: 1),
+        maxAttempts: 2,
+        () => makeRequest(parsedImageUrl, deadline: deadline),
         retryIf: (e) =>
-            e is SocketException ||
-            e is HttpException ||
-            e is ServerSideException,
+            DateTime.timestamp().isBefore(deadline) &&
+            (e is SocketException ||
+                e is HttpException ||
+                e is ServerSideException),
       );
 
       return shelf.Response(
@@ -345,6 +374,11 @@ Future<shelf.Response> handler(shelf.Request request) async {
           contentType: contentType,
           contentEncoding: contentEncoding,
         ),
+      );
+    } on ProhibitedDestinationException catch (e) {
+      return shelf.Response.notFound(
+        e.message,
+        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
       );
     } on TooLargeException {
       return shelf.Response.notFound(
@@ -377,6 +411,11 @@ Future<shelf.Response> handler(shelf.Request request) async {
         headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
       );
     } on HttpException catch (e) {
+      return shelf.Response.notFound(
+        'Failed to retrieve image. ${e.message}',
+        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
+      );
+    } on DnsLookupException catch (e) {
       return shelf.Response.notFound(
         'Failed to retrieve image. ${e.message}',
         headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
@@ -434,6 +473,16 @@ class RedirectException implements Exception {
   RedirectException(this.message);
 }
 
+final class ProhibitedDestinationException implements Exception {
+  final String message;
+  ProhibitedDestinationException(this.message);
+}
+
+final class DnsLookupException implements Exception {
+  final String message;
+  DnsLookupException(this.message);
+}
+
 class RequestTimeoutException implements Exception {
   String message;
   RequestTimeoutException(this.message);
@@ -443,16 +492,59 @@ Uint8List hmacSign(Uint8List key, Uint8List imageUrlBytes) {
   return Hmac(sha256, key).convert(imageUrlBytes).bytes as Uint8List;
 }
 
-Future<Uint8List> readAllBytes(Stream<List<int>> stream, int maxBytes) async {
+/// Buffers all bytes from [stream] up to [maxBytes].
+///
+/// Throws a [TooLargeException] if [stream] emits more than [maxBytes] bytes.
+/// Throws a [RequestTimeoutException] if [timeout] elapses before [stream]
+/// completes, canceling the subscription immediately.
+Future<Uint8List> readAllBytes(
+  Stream<List<int>> stream,
+  int maxBytes, {
+  Duration? timeout,
+}) async {
+  // Use a single total Timer rather than Stream.timeout: Stream.timeout resets
+  // on every chunk, so even with an in-loop deadline check a slow-drip body
+  // that sends a byte right before the deadline and then stalls could hang for
+  // nearly 2x the budget before timing out.
   final builder = BytesBuilder();
-
-  await for (final chunk in stream) {
-    if (builder.length + chunk.length > maxBytes) {
-      throw TooLargeException();
-    }
-    builder.add(chunk);
+  final completer = Completer<Uint8List>();
+  late final StreamSubscription<List<int>> subscription;
+  Timer? timer;
+  if (timeout != null) {
+    timer = Timer(timeout, () {
+      if (!completer.isCompleted) {
+        completer.completeError(RequestTimeoutException('No response'));
+        unawaited(subscription.cancel().catchError((_) {}));
+      }
+    });
   }
-  return builder.takeBytes();
+  subscription = stream.listen(
+    (chunk) {
+      if (builder.length + chunk.length > maxBytes) {
+        timer?.cancel();
+        if (!completer.isCompleted) {
+          completer.completeError(TooLargeException());
+        }
+        unawaited(subscription.cancel().catchError((_) {}));
+        return;
+      }
+      builder.add(chunk);
+    },
+    onError: (Object error, StackTrace stackTrace) {
+      timer?.cancel();
+      if (!completer.isCompleted) {
+        completer.completeError(error, stackTrace);
+      }
+    },
+    onDone: () {
+      timer?.cancel();
+      if (!completer.isCompleted) {
+        completer.complete(builder.takeBytes());
+      }
+    },
+    cancelOnError: true,
+  );
+  return await completer.future;
 }
 
 /// Verifies whether [url] is a safe destination for proxying.
@@ -469,8 +561,9 @@ Future<Uint8List> readAllBytes(Stream<List<int>> stream, int maxBytes) async {
 ///    matches [isProhibitedAddress]. When isTesting is `true`, loopback IP addresses
 ///    are permitted so unit tests can run against local test servers.
 ///
-/// If DNS resolution throws a [SocketException], this function returns `true` so that
-/// the caller's HTTP client can attempt connection and throw its expected DNS error.
+/// Throws a [DnsLookupException] when DNS resolution fails so broken domains
+/// fail immediately without attempting a second lookup in [HttpClient.getUrl]
+/// or retrying.
 Future<bool> _isAllowedDestination(Uri url) async {
   if (!(url.isScheme('http') || url.isScheme('https'))) {
     return false;
@@ -496,19 +589,23 @@ Future<bool> _isAllowedDestination(Uri url) async {
       return false;
     }
   }
+  final List<InternetAddress> addresses;
   try {
-    final addresses = await InternetAddress.lookup(host);
-    for (final address in addresses) {
-      if (isProhibitedAddress(address)) {
-        if (isTesting && address.isLoopback) {
-          // Allow loopback in unit tests
-        } else {
-          return false;
-        }
+    addresses = await InternetAddress.lookup(host);
+  } on SocketException catch (e) {
+    throw DnsLookupException(e.message);
+  }
+  if (addresses.isEmpty) {
+    return false;
+  }
+  for (final address in addresses) {
+    if (isProhibitedAddress(address)) {
+      if (isTesting && address.isLoopback) {
+        // Allow loopback in unit tests
+      } else {
+        return false;
       }
     }
-  } on SocketException {
-    // If DNS lookup fails, allow through so client.getUrl throws expected DNS error
   }
   return true;
 }
