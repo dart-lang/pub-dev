@@ -19,8 +19,9 @@ import 'package:pub_dev/service/secret/backend.dart';
 import 'package:pub_dev/shared/configuration.dart';
 import 'package:pub_dev/shared/env_config.dart';
 import 'package:pub_dev/shared/exceptions.dart';
-import 'package:pub_dev/shared/versions.dart';
 import 'package:retry/retry.dart';
+// ignore: implementation_imports
+import 'package:typed_sql/src/adapter/adapter.dart' show Executor, QueryResult;
 import 'package:typed_sql/typed_sql.dart';
 
 final _logger = Logger('database');
@@ -44,8 +45,10 @@ class PrimaryDatabase {
   PrimaryDatabase._(this._pg, this._closeFn);
 
   late final _adapter = DatabaseAdapter.postgres(_pg);
+  late final _serializableAdapter = _SerializableTxAdapter(_adapter);
   late final _dialect = SqlDialect.postgres();
-  late final _db = Database<PrimarySchema>(_adapter, _dialect);
+  late final _regularDb = Database<PrimarySchema>(_adapter, _dialect);
+  late final _txDb = Database<PrimarySchema>(_serializableAdapter, _dialect);
 
   /// The underlying database adapter for testing.
   @visibleForTesting
@@ -142,7 +145,7 @@ class PrimaryDatabase {
 
   Future<void> _migrateSchema() async {
     final migrationDb = Database<SchemaMigrationSchema>(
-      _adapter,
+      _serializableAdapter,
       SqlDialect.postgres(),
     );
 
@@ -259,48 +262,38 @@ class PrimaryDatabase {
       }
     }
   }
+}
 
-  // TODO: remove this debug once we have deployed this feature.
-  Future<Map> debug() async {
-    try {
-      final migrationDb = Database<SchemaMigrationSchema>(
-        _adapter,
-        SqlDialect.postgres(),
-      );
-      return {
-        'tasks':
-            (await _db.tasks
-                    .where(
-                      (task) => task.runtimeVersion.equalsValue(runtimeVersion),
-                    )
-                    .orderBy((task) => [(task.finished, .descending)])
-                    .limit(10)
-                    .fetch())
-                .map((e) => [e.package, e.finished.toIso8601String()])
-                .toList(),
-        'task_dependencies':
-            (await _db.taskDependencies
-                    .where(
-                      (td) => td.runtimeVersion.equalsValue(runtimeVersion),
-                    )
-                    .limit(10)
-                    .fetch())
-                .map((e) => [e.package, e.dependency])
-                .toList(),
-        'schema_migrations': (await migrationDb.schemaMigrations.fetch())
-            .map(
-              (e) => [
-                e.schemaName,
-                e.scriptName,
-                e.scriptSha256,
-                e.executedAt.toIso8601String(),
-              ],
-            )
-            .toList(),
-      };
-    } catch (e, st) {
-      return {'error': e.toString(), 'st': st.toString()};
-    }
+final class _SerializableTxAdapter extends DatabaseAdapter {
+  final DatabaseAdapter _inner;
+  _SerializableTxAdapter(this._inner);
+
+  @override
+  Future<T> transact<T>(Future<T> Function(Executor tx) fn) async {
+    return _inner.transact((tx) async {
+      await tx.script('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
+      return fn(tx);
+    });
+  }
+
+  @override
+  Future<void> close({bool force = false}) async {
+    return await _inner.close(force: force);
+  }
+
+  @override
+  Future<QueryResult> execute(String sql, List<Object?> params) async {
+    return await _inner.execute(sql, params);
+  }
+
+  @override
+  Stream<RowReader> query(String sql, List<Object?> params) {
+    return _inner.query(sql, params);
+  }
+
+  @override
+  Future<void> script(String sql) async {
+    return await script(sql);
   }
 }
 
@@ -431,7 +424,7 @@ extension PrimaryDatabaseExt on PrimaryDatabase {
   Future<K> withRetry<K>(
     Future<K> Function(Database<PrimarySchema> db) fn,
   ) async {
-    return await _withRetryZone(fn);
+    return await _withRetryZone(fn, _regularDb);
   }
 
   /// Runs [fn] in a transaction with retry block.
@@ -447,7 +440,7 @@ extension PrimaryDatabaseExt on PrimaryDatabase {
   Future<K> transactWithRetry<K>(
     Future<K> Function(Database<PrimarySchema> db) fn,
   ) async {
-    return await _withRetryZone((db) => db.transact(() => fn(db)));
+    return await _withRetryZone((db) => db.transact(() => fn(db)), _txDb);
   }
 
   /// Executes the DDL [sql] in a transaction that is **always** rolled back.
@@ -482,6 +475,7 @@ extension PrimaryDatabaseExt on PrimaryDatabase {
 
   Future<K> _withRetryZone<K>(
     Future<K> Function(Database<PrimarySchema> db) fn,
+    Database<PrimarySchema> db,
   ) async {
     if (Zone.current[_retryKey] == null) {
       return await Zone.current.fork(zoneValues: {_retryKey: true}).run(
@@ -489,7 +483,7 @@ extension PrimaryDatabaseExt on PrimaryDatabase {
           return await retry(
             () async {
               try {
-                return await fn(_db);
+                return await fn(db);
               } on TransactionAbortedException catch (e, st) {
                 final inner = e.reason;
                 if (inner is Error || inner is ResponseException) {
@@ -504,7 +498,7 @@ extension PrimaryDatabaseExt on PrimaryDatabase {
         },
       );
     } else {
-      return await fn(_db);
+      return await fn(db);
     }
   }
 }
