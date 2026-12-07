@@ -148,6 +148,9 @@ abstract class PlatformTag {
   static const String platformWeb = 'platform:${PlatformTagValue.web}';
   static const String platformWindows = 'platform:${PlatformTagValue.windows}';
 
+  /// The `platform:<platform>` tag.
+  static String platformTag(String platform) => 'platform:$platform';
+
   static const _allPlatformTags = {
     platformAndroid,
     platformIos,
@@ -158,7 +161,7 @@ abstract class PlatformTag {
   };
 }
 
-/// Collection of platform tag values.
+/// Collection of built-in platform tag values.
 abstract class PlatformTagValue {
   static const String android = 'android';
   static const String ios = 'ios';
@@ -166,7 +169,16 @@ abstract class PlatformTagValue {
   static const String macos = 'macos';
   static const String web = 'web';
   static const String windows = 'windows';
+
+  static const values = <String>[android, ios, linux, macos, web, windows];
 }
+
+final _platformKeyRegExp = RegExp(r'^[a-z][a-z0-9_-]*$');
+
+/// True if [platform] matches the allowed platform key syntax
+/// (`^[a-z][a-z0-9_-]*$`).
+bool isValidPlatformKey(String platform) =>
+    _platformKeyRegExp.hasMatch(platform);
 
 /// Tags that control account-related search features.
 abstract class AccountTag {
@@ -185,6 +197,8 @@ const _futureVersionTags = <String>{
 /// if it is a value from a preview or prerelease version.
 bool isFutureVersionTag(String tag) {
   return _futureVersionTags.contains(tag) ||
+      (tag.startsWith('platform:') &&
+          isValidPlatformKey(tag.substring('platform:'.length))) ||
       tag.startsWith('runtime:') ||
       tag.startsWith('plugin-for:');
 }

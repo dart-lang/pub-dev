@@ -1,0 +1,49 @@
+# Registered out-of-tree platforms
+# ================================
+#
+# Packages published to pub.dev can declare out-of-tree platform support in
+# `pubspec.yaml` under `platforms:` or `flutter.plugin.platforms:`, see:
+#   https://dart.dev/tools/pub/pubspec#platforms
+#   https://docs.flutter.dev/packages-and-plugins/developing-packages#plugin-platforms
+#
+# This file is a registry of community / out-of-tree platform keys so that
+# ecosystems avoid naming collisions and packages supporting a registered
+# platform can be searched on pub.dev using `platform:<key>`.
+#
+# Built-in platforms (`android`, `ios`, `linux`, `macos`, `web`, `windows`)
+# are reserved and do not need to be listed here.
+#
+#
+# Platform entry format
+# ---------------------
+#
+# Entries in the `platforms` list in this document must have the form:
+#
+# ```yaml
+# platforms:
+# - platform: foo
+#   displayName: Foo OS
+#   homepage: https://example.com/foo
+# ```
+#
+# - `platform`: Required. Canonical platform key matching `^[a-z][a-z0-9_-]*$`.
+#   Must not collide with built-in or existing registered keys.
+# - `displayName`: Required. Human-readable platform display name.
+# - `homepage`: Required. Public `https://` homepage URL for the platform.
+# - `featured`: Optional boolean. Reserved for future use; omit this field
+#   for now.
+#
+#
+# Contributing
+# ------------
+#
+# Public community platforms may submit a pull request to claim a canonical
+# platform key and display name. Criteria for inclusion are:
+# - Valid key syntax (`^[a-z][a-z0-9_-]*$`),
+# - No collision with built-in or existing registered keys,
+# - A public homepage, and
+# - An active, usable embedder implementation.
+#
+# Please keep entries sorted alphabetically by `platform` and propose one
+# platform per PR!
+platforms: []

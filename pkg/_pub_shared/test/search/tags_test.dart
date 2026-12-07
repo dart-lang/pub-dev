@@ -14,11 +14,15 @@ void main() {
         'is:wasm-ready',
         'is:swiftpm-plugin',
         'platform:linux',
+        'platform:tizen',
+        'platform:foo_bar-2',
       ];
       final excluded = [
         'license:x',
         'is:other',
         'is:android-kotlin-gradle-plugin',
+        'platform:',
+        'platform:Invalid',
       ];
 
       for (final tag in included) {

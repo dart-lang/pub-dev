@@ -21,6 +21,7 @@ import '../../scorecard/backend.dart';
 import '../../search/backend.dart';
 import '../../search/search_client.dart';
 import '../../search/search_service.dart';
+import '../../service/platforms/models.dart';
 import '../../service/topics/count_topics.dart';
 import '../../shared/configuration.dart';
 import '../../shared/exceptions.dart';
@@ -297,9 +298,15 @@ Future<shelf.Response> apiSearchInputCompletionDataHandler(
         .readAsBytes(topicsJsonFileName);
     final topicsMap = json.decode(utf8.decode(topicsJson));
     final topics = (topicsMap as Map<String, Object?>).keys.toList();
+    final platforms = registeredPlatforms.allSearchablePlatforms.toList()
+      ..sort();
     return gzip.encode(
       utf8.encode(
-        completionDataJson(topics: topics, licenses: _commonLicenses),
+        completionDataJson(
+          topics: topics,
+          licenses: _commonLicenses,
+          platforms: platforms,
+        ),
       ),
     );
   });

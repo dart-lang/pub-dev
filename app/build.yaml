@@ -22,6 +22,7 @@ targets:
       - 'lib/service/rate_limit/models.dart'
       - 'lib/service/security_advisories/models.dart'
       - 'lib/service/download_counts/download_counts.dart'
+      - 'lib/service/platforms/models.dart'
       - 'lib/service/topics/models.dart'
       - 'lib/shared/*.dart'
       - 'lib/tool/test_profile/models.dart'
