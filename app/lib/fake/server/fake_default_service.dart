@@ -40,9 +40,10 @@ class FakePubServer {
   }) : _watch = watch ?? false;
 
   Future<void> run({
-    required int port,
+    required IOServer server,
     required Configuration configuration,
     required shelf.Handler extraHandler,
+    void Function()? onReady,
   }) async {
     await withFakeServices(
       configuration: configuration,
@@ -66,7 +67,6 @@ class FakePubServer {
           sanitize: true,
         );
 
-        final server = await IOServer.bind('localhost', port);
         serveRequests(server.server, (request) async {
           return (await ss.fork(() async {
                 final rs = await extraHandler(request);
@@ -75,7 +75,8 @@ class FakePubServer {
               })
               as shelf.Response?)!;
         });
-        print('running on port $port');
+        _logger.info('running on port ${server.server.port}');
+        onReady?.call();
 
         await waitForProcessSignalTermination();
 

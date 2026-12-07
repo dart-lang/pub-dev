@@ -36,8 +36,9 @@ class FakeAnalyzerService {
   );
 
   Future<void> run({
-    int port = 8083,
+    required IOServer server,
     required Configuration configuration,
+    void Function()? onReady,
   }) async {
     await withFakeServices(
       configuration: configuration,
@@ -49,7 +50,6 @@ class FakeAnalyzerService {
         await generateFakeDownloadCounts();
 
         final handler = wrapHandler(_logger, analyzerServiceHandler);
-        final server = await IOServer.bind('localhost', port);
         serveRequests(server.server, (request) async {
           return (await ss.fork(() async {
                 if (request.requestedUri.path == '/fake-update-all') {
@@ -61,7 +61,8 @@ class FakeAnalyzerService {
               })
               as shelf.Response?)!;
         });
-        _logger.info('running on port $port');
+        _logger.info('running on port ${server.server.port}');
+        onReady?.call();
 
         (taskWorkerCloudCompute as FakeCloudCompute).startInstanceExecution();
         ss.registerScopeExitCallback(
