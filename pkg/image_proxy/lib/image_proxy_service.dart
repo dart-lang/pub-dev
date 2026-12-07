@@ -46,6 +46,23 @@ final bool isTesting = Platform.environment['IMAGE_PROXY_TESTING'] == 'true';
 
 final Duration timeoutDelay = Duration(seconds: isTesting ? 2 : 10);
 
+const String _successCacheControl =
+    'public, max-age=3600, stale-while-revalidate=300';
+const String _upstreamErrorCacheControl = 'public, max-age=300';
+const String _malformedPathCacheControl = 'public, max-age=3600';
+const String _expiredUrlCacheControl = 'public, max-age=86400';
+
+Map<String, String> _responseHeaders({
+  String? cacheControl,
+  String? contentType,
+  String? contentEncoding,
+}) => {
+  'Cache-Control': ?cacheControl,
+  'content-type': ?contentType,
+  'content-encoding': ?contentEncoding,
+  ...securityHeaders,
+};
+
 /// The keys we currently allow the url to be signed with.
 Map<int, Uint8List> _allowedKeys = {};
 
@@ -147,49 +164,63 @@ final maxImageSize = 1024 * 1024 * 10; // At most 10 MB.
 
 Future<shelf.Response> handler(shelf.Request request) async {
   try {
-    if (request.method != 'GET') {
-      return shelf.Response.notFound(
-        'Unsupported method',
-        headers: securityHeaders,
+    if (request.method != 'GET' && request.method != 'HEAD') {
+      return shelf.Response(
+        HttpStatus.methodNotAllowed,
+        body: 'Unsupported method',
+        headers: {
+          'Allow': 'GET, HEAD',
+          ..._responseHeaders(cacheControl: 'no-store'),
+        },
       );
     }
     final segments = request.url.pathSegments;
     if (segments.length != 3) {
-      return shelf.Response.badRequest(
-        body:
-            'malformed request, ${segments.length} should be of the form <base64(hmac(url,daily_secret))>/<date>/<urlencode(url)>',
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        'malformed request, ${segments.length} should be of the form <base64(hmac(url,daily_secret))>/<date>/<urlencode(url)>',
+        headers: _responseHeaders(cacheControl: _malformedPathCacheControl),
       );
     }
     final Uint8List signature;
     try {
       signature = base64Decode(segments[0]);
     } on FormatException catch (_) {
-      return shelf.Response.badRequest(
-        body: 'malformed request, could not decode mac signature',
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        'malformed request, could not decode mac signature',
+        headers: _responseHeaders(cacheControl: _malformedPathCacheControl),
       );
     }
     final date = int.tryParse(segments[1]);
     if (date == null) {
-      return shelf.Response.badRequest(
-        body: 'malformed request, missing date',
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        'malformed request, missing date',
+        headers: _responseHeaders(cacheControl: _malformedPathCacheControl),
       );
     }
-    final secret = (await allowedKeys)[date];
+    final keys = await allowedKeys;
+    final secret = keys[date];
     if (secret == null) {
+      if (keys.isNotEmpty) {
+        final earliestAllowedDate = keys.keys.reduce((a, b) => a < b ? a : b);
+        if (date < earliestAllowedDate) {
+          return shelf.Response(
+            HttpStatus.gone,
+            body: 'malformed request, proxy url expired',
+            headers: _responseHeaders(cacheControl: _expiredUrlCacheControl),
+          );
+        }
+      }
       return shelf.Response.badRequest(
         body: 'malformed request, proxy url expired',
-        headers: securityHeaders,
+        headers: _responseHeaders(cacheControl: 'no-store'),
       );
     }
 
     final imageUrl = segments[2];
     if (imageUrl.length > 1024) {
-      return shelf.Response.badRequest(
-        body: 'proxied url too long',
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        'proxied url too long',
+        headers: _responseHeaders(cacheControl: _malformedPathCacheControl),
       );
     }
     final imageUrlBytes = utf8.encode(imageUrl);
@@ -201,9 +232,9 @@ Future<shelf.Response> handler(shelf.Request request) async {
     try {
       parsedImageUrl = Uri.parse(imageUrl);
     } on FormatException catch (e) {
-      return shelf.Response.badRequest(
-        body: 'Malformed proxied url $e',
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        'Malformed proxied url $e',
+        headers: _responseHeaders(cacheControl: _malformedPathCacheControl),
       );
     }
     Future<
@@ -288,6 +319,8 @@ Future<shelf.Response> handler(shelf.Request request) async {
         switch (response.statusCode) {
           case final int statusCode && >= 500 && < 600:
             throw ServerSideException(statusCode: statusCode);
+          case final int statusCode && >= 400 && < 500:
+            throw ClientSideException(statusCode: statusCode);
           case final int statusCode && >= 300 && < 400:
             throw ServerSideException(statusCode: statusCode);
         }
@@ -336,62 +369,66 @@ Future<shelf.Response> handler(shelf.Request request) async {
       return shelf.Response(
         statusCode,
         body: body,
-        headers: {
-          'Cache-control': 'max-age=3600, public',
-          'content-type': ?contentType,
-          'content-encoding': ?contentEncoding,
-          ...securityHeaders,
-        },
+        headers: _responseHeaders(
+          cacheControl: _successCacheControl,
+          contentType: contentType,
+          contentEncoding: contentEncoding,
+        ),
       );
     } on ProhibitedDestinationException catch (e) {
-      return shelf.Response.badRequest(
-        body: e.message,
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        e.message,
+        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
       );
     } on TooLargeException {
-      return shelf.Response.badRequest(
-        body: 'Image too large',
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        'Image too large',
+        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
       );
     } on RedirectException catch (e) {
-      return shelf.Response.badRequest(
-        body: e.message,
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        e.message,
+        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
       );
     } on RequestTimeoutException catch (e) {
-      return shelf.Response.badRequest(
-        body: e.message,
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        e.message,
+        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
       );
     } on ServerSideException catch (e) {
-      return shelf.Response.badRequest(
-        body: 'Failed to retrieve image. Status code ${e.statusCode}',
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        'Failed to retrieve image. Status code ${e.statusCode}',
+        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
+      );
+    } on ClientSideException catch (e) {
+      return shelf.Response.notFound(
+        'Failed to retrieve image. Status code ${e.statusCode}',
+        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
       );
     } on TlsException catch (e) {
-      return shelf.Response.badRequest(
-        body: 'Failed to retrieve image. TLS error: ${e.message}',
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        'Failed to retrieve image. TLS error: ${e.message}',
+        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
       );
     } on HttpException catch (e) {
-      return shelf.Response.badRequest(
-        body: 'Failed to retrieve image. ${e.message}',
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        'Failed to retrieve image. ${e.message}',
+        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
       );
     } on DnsLookupException catch (e) {
-      return shelf.Response.badRequest(
-        body: 'Failed to retrieve image. ${e.message}',
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        'Failed to retrieve image. ${e.message}',
+        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
       );
     } on SocketException catch (e) {
-      return shelf.Response.badRequest(
-        body: 'Failed to retrieve image. ${e.message}',
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        'Failed to retrieve image. ${e.message}',
+        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
       );
     } on IOException {
-      return shelf.Response.badRequest(
-        body: 'Failed to retrieve image.',
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        'Failed to retrieve image.',
+        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
       );
     }
   } catch (e, st) {
@@ -424,6 +461,11 @@ class TooLargeException implements Exception {
 class ServerSideException implements Exception {
   int statusCode;
   ServerSideException({required this.statusCode});
+}
+
+final class ClientSideException implements Exception {
+  final int statusCode;
+  ClientSideException({required this.statusCode});
 }
 
 class RedirectException implements Exception {
