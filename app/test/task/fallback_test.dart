@@ -112,4 +112,86 @@ void main() {
       processJobsWithFakeRunners: true,
     );
   });
+
+  group('closest analyzed version', () {
+    testWithProfile(
+      'no analysis yet',
+      fn: () async {
+        expect(
+          await taskBackend.closestFinishedVersion('oxygen', '1.2.0'),
+          isNull,
+        );
+      },
+    );
+
+    testWithProfile(
+      'with current analysis',
+      fn: () async {
+        expect(
+          await taskBackend.closestFinishedVersion('oxygen', '1.2.0'),
+          '1.2.0',
+        );
+        // newer than any finished: the latest is returned
+        expect(
+          await taskBackend.closestFinishedVersion('oxygen', '9.0.0'),
+          '1.2.0',
+        );
+        // older than any finished: the earliest newer is returned
+        expect(
+          await taskBackend.closestFinishedVersion('oxygen', '0.0.1'),
+          isNotNull,
+        );
+      },
+      processJobsWithFakeRunners: true,
+    );
+
+    testWithProfile(
+      'runtime version fallback',
+      fn: () async {
+        final currentRVs = acceptedRuntimeVersions;
+        await withRuntimeVersions(['2099.12.31', ...currentRVs], () async {
+          expect(
+            await taskBackend.closestFinishedVersion('oxygen', '1.2.0'),
+            '1.2.0',
+          );
+          expect(
+            await taskBackend.closestFinishedVersion('neon', '1.0.0'),
+            '1.0.0',
+          );
+        });
+      },
+      processJobsWithFakeRunners: true,
+    );
+
+    testWithProfile(
+      'new version purges the cache',
+      fn: () async {
+        expect(
+          await taskBackend.closestFinishedVersion('oxygen', '9.0.0'),
+          '1.2.0',
+        );
+        await importProfile(
+          profile: TestProfile(
+            generatedPackages: [
+              GeneratedTestPackage(
+                name: 'oxygen',
+                versions: [GeneratedTestVersion(version: '9.0.0')],
+              ),
+            ],
+            defaultUser: adminAtPubDevEmail,
+          ),
+        );
+        expect(
+          await taskBackend.closestFinishedVersion('oxygen', '9.0.0'),
+          '1.2.0',
+        );
+        await processTasksWithFakePanaAndDartdoc();
+        expect(
+          await taskBackend.closestFinishedVersion('oxygen', '9.0.0'),
+          '9.0.0',
+        );
+      },
+      processJobsWithFakeRunners: true,
+    );
+  });
 }

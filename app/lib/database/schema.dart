@@ -9,7 +9,12 @@ import 'package:_pub_shared/search/tags.dart'
 import 'package:clock/clock.dart';
 import 'package:pub_dev/package/model_properties.dart' show Pubspec;
 import 'package:pub_dev/package/models.dart'
-    show QualifiedVersionKey, robotsVisibilityMaxAge, robotsVisibilityMinAge;
+    show
+        LatestReleases,
+        PublishingConfig,
+        QualifiedVersionKey,
+        robotsVisibilityMaxAge,
+        robotsVisibilityMinAge;
 import 'package:pub_dev/publisher/models.dart' show PublisherStatus;
 import 'package:pub_dev/service/download_counts/download_counts.dart';
 import 'package:pub_semver/pub_semver.dart' show Version;
@@ -64,7 +69,7 @@ abstract final class PrimarySchema extends Schema {
 
   // neat periodic task status table
 
-  Table<NeatTaskStatusRow> get neatTaskStatuses;
+  Table<NeatTaskStatus> get neatTaskStatuses;
 
   // package tables
 
@@ -78,7 +83,7 @@ abstract final class PrimarySchema extends Schema {
 
   Table<PackageTombstone> get packageTombstones;
 
-  Table<ReservedPackageRow> get reservedPackages;
+  Table<ReservedPackage> get reservedPackages;
 
   Table<DownloadCount> get downloadCounts;
 

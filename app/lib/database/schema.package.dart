@@ -28,6 +28,7 @@ abstract final class PackageRow extends Row {
   DateTime get updatedAt;
 
   /// The publish time of the most recent version (including retracted ones).
+  @Index.field()
   DateTime get lastVersionPublishedAt;
 
   /// The latest stable version (pre-release versions are deprioritized).
@@ -46,6 +47,7 @@ abstract final class PackageRow extends Row {
   DateTime? get latestPreviewPublishedAt;
 
   /// The owner publisher (null, if the package does not have a publisher).
+  @Index.field()
   String? get publisherId;
 
   /// The number of visible versions.
@@ -170,6 +172,54 @@ extension PackageRowExt on PackageRow {
   }
 
   bool get isExcludedInRobots => !isIncludedInRobots;
+
+  List<String> get assignedTags => (assignedTagsJson.value as List).cast();
+
+  bool isNewPackage() => isNewPackageCreatedAt(createdAt);
+
+  PublishingConfig? get publishingConfig {
+    final json = publishingConfigJson?.value;
+    if (json == null) return null;
+    return PublishingConfig.fromJson((json as Map).cast<String, dynamic>());
+  }
+
+  LatestReleases get latestReleases => LatestReleases.select(
+    stable: latestVersion,
+    stablePublished: latestPublishedAt!,
+    prerelease: latestPrereleaseVersion,
+    prereleasePublished: latestPrereleasePublishedAt,
+    preview: latestPreviewVersion,
+    previewPublished: latestPreviewPublishedAt,
+  );
+
+  Iterable<String> getTags() => computePackageTags(
+    assignedTags: assignedTags,
+    createdAt: createdAt,
+    isDiscontinued: isDiscontinued,
+    isUnlisted: isUnlisted,
+    publisherId: publisherId,
+  );
+}
+
+bool isNewPackageCreatedAt(DateTime createdAt) =>
+    createdAt.difference(clock.now()).abs().inDays <= 30;
+
+/// Shared by [PackageRow] and the Datastore `Package` entity.
+// TODO: inline into PackageRowExt once the Datastore Package is removed.
+Iterable<String> computePackageTags({
+  required Iterable<String>? assignedTags,
+  required DateTime createdAt,
+  required bool isDiscontinued,
+  required bool isUnlisted,
+  required String? publisherId,
+}) {
+  return <String>{
+    ...?assignedTags,
+    if (isNewPackageCreatedAt(createdAt)) PackageTags.isRecent,
+    if (isDiscontinued) ...[PackageTags.isDiscontinued, PackageTags.isUnlisted],
+    if (isUnlisted) PackageTags.isUnlisted,
+    if (publisherId != null) PackageTags.publisherTag(publisherId),
+  };
 }
 
 /// Caches the parsed [Pubspec] per row instance.
@@ -282,10 +332,8 @@ extension PackageTombstoneExt on PackageTombstone {
 
 /// Entity representing a reserved package: the name is available only for a
 /// subset of the users (`@google.com` + a list of emails).
-///
-/// TODO: rename to `ReservedPackage` after fully migrated to SQL.
 @PrimaryKey(['name'])
-abstract final class ReservedPackageRow extends Row {
+abstract final class ReservedPackage extends Row {
   String get name;
 
   DateTime get createdAt;
@@ -295,7 +343,7 @@ abstract final class ReservedPackageRow extends Row {
   JsonValue get emailsJson;
 }
 
-extension ReservedPackageRowExt on ReservedPackageRow {
+extension ReservedPackageExt on ReservedPackage {
   /// The list of email addresses allowed to claim this package name.
   List<String> get emails => (emailsJson.value as List).cast<String>();
 }

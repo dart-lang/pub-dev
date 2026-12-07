@@ -7,11 +7,9 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:fake_gcloud/mem_datastore.dart';
 import 'package:fake_gcloud/mem_storage.dart';
-import 'package:gcloud/db.dart';
 import 'package:gcloud/service_scope.dart';
 import 'package:meta/meta.dart';
 import 'package:pub_dev/account/backend.dart';
-import 'package:pub_dev/account/models.dart';
 import 'package:pub_dev/admin/actions/migrate_dry_run.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
@@ -139,7 +137,7 @@ final class FakeAppengineEnv {
                   );
                 }
                 if (processJobsWithFakeRunners) {
-                  await generateFakeDownloadCountsInDatastore();
+                  await generateFakeDownloadCounts();
                   await processTasksWithFakePanaAndDartdoc();
                 }
                 await nameTracker.reloadFromDatastore();
@@ -258,19 +256,17 @@ void setupTestsWithCallerAuthorizationIssues(
   testWithProfile(
     'Active user is moderated',
     fn: () async {
-      final users = await dbService.query<User>().run().toList();
-      final user = users.firstWhere((u) => u.email == 'admin@pub.dev');
+      final user = await accountBackend.lookupUserByEmail('admin@pub.dev');
       final client = await createFakeAuthPubApiClient(
         email: adminAtPubDevEmail,
       );
-      await dbService.commit(
-        inserts: [
-          user
-            ..isModerated = true
-            ..moderatedAt = clock.now(),
-        ],
+      await accountBackend.updateModeratedFlag(
+        user.userId,
+        true,
+        refCaseId: null,
+        moderatedReason: 'spam',
+        note: null,
       );
-      await accountBackend.mirrorUserToSql(user);
       final rs = fn(client);
       await expectApiException(
         rs,

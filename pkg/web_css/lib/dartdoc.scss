@@ -14,9 +14,26 @@
 
 @use 'src/_staging_ribbon.scss';
 @use 'src/_variables.scss';
+@use 'src/_cookie_bar.scss';
 
 // Included after dartdoc/resources in order to make sure we will be able to migrate to it.
 @use 'src/base_dash';
+
+html.light-theme {
+  background-color: #fff;
+}
+
+html.dark-theme {
+  background-color: #10161E;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light-theme) {
+    color-scheme: dark;
+    background-color: #10161E;
+    --main-bg-color: #10161E;
+  }
+}
 
 // Note: this is a duplicate of the rule in _base.scss
 .-dart-logo-img {

@@ -50,27 +50,24 @@ Set the moderated flag on a package version (updating the flag and the timestamp
       state: state,
       whenUpdating: (tx, v, valueToSet) async {
         v.updateIsModerated(isModerated: valueToSet);
-
-        if (refCase != null) {
-          final mc = await tx.lookupValue<ModerationCase>(
-            adminBackend.moderationCaseKey(refCase.caseId),
-          );
-          mc.addActionLogEntry(
-            ModerationSubject.package(package!, version!).fqn,
-            valueToSet ? ModerationAction.apply : ModerationAction.revert,
-            note,
-          );
-          tx.insert(mc);
-        }
       },
       valueFn: (v) => {
         'isModerated': v.isModerated,
         'moderatedAt': v.moderatedAt?.toIso8601String(),
       },
+      // The case log is updated right after the package version is stored: a
+      // failure here can be repaired by re-running the action.
+      afterUpdate: (valueToSet) async {
+        if (refCase != null) {
+          await adminBackend.appendModerationActionLog(
+            refCase.caseId,
+            ModerationSubject.package(package!, version!).fqn,
+            valueToSet ? ModerationAction.apply : ModerationAction.revert,
+            note,
+          );
+        }
+      },
     );
-    if (refCase != null) {
-      await adminBackend.mirrorModerationCaseToSqlById(refCase.caseId);
-    }
     return result;
   },
 );
@@ -93,6 +90,10 @@ Future<Map<String, dynamic>> adminMarkPackageVersionVisibility(
 
   /// The debug information to return.
   required Map Function(PackageVersion v) valueFn,
+
+  /// Called right after the updated package version is stored, before the
+  /// post-update triggers.
+  Future<void> Function(bool valueToSet)? afterUpdate,
 }) async {
   InvalidInputException.check(
     package != null && package.isNotEmpty,
@@ -160,6 +161,7 @@ Future<Map<String, dynamic>> adminMarkPackageVersionVisibility(
       return v;
     });
     await packageBackend.mirrorPackageToSql(updatedPackage!, versions: [pv2!]);
+    await afterUpdate?.call(valueToSet);
 
     await triggerPackagePostUpdates(package, exportForceDelete: true).future;
 

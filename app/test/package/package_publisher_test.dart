@@ -12,6 +12,7 @@ import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/fake/backend/fake_email_sender.dart';
 import 'package:pub_dev/frontend/handlers/pubapi.client.dart';
 import 'package:pub_dev/package/backend.dart';
+import 'package:pub_dev/publisher/backend.dart';
 import 'package:pub_dev/publisher/models.dart';
 import 'package:pub_dev/tool/test_profile/models.dart';
 import 'package:test/test.dart';
@@ -335,6 +336,7 @@ void _testUserNotAdminOfPublisher({
           m.role = 'non-admin';
         }
         await dbService.commit(inserts: members);
+        await publisherBackend.mirrorPublisherToSql('example.com');
       });
       final client = await createFakeAuthPubApiClient(email: email!);
       final rs = fn(client);
@@ -400,11 +402,10 @@ void _testPublisherModerated(
     'Publisher $publisherId is moderated',
     testProfile: testProfile,
     fn: () async {
-      final p = await dbService.lookupValue<Publisher>(
-        dbService.emptyKey.append(Publisher, id: publisherId),
+      await publisherBackend.setPublisherModerated(
+        publisherId,
+        isModerated: true,
       );
-      p.updateIsModerated(isModerated: true);
-      await dbService.commit(inserts: [p]);
 
       final client = await createFakeAuthPubApiClient(
         email: adminAtPubDevEmail,

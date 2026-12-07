@@ -13,7 +13,14 @@ import 'package:pub_dev/service/download_counts/download_counts.dart';
 import 'package:pub_semver/pub_semver.dart';
 
 import '../database/schema.dart'
-    show PackageVersionAssetRow, PackageVersionRow, PackageVersionRowExt;
+    show
+        PackageRow,
+        PackageRowExt,
+        PackageVersionAssetRow,
+        PackageVersionRow,
+        PackageVersionRowExt,
+        computePackageTags,
+        isNewPackageCreatedAt;
 import '../package/model_properties.dart';
 import '../scorecard/models.dart';
 import '../search/search_service.dart' show ApiPageRef;
@@ -229,17 +236,16 @@ class Package extends db.ExpandoModel<String> {
       ? null
       : Version.parse(latestPreviewVersion!);
 
-  bool get showPrereleaseVersion {
-    if (latestPrereleaseVersion == null) return false;
-    return latestSemanticVersion < latestPrereleaseSemanticVersion! &&
-        (latestPreviewSemanticVersion == null ||
-            latestPreviewSemanticVersion! < latestPrereleaseSemanticVersion!);
-  }
+  bool get showPrereleaseVersion => shouldShowPrereleaseVersion(
+    stable: latestVersion!,
+    prerelease: latestPrereleaseVersion,
+    preview: latestPreviewVersion,
+  );
 
-  bool get showPreviewVersion {
-    if (latestPreviewVersion == null) return false;
-    return latestSemanticVersion < latestPreviewSemanticVersion!;
-  }
+  bool get showPreviewVersion => shouldShowPreviewVersion(
+    stable: latestVersion!,
+    preview: latestPreviewVersion,
+  );
 
   // Check if a [userId] is in the list of [uploaders].
   bool containsUploader(String? userId) {
@@ -377,39 +383,25 @@ class Package extends db.ExpandoModel<String> {
     return true;
   }
 
-  bool isNewPackage() => created!.difference(clock.now()).abs().inDays <= 30;
+  bool isNewPackage() => isNewPackageCreatedAt(created!);
 
   /// List of tags from the flags on the current [Package] entity.
-  Iterable<String> getTags() {
-    return <String>{
-      ...?assignedTags,
-      if (isNewPackage()) PackageTags.isRecent,
-      if (isDiscontinued) ...[
-        PackageTags.isDiscontinued,
-        PackageTags.isUnlisted,
-      ],
-      if (isUnlisted) PackageTags.isUnlisted,
-      if (publisherId != null) PackageTags.publisherTag(publisherId!),
-    };
-  }
+  Iterable<String> getTags() => computePackageTags(
+    assignedTags: assignedTags,
+    createdAt: created!,
+    isDiscontinued: isDiscontinued,
+    isUnlisted: isUnlisted,
+    publisherId: publisherId,
+  );
 
-  LatestReleases get latestReleases {
-    return LatestReleases(
-      stable: Release(version: latestVersion!, published: latestPublished!),
-      prerelease: showPrereleaseVersion
-          ? Release(
-              version: latestPrereleaseVersion!,
-              published: latestPrereleasePublished!,
-            )
-          : null,
-      preview: showPreviewVersion
-          ? Release(
-              version: latestPreviewVersion!,
-              published: latestPreviewPublished!,
-            )
-          : null,
-    );
-  }
+  LatestReleases get latestReleases => LatestReleases.select(
+    stable: latestVersion!,
+    stablePublished: latestPublished!,
+    prerelease: latestPrereleaseVersion,
+    prereleasePublished: latestPrereleasePublished,
+    preview: latestPreviewVersion,
+    previewPublished: latestPreviewPublished,
+  );
 
   void updateIsModerated({required bool isModerated}) {
     this.isModerated = isModerated;
@@ -424,6 +416,28 @@ class Package extends db.ExpandoModel<String> {
   }
 }
 
+/// Whether the prerelease version is newer than both the stable and the
+/// preview versions.
+bool shouldShowPrereleaseVersion({
+  required String stable,
+  required String? prerelease,
+  required String? preview,
+}) {
+  if (prerelease == null) return false;
+  final prereleaseVersion = Version.parse(prerelease);
+  return Version.parse(stable) < prereleaseVersion &&
+      (preview == null || Version.parse(preview) < prereleaseVersion);
+}
+
+/// Whether the preview version is newer than the stable version.
+bool shouldShowPreviewVersion({
+  required String stable,
+  required String? preview,
+}) {
+  if (preview == null) return false;
+  return Version.parse(stable) < Version.parse(preview);
+}
+
 /// Describes the various categories of latest releases.
 @JsonSerializable()
 class LatestReleases {
@@ -435,6 +449,33 @@ class LatestReleases {
 
   factory LatestReleases.fromJson(Map<String, dynamic> json) =>
       _$LatestReleasesFromJson(json);
+
+  /// Selects the releases to display, based on the version ordering rules:
+  /// the prerelease and preview are only included if they are newer than
+  /// the stable version (and the prerelease is newer than the preview).
+  factory LatestReleases.select({
+    required String stable,
+    required DateTime stablePublished,
+    String? prerelease,
+    DateTime? prereleasePublished,
+    String? preview,
+    DateTime? previewPublished,
+  }) {
+    return LatestReleases(
+      stable: Release(version: stable, published: stablePublished),
+      prerelease:
+          shouldShowPrereleaseVersion(
+            stable: stable,
+            prerelease: prerelease,
+            preview: preview,
+          )
+          ? Release(version: prerelease!, published: prereleasePublished!)
+          : null,
+      preview: shouldShowPreviewVersion(stable: stable, preview: preview)
+          ? Release(version: preview!, published: previewPublished!)
+          : null,
+    );
+  }
 
   Map<String, dynamic> toJson() => _$LatestReleasesToJson(this);
 
@@ -846,12 +887,12 @@ class PackageVersionAsset extends db.ExpandoModel {
 
 /// Entity representing a package that has been removed.
 ///
-/// The source of truth is the SQL `PackageTombstone`. This entity is only
-/// written as a copy, because the previous release treats Datastore as
-/// the source of truth and removes the SQL tombstone when the entity is missing.
+/// The source of truth is the SQL `PackageTombstone`. This entity is no longer
+/// written; the class is kept for reading and deleting leftover entities.
 ///
 /// TODO: remove (and delete the leftover entities) in a future release.
 @db.Kind(name: 'ModeratedPackage', idType: db.IdType.String)
+@Deprecated('No longer in use.')
 class ModeratedPackage extends db.ExpandoModel<String> {
   @db.StringProperty(required: true)
   String? name;
@@ -871,12 +912,6 @@ class ModeratedPackage extends db.ExpandoModel<String> {
   @db.StringListProperty()
   List<String>? versions;
 }
-
-/// Legacy Datastore entity: reserved packages have moved to SQL, only the id
-/// remains so that the leftover entities can be deleted.
-@db.Kind(name: 'ReservedPackage', idType: db.IdType.String)
-@Deprecated('No longer in use.')
-class ReservedPackage extends db.ExpandoModel<String> {}
 
 /// An identifier to point to a specific [package] and [version].
 class QualifiedVersionKey {
@@ -965,10 +1000,11 @@ class PackageView {
       _$PackageViewFromJson(json);
 
   factory PackageView.fromModel({
-    required Package package,
+    required PackageRow package,
     required LatestReleases releases,
     PackageVersionRow? version,
     required ScoreCardData scoreCard,
+    required int likes,
     List<ApiPageRef>? apiPages,
   }) {
     final tags = <String>{
@@ -977,13 +1013,13 @@ class PackageView {
       ...?scoreCard.derivedTags,
     };
     return PackageView(
-      name: package.name!,
+      name: package.name,
       releases: releases,
       ellipsizedDescription: version?.ellipsizedDescription,
-      created: package.created!,
+      created: package.createdAt,
       publisherId: package.publisherId,
       isPending: scoreCard.isPending,
-      likes: package.likes,
+      likes: likes,
       grantedPubPoints: scoreCard.grantedPubPoints,
       maxPubPoints: scoreCard.maxPubPoints,
       tags: tags.toList(),
@@ -1100,7 +1136,7 @@ class PackageLinks {
 
 /// Common data structure shared between package pages.
 class PackagePageData {
-  final Package package;
+  final PackageRow package;
   final LatestReleases latestReleases;
   final PackageVersionRow version;
   final List<String> assets;
@@ -1108,20 +1144,21 @@ class PackagePageData {
   final ScoreCardData scoreCard;
   final bool isAdmin;
   final bool isLiked;
+  final int likesCount;
   final WeeklyDownloadCounts? weeklyDownloadCounts;
   PackageView? _view;
 
   PackagePageData({
     required this.package,
-    LatestReleases? latestReleases,
     required this.version,
     required this.assets,
     required this.asset,
     required this.scoreCard,
     required this.isAdmin,
     required this.isLiked,
+    required this.likesCount,
     required this.weeklyDownloadCounts,
-  }) : latestReleases = latestReleases ?? package.latestReleases;
+  }) : latestReleases = package.latestReleases;
 
   bool get hasReadme => assets.contains(AssetKind.readme);
   bool get hasChangelog => assets.contains(AssetKind.changelog);
@@ -1180,6 +1217,7 @@ class PackagePageData {
       releases: latestReleases,
       version: version,
       scoreCard: scoreCard,
+      likes: likesCount,
     );
   }
 }

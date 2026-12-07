@@ -202,10 +202,19 @@ class CachePatterns {
       .withTTL(Duration(minutes: 10))
       .withCodec(utf8)[package];
 
-  Entry<String> closestFinishedVersion(String package, String version) => _cache
-      .withPrefix('closest-finished-version/')
+  /// Finished task versions of a package.
+  Entry<FinishedTaskVersions> finishedTaskVersions(String package) => _cache
+      .withPrefix('finished-task-versions/')
       .withTTL(Duration(minutes: 10))
-      .withCodec(utf8)['$package/$version'];
+      .withCodec(utf8)
+      .withCodec(json)
+      .withCodec(
+        wrapAsCodec(
+          encode: (FinishedTaskVersions v) => v.toJson(),
+          decode: (d) =>
+              FinishedTaskVersions.fromJson(d as Map<String, dynamic>),
+        ),
+      )[package];
 
   Entry<PackageView> packageView(String package) => _cache
       .withPrefix('package-view/')
@@ -410,13 +419,13 @@ class CachePatterns {
   Entry<HashIndex> taskResultIndex(String package, String version) => _cache
       .withPrefix('task-result-index/')
       .withTTL(Duration(hours: 8))
-      .withCodec(
-        wrapAsCodec(
-          encode: (HashIndex entry) => entry.asBytes(),
-          decode: (data) =>
-              HashIndex(data is Uint8List ? data : Uint8List.fromList(data)),
-        ),
-      )['$package-$version'];
+      .withCodec(_hashIndexCodec)['$package-$version'];
+
+  /// Cache for secondary index blocks of indexed blobs, used by TaskBackend.
+  Entry<HashIndex> taskResultSubindex(String blobId, int subindex) => _cache
+      .withPrefix('task-result-subindex/')
+      .withTTL(Duration(hours: 8))
+      .withCodec(_hashIndexCodec)['$blobId/$subindex'];
 
   /// Cache for gzipped task-result files used by TaskBackend.
   Entry<List<int>> gzippedTaskResult(String blobId, String path) => _cache
@@ -711,6 +720,12 @@ extension EntryPurgeExt<T> on Entry<T> {
     return await get(create);
   }
 }
+
+final _hashIndexCodec = wrapAsCodec<HashIndex, List<int>>(
+  encode: (HashIndex entry) => entry.asBytes(),
+  decode: (data) =>
+      HashIndex(data is Uint8List ? data : Uint8List.fromList(data)),
+);
 
 final _domNodeCodec = _DomNodeCodec();
 

@@ -36,7 +36,10 @@ abstract final class Task extends Row {
   onDelete: .cascade,
   onUpdate: .cascade,
 )
-@Index(name: 'currentDependency', fields: ['runtimeVersion', 'dependency'])
+@Index(
+  name: 'dependentPackages',
+  fields: ['dependency', 'runtimeVersion', 'package'],
+)
 abstract final class TaskDependency extends Row {
   String get runtimeVersion;
   String get package;

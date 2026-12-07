@@ -2,8 +2,25 @@ Important changes to data models, configuration, and migrations between each
 AppEngine version, listed here to ease deployment and troubleshooting.
 
 ## Next Release (replace with git tag when deployed)
- * Bump runtimeVersion to `2026.11.20`.
+
+## `20261203t110600-all`
+ * Bump runtimeVersion to `2026.12.02`.
+ * Note: `Publisher[Member]` updates are now SQL-first, mirrored to Datastore.
+ * Note: `User` updates are now SQL-first, mirrored to Datastore.
+ * Note: package tombstones (`ModeratedPackage`) are now SQL-only (no Datastore mirror or updates).
+
+## `20261201t104800-all`
+ * Bump runtimeVersion to `2026.11.26`.
  * Upgraded runtime Dart SDK to `3.14.1`
+ * Upgraded stable Dart analysis SDK to `3.14.1`
+ * Upgraded stable Flutter analysis SDK to `3.50.1`.
+ * Upgraded dependencies (inc. `postgres`)
+ * Note: `PackageVersionInfo` is now read from SQL.
+ * Note: most `Package` listings and reads now use SQL.
+ * Note: like entries and aggregate counts are now based on SQL (Datastore mirror is kept).
+ * Note: is-admin checks are now read from SQL (with Datastore double-check).
+ * Note: `ModerationCase` entries (and their action logs) are now read and written in SQL (Datastore mirror is kept).
+ * Note: `SecurityAdvisory` is now read and updated in SQL only; the Datastore entities are no longer written.
 
 ## `20261119t130200-all`
  * Bump runtimeVersion to `2026.11.19`.

@@ -17,7 +17,6 @@ import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/package/models.dart';
 import 'package:pub_dev/publisher/backend.dart';
-import 'package:pub_dev/publisher/models.dart';
 import 'package:pub_dev/shared/datastore.dart';
 import 'package:pub_dev/shared/exceptions.dart';
 import 'package:typed_sql/typed_sql.dart' hide Query;
@@ -150,25 +149,16 @@ class UserMerger {
   /// Migrates data for User merge.
   Future<void> mergeUser(String fromUserId, String toUserId) async {
     _logger.info('Merging User: $fromUserId -> $toUserId');
-    final fromUserKey = _db.emptyKey.append(User, id: fromUserId);
-    final toUserKey = _db.emptyKey.append(User, id: toUserId);
-    final fromUser = await _db.lookupOrNull<User>(fromUserKey);
-    InvalidInputException.checkNotNull(fromUser, 'fromUser');
-    final toUser = await _db.lookupOrNull<User>(toUserKey);
-    InvalidInputException.checkNotNull(toUser, 'toUser');
-    final fromUserMapping = fromUser!.oauthUserId == null
-        ? null
-        : await _db.lookupOrNull<OAuthUserID>(
-            _db.emptyKey.append(OAuthUserID, id: fromUser.oauthUserId),
-          );
-    final toUserMapping = toUser!.oauthUserId == null
-        ? null
-        : await _db.lookupOrNull<OAuthUserID>(
-            _db.emptyKey.append(OAuthUserID, id: toUser.oauthUserId),
-          );
-
-    // Making sure that the user exists in SQL.
-    await accountBackend.mirrorUserToSql(toUser);
+    // Making sure that both users exist in SQL (copied from Datastore if
+    // needed).
+    InvalidInputException.checkNotNull(
+      await accountBackend.ensureUserInSql(fromUserId),
+      'fromUser',
+    );
+    InvalidInputException.checkNotNull(
+      await accountBackend.ensureUserInSql(toUserId),
+      'toUser',
+    );
 
     // Package
     await _processConcurrently(
@@ -215,43 +205,7 @@ class UserMerger {
     );
 
     // Like
-    await _processConcurrently(_db.query<Like>(ancestorKey: fromUserKey), (
-      Like like,
-    ) async {
-      final newLike = like.changeParentUser(toUserKey);
-      Package? updatedPackage;
-      var moved = false;
-      await withRetryTransaction(_db, (tx) async {
-        updatedPackage = null;
-        moved = false;
-        final existing = await tx.lookupOrNull<Like>(newLike.key);
-        if (existing == null) {
-          tx.queueMutations(inserts: [newLike], deletes: [like.key]);
-          moved = true;
-          return;
-        }
-        // The target user already likes the package: keep their like, drop
-        // the duplicate and decrement the counter to avoid drifting.
-        final p = await tx.lookupOrNull<Package>(
-          _db.emptyKey.append(Package, id: like.package),
-        );
-        if (p == null) {
-          tx.queueMutations(deletes: [like.key]);
-          return;
-        }
-        p.likes--;
-        p.updated = clock.now().toUtc();
-        tx.queueMutations(inserts: [p], deletes: [like.key]);
-        updatedPackage = p;
-      });
-      if (moved) {
-        await likeBackend.mirrorToSql(newLike);
-      }
-      await likeBackend.deleteFromSql(like.userId, like.package);
-      if (updatedPackage != null) {
-        await packageBackend.mirrorPackageToSql(updatedPackage!);
-      }
-    });
+    await likeBackend.transferLikes(fromUserId, toUserId);
 
     // UserSession
     await primaryDatabase.transactWithRetry((db) async {
@@ -265,22 +219,15 @@ class UserMerger {
     await consentBackend.updateFromAgent(fromUserId, toUserId);
 
     // PublisherMember
-    await _processConcurrently(
-      _db.query<PublisherMember>()..filter('userId =', fromUserId),
-      (PublisherMember m) async {
-        await withRetryTransaction(_db, (tx) async {
-          final now = clock.now().toUtc();
-          final publisher = await tx.lookupValue<Publisher>(m.parentKey!);
-          // bump the publisher, the SQL mirror uses it to detect stale writes
-          publisher.updated = now;
-          tx.queueMutations(
-            inserts: [publisher, m.changeParentUserId(toUserId)..updated = now],
-            deletes: [m.key],
-          );
-        });
-        await publisherBackend.mirrorPublisherToSql(m.publisherId);
-      },
-    );
+    for (final publisherId in await publisherBackend.publisherIdsOfMember(
+      fromUserId,
+    )) {
+      await publisherBackend.transferPublisherMember(
+        publisherId,
+        fromUserId,
+        toUserId,
+      );
+    }
 
     // AuditLogRecord: migrate the remaining Datastore entities to SQL first,
     // the user id replacement happens in SQL.
@@ -296,26 +243,7 @@ class UserMerger {
     // AuditLogRecord: replace the user id in SQL
     await auditBackend.replaceUserIdInSqlRecords(fromUserId, toUserId);
 
-    final mergedUser = await withRetryTransaction(_db, (tx) async {
-      final u = await _db.lookupValue<User>(toUserKey);
-      if (toUser.created!.isAfter(fromUser.created!)) {
-        u.created = fromUser.created;
-      }
-      if (toUserMapping == null) {
-        u.oauthUserId = null;
-      }
-      if (fromUserMapping?.userId == toUserId) {
-        u.oauthUserId = fromUserMapping!.oauthUserId;
-      }
-      tx.insert(u);
-      tx.delete(fromUserKey);
-      if (fromUserMapping?.userId == fromUserId) {
-        tx.delete(fromUserMapping!.key);
-      }
-      return u;
-    });
-    await accountBackend.mirrorUserToSql(mergedUser);
-    await accountBackend.deleteUserMirrorFromSql(fromUserId);
+    await accountBackend.mergeUserRows(fromUserId, toUserId);
 
     await purgeAccountCache(userId: fromUserId);
     await purgeAccountCache(userId: toUserId);

@@ -7,13 +7,7 @@ import 'package:pub_dev/account/backend.dart';
 import 'package:pub_dev/account/like_backend.dart';
 import 'package:pub_dev/admin/backend.dart';
 import 'package:pub_dev/package/backend.dart';
-import 'package:pub_dev/package/models.dart';
 import 'package:pub_dev/publisher/backend.dart';
-import 'package:pub_dev/publisher/models.dart';
-import 'package:pub_dev/service/download_counts/models.dart';
-import 'package:pub_dev/service/security_advisories/backend.dart';
-import 'package:pub_dev/shared/datastore.dart';
-import 'package:pub_dev/tool/neat_task/datastore_status_provider.dart';
 
 final _logger = Logger('backfill_new_fields');
 
@@ -23,17 +17,13 @@ final _logger = Logger('backfill_new_fields');
 /// CHANGELOG.md must be updated with the new fields, and the next
 /// release could remove the backfill from here.
 Future<void> backfillNewFields() async {
-  // NOTE: Keep this around until User is migrated to use SQL.
-  _logger.info('Backfilling users...');
-  await accountBackend.backfillSqlFromDatastore();
-
-  // NOTE: Keep this around until SecurityAdvisory is migrated to use SQL.
-  _logger.info('Backfilling security advisories...');
-  await securityAdvisoryBackend.backfillSqlFromDatastore();
+  // NOTE: Keep this around until the User Datastore copy is removed.
+  _logger.info('Backfilling users in Datastore...');
+  await accountBackend.backfillDatastoreFromSql();
 
   // NOTE: Keep this around until Publisher and PublisherMember are migrated to use SQL.
   _logger.info('Backfilling publishers and publisher members...');
-  await publisherBackend.backfillPublishersSqlFromDatastore();
+  await publisherBackend.syncPublishersToDatastore();
 
   // NOTE: Keep this around until Package and PackageVersion are migrated to use SQL.
   _logger.info('Backfilling packages and package versions...');
@@ -43,35 +33,11 @@ Future<void> backfillNewFields() async {
   _logger.info('Backfilling package version assets...');
   await packageBackend.backfillPackageVersionAssetsSqlFromDatastore();
 
-  // NOTE: Keep this around until Like is migrated to SQL.
-  _logger.info('Backfilling package likes...');
-  await likeBackend.backfillSqlFromDatastore();
+  // NOTE: Keep this around until the Like Datastore copy is removed.
+  _logger.info('Backfilling package likes in Datastore...');
+  await likeBackend.backfillDatastoreFromSql();
 
-  // NOTE: Keep this around until ModerationCase is migrated to SQL.
-  _logger.info('Backfilling moderation cases...');
-  await adminBackend.backfillModerationCasesSqlFromDatastore();
-
-  // TODO: Remove Datastore entity in a future release.
-  _logger.info('Deleting DownloadCounts from Datastore...');
-  await dbService.deleteWithQuery<DownloadCounts>(
-    dbService.query<DownloadCounts>(),
-  );
-
-  // TODO: Remove Datastore entity in a future release.
-  _logger.info('Deleting NeatTaskStatus from Datastore...');
-  await dbService.deleteWithQuery<NeatTaskStatus>(
-    dbService.query<NeatTaskStatus>(),
-  );
-
-  // TODO: Remove Datastore entity in a future release.
-  _logger.info('Deleting ReservedPackage from Datastore...');
-  await dbService.deleteWithQuery<ReservedPackage>(
-    dbService.query<ReservedPackage>(),
-  );
-
-  // TODO: Remove Datastore entity in a future release.
-  _logger.info('Deleting PublisherInfo from Datastore...');
-  await dbService.deleteWithQuery<PublisherInfo>(
-    dbService.query<PublisherInfo>(),
-  );
+  // NOTE: Keep this around until the ModerationCase Datastore copy is removed.
+  _logger.info('Backfilling moderation cases in Datastore...');
+  await adminBackend.backfillModerationCasesDatastoreFromSql();
 }

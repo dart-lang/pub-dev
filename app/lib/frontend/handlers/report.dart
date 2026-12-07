@@ -19,7 +19,6 @@ import '../../package/backend.dart';
 import '../../publisher/backend.dart';
 import '../../service/email/email_sender.dart';
 import '../../service/email/email_templates.dart';
-import '../../shared/datastore.dart';
 import '../../shared/exceptions.dart';
 import '../../shared/handlers.dart';
 import '../request_context.dart';
@@ -89,7 +88,7 @@ Future<void> verifyModerationSubjectExists(ModerationSubject? subject) async {
   final package = subject?.package;
   final version = subject?.version;
   if (package != null) {
-    final p = await packageBackend.lookupPackage(package);
+    final p = await packageBackend.lookupPackageRow(package);
     if (p == null) {
       throw NotFoundException('Package "$package" does not exist.');
     }
@@ -223,32 +222,31 @@ Future<Message> processReportPageHandler(
   bool isSubjectOwner = false;
   if (user != null) {
     if (subject.isPackage) {
-      final pkg = await packageBackend.lookupPackage(subject.package!);
-      isSubjectOwner = await packageBackend.isPackageAdmin(pkg!, user.userId);
+      final pkg = await packageBackend.lookupPackageRow(subject.package!);
+      isSubjectOwner = await packageBackend.isPackageRowAdmin(
+        pkg!,
+        user.userId,
+      );
     } else if (subject.isPublisher) {
       final p = await publisherBackend.lookupPublisher(subject.publisherId!);
       isSubjectOwner = await publisherBackend.isMemberAdmin(p!, user.userId);
     }
   }
 
-  // If the email sending fails, we may have pending [ModerationCase] entities
-  // in the datastore. These would be reviewed and processed manually.
-  final newCase = await withRetryTransaction(dbService, (tx) async {
-    final mc = ModerationCase.init(
-      caseId: caseId,
-      reporterEmail: userEmail!,
-      source: ModerationSource.externalNotification,
-      kind: isAppeal ? ModerationKind.appeal : ModerationKind.notification,
-      status: ModerationStatus.pending,
-      subject: subject.fqn,
-      isSubjectOwner: isSubjectOwner,
-      url: form.url,
-      appealedCaseId: form.caseId,
-    );
-    tx.insert(mc);
-    return mc;
-  });
-  await adminBackend.mirrorModerationCaseToSql(newCase);
+  // If the email sending fails, we may have pending [ModerationCase] entries
+  // in the database. These would be reviewed and processed manually.
+  await adminBackend.createModerationCase(
+    caseId: caseId,
+    reporterEmail: userEmail!,
+    source: ModerationSource.externalNotification,
+    kind: isAppeal ? ModerationKind.appeal : ModerationKind.notification,
+    status: ModerationStatus.pending,
+    subject: subject.fqn,
+    isSubjectOwner: isSubjectOwner,
+    url: form.url,
+    appealedCaseId: form.caseId,
+    openedAt: now,
+  );
 
   final kind = isAppeal ? 'appeal' : 'report';
   final kindLabel = isAppeal ? 'moderation appeal' : 'content policy violation';
@@ -268,7 +266,7 @@ Future<Message> processReportPageHandler(
     createReportPageAdminEmail(
       caseId: caseId,
       kindLabel: kindLabel,
-      userEmail: userEmail!,
+      userEmail: userEmail,
       bodyText: bodyText,
     ),
   );

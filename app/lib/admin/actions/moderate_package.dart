@@ -43,27 +43,24 @@ Note: the action may take a longer time to complete as the public archive bucket
       state: state,
       whenUpdating: (tx, p, valueToSet) async {
         p.updateIsModerated(isModerated: valueToSet);
-
-        if (refCase != null) {
-          final mc = await tx.lookupValue<ModerationCase>(
-            adminBackend.moderationCaseKey(refCase.caseId),
-          );
-          mc.addActionLogEntry(
-            ModerationSubject.package(package!).fqn,
-            valueToSet ? ModerationAction.apply : ModerationAction.revert,
-            note,
-          );
-          tx.insert(mc);
-        }
       },
       valueFn: (p) => {
         'isModerated': p.isModerated,
         'moderatedAt': p.moderatedAt?.toIso8601String(),
       },
+      // The case log is updated right after the package is stored: a failure
+      // here can be repaired by re-running the action.
+      afterUpdate: (valueToSet) async {
+        if (refCase != null) {
+          await adminBackend.appendModerationActionLog(
+            refCase.caseId,
+            ModerationSubject.package(package!).fqn,
+            valueToSet ? ModerationAction.apply : ModerationAction.revert,
+            note,
+          );
+        }
+      },
     );
-    if (refCase != null) {
-      await adminBackend.mirrorModerationCaseToSqlById(refCase.caseId);
-    }
     return result;
   },
 );
@@ -85,6 +82,10 @@ Future<Map<String, dynamic>> adminMarkPackageVisibility(
 
   /// The debug information to return.
   required Map Function(Package v) valueFn,
+
+  /// Called right after the updated package is stored, before the post-update
+  /// triggers.
+  Future<void> Function(bool valueToSet)? afterUpdate,
 }) async {
   InvalidInputException.check(
     package != null && package.isNotEmpty,
@@ -115,6 +116,7 @@ Future<Map<String, dynamic>> adminMarkPackageVisibility(
       return pkg;
     });
     await packageBackend.mirrorPackageToSql(p2!);
+    await afterUpdate?.call(valueToSet);
 
     await triggerPackagePostUpdates(package, exportForceDelete: true).future;
 

@@ -3,6 +3,7 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:_pub_shared/data/admin_api.dart';
+import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/shared/configuration.dart';
 import 'package:pub_dev/task/backend.dart';
 import 'package:pub_dev/task/cloudcompute/fakecloudcompute.dart';
@@ -96,6 +97,74 @@ void main() {
           'before': {'publisherId': null},
           'after': {'publisherId': 'example.com'},
         });
+        await expectPackageInSqlMatchesDatastore('oxygen');
+      },
+    );
+
+    testWithProfile(
+      'set publisher on a non-existent package',
+      fn: () async {
+        final client = createPubApiClient(authToken: siteAdminToken);
+        final rs = client.adminInvokeAction(
+          'package-publisher-set',
+          AdminInvokeActionArguments(
+            arguments: {'package': 'non_existing', 'publisher': 'example.com'},
+          ),
+        );
+        await expectApiException(rs, status: 404, code: 'NotFound');
+      },
+    );
+
+    testWithProfile(
+      'set missing publisher on a package',
+      fn: () async {
+        final client = createPubApiClient(authToken: siteAdminToken);
+        final rs = client.adminInvokeAction(
+          'package-publisher-set',
+          AdminInvokeActionArguments(
+            arguments: {'package': 'oxygen', 'publisher': 'missing.com'},
+          ),
+        );
+        await expectApiException(
+          rs,
+          status: 400,
+          code: 'InvalidInput',
+          message: 'Publisher `missing.com` does not exist or is not visible.',
+        );
+        final pkg = await packageBackend.lookupPackage('oxygen');
+        expect(pkg!.publisherId, isNull);
+        await expectPackageInSqlMatchesDatastore('oxygen');
+      },
+    );
+
+    testWithProfile(
+      'set hidden publisher on a package',
+      fn: () async {
+        final client = createPubApiClient(authToken: siteAdminToken);
+        await client.adminInvokeAction(
+          'moderate-publisher',
+          AdminInvokeActionArguments(
+            arguments: {
+              'case': 'none',
+              'publisher': 'example.com',
+              'state': 'true',
+            },
+          ),
+        );
+        final rs = client.adminInvokeAction(
+          'package-publisher-set',
+          AdminInvokeActionArguments(
+            arguments: {'package': 'oxygen', 'publisher': 'example.com'},
+          ),
+        );
+        await expectApiException(
+          rs,
+          status: 400,
+          code: 'InvalidInput',
+          message: 'Publisher `example.com` does not exist or is not visible.',
+        );
+        final pkg = await packageBackend.lookupPackage('oxygen');
+        expect(pkg!.publisherId, isNull);
         await expectPackageInSqlMatchesDatastore('oxygen');
       },
     );

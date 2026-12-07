@@ -118,6 +118,63 @@ void main() {
       );
     });
 
+    group('Backend.getAssets', () {
+      testWithProfile(
+        'returns sorted asset kinds',
+        fn: () async {
+          final assets = await packageBackend.getAssets('oxygen', '1.2.0');
+          expect(assets, isNotEmpty);
+          expect(assets, contains('readme'));
+          expect(assets, [...assets!]..sort());
+        },
+      );
+
+      testWithProfile(
+        'canonicalizes the version',
+        fn: () async {
+          expect(
+            await packageBackend.getAssets('oxygen', '01.02.0'),
+            await packageBackend.getAssets('oxygen', '1.2.0'),
+          );
+        },
+      );
+
+      testWithProfile(
+        'invalid version',
+        fn: () async {
+          expect(
+            await packageBackend.getAssets('oxygen', 'not-a-version'),
+            isNull,
+          );
+        },
+      );
+
+      testWithProfile(
+        'missing version',
+        fn: () async {
+          expect(await packageBackend.getAssets('oxygen', '0.0.0-dev'), isNull);
+          expect(
+            await packageBackend.getAssets('missing_pkg', '1.0.0'),
+            isNull,
+          );
+        },
+      );
+
+      testWithProfile(
+        'version without assets',
+        fn: () async {
+          await primaryDatabase.withRetry(
+            (db) => db.packageVersionAssets
+                .where((a) => a.package.equalsValue('oxygen'))
+                .where((a) => a.version.equalsValue('1.2.0'))
+                .delete()
+                .execute(),
+          );
+          expect(await packageBackend.getAssets('oxygen', '1.2.0'), isEmpty);
+        },
+      );
+    });
+
     group('Backend.lookupLatestVersions', () {
       testWithProfile(
         'two packages',
@@ -222,6 +279,161 @@ void main() {
               '/fake-exported-apis/latest/api/archives/oxygen-2.0.8+5.tar.gz',
             ),
           );
+        },
+      );
+    });
+
+    group('Backend.listPackagesUpdatedSince', () {
+      testWithProfile(
+        'paginated results match across batch sizes',
+        fn: () async {
+          final since = DateTime(2000);
+          final all = await packageBackend
+              .listPackagesUpdatedSince(since)
+              .toList();
+          expect(all.map((e) => e.name).toSet(), {
+            'flutter_titanium',
+            'neon',
+            'oxygen',
+          });
+          // ordered by updated (desc), then name (asc)
+          for (var i = 1; i < all.length; i++) {
+            final a = all[i - 1];
+            final b = all[i];
+            expect(
+              a.updated.isAfter(b.updated) ||
+                  (a.updated == b.updated && a.name.compareTo(b.name) < 0),
+              isTrue,
+            );
+          }
+
+          final paged = await packageBackend
+              .listPackagesUpdatedSince(since, batchSize: 1)
+              .toList();
+          expect(paged.map((e) => e.name), all.map((e) => e.name));
+        },
+      );
+
+      testWithProfile(
+        'pagination is stable across identical updated timestamps',
+        fn: () async {
+          final tie = DateTime.utc(2030, 1, 1);
+          await primaryDatabase.transactWithRetry((db) async {
+            await db.packages
+                .update((_, set) => set(updatedAt: tie.asExpr))
+                .execute();
+            await db.packages
+                .where((p) => p.name.equalsValue('neon'))
+                .update(
+                  (_, set) => set(
+                    updatedAt: tie.subtract(const Duration(days: 1)).asExpr,
+                  ),
+                )
+                .execute();
+          });
+          final all = await packageBackend
+              .listPackagesUpdatedSince(DateTime(2000))
+              .toList();
+          expect(all.map((e) => e.name), [
+            'flutter_titanium',
+            'oxygen',
+            'neon',
+          ]);
+          expect(all.first.updated, tie);
+
+          for (final batchSize in [1, 2, 3]) {
+            final paged = await packageBackend
+                .listPackagesUpdatedSince(DateTime(2000), batchSize: batchSize)
+                .toList();
+            expect(paged.map((e) => e.name), [
+              'flutter_titanium',
+              'oxygen',
+              'neon',
+            ], reason: 'batchSize: $batchSize');
+          }
+        },
+      );
+
+      testWithProfile(
+        'since is exclusive',
+        fn: () async {
+          final all = await packageBackend
+              .listPackagesUpdatedSince(DateTime(2000))
+              .toList();
+          final newest = all.first.updated;
+          final after = await packageBackend
+              .listPackagesUpdatedSince(newest, batchSize: 1)
+              .toList();
+          expect(after, isEmpty);
+          final before = await packageBackend
+              .listPackagesUpdatedSince(
+                newest.subtract(const Duration(milliseconds: 1)),
+                batchSize: 1,
+              )
+              .toList();
+          expect(before.map((e) => e.name), contains(all.first.name));
+        },
+      );
+    });
+
+    group('Backend.allPackages', () {
+      testWithProfile(
+        'batching does not change the result',
+        fn: () async {
+          final names = await packageBackend.allPackageNames().toList();
+          expect(names, ['flutter_titanium', 'neon', 'oxygen']);
+          final rows = await packageBackend.allPackages(batchSize: 1).toList();
+          expect(rows.map((r) => r.name), names);
+          for (final r in rows) {
+            final p = (await packageBackend.lookupPackage(r.name))!;
+            expect(r.getTags().toSet(), p.getTags().toSet());
+          }
+        },
+      );
+    });
+
+    group('Backend.listPackagesForUser', () {
+      testWithProfile(
+        'paginates with next',
+        fn: () async {
+          final user = await accountBackend.lookupUserByEmail(
+            adminAtPubDevEmail,
+          );
+          final all = await packageBackend
+              .streamPackagesWhereUserIsUploader(user.userId)
+              .toList();
+          expect(all, ['flutter_titanium', 'oxygen']);
+
+          final first = await packageBackend.listPackagesForUser(
+            user.userId,
+            limit: 1,
+          );
+          expect(first.packages, ['flutter_titanium']);
+          expect(first.nextPackage, 'oxygen');
+
+          final second = await packageBackend.listPackagesForUser(
+            user.userId,
+            limit: 1,
+            next: first.nextPackage,
+          );
+          expect(second.packages, ['oxygen']);
+          expect(second.nextPackage, isNull);
+
+          final full = await packageBackend.listPackagesForUser(
+            user.userId,
+            limit: 2,
+          );
+          expect(full.packages, ['flutter_titanium', 'oxygen']);
+          expect(full.nextPackage, isNull);
+        },
+      );
+
+      testWithProfile(
+        'unknown user has no packages',
+        fn: () async {
+          final page = await packageBackend.listPackagesForUser('unknown-user');
+          expect(page.packages, isEmpty);
+          expect(page.nextPackage, isNull);
         },
       );
     });
@@ -845,6 +1057,135 @@ void main() {
       expect(row.updatedAt.isAtSameMomentAs(newer.updated!), true);
     },
   );
+
+  group('package admin checks with diverged SQL and Datastore', () {
+    Future<String> userIdOf(String email) async =>
+        (await accountBackend.lookupUserByEmail(email)).userId;
+
+    /// Updates only the Datastore entity of [package] (SQL stays as it was).
+    Future<void> updateDatastoreOnly(
+      String package,
+      void Function(Package p) fn,
+    ) async {
+      final p = (await packageBackend.lookupPackage(package))!;
+      fn(p);
+      await dbService.commit(inserts: [p]);
+    }
+
+    /// Checks both variants of the admin check against the current state.
+    Future<void> expectAdmin(
+      String package,
+      String userId,
+      bool expected,
+    ) async {
+      final entity = (await packageBackend.lookupPackage(package))!;
+      final row = (await packageBackend.lookupPackageRow(package))!;
+      expect(
+        await packageBackend.isPackageAdmin(entity, userId),
+        expected,
+        reason: 'isPackageAdmin',
+      );
+      expect(
+        await packageBackend.isPackageRowAdmin(row, userId),
+        expected,
+        reason: 'isPackageRowAdmin',
+      );
+    }
+
+    testWithProfile(
+      'consistent state: uploader and publisher admin are granted',
+      fn: () async {
+        final adminId = await userIdOf(adminAtPubDevEmail);
+        final userId = await userIdOf(userAtPubDevEmail);
+        await expectAdmin('oxygen', adminId, true);
+        await expectAdmin('oxygen', userId, false);
+        await expectAdmin('neon', adminId, true);
+        await expectAdmin('neon', userId, false);
+      },
+    );
+
+    testWithProfile(
+      'SQL grants, Datastore moderated: denied',
+      fn: () async {
+        final adminId = await userIdOf(adminAtPubDevEmail);
+        for (final name in ['oxygen', 'neon']) {
+          await updateDatastoreOnly(name, (p) {
+            p.isModerated = true;
+            p.moderatedAt = clock.now().toUtc();
+          });
+          final row = (await packageBackend.lookupPackageRow(name))!;
+          expect(row.isModerated, false);
+          expect(await packageBackend.isPackageRowAdmin(row, adminId), false);
+        }
+      },
+    );
+
+    testWithProfile(
+      'SQL grants uploader, Datastore moved to a publisher: denied',
+      fn: () async {
+        final adminId = await userIdOf(adminAtPubDevEmail);
+        // package-publisher-set does not clear the uploaders
+        await updateDatastoreOnly('oxygen', (p) => p.publisherId = 'other.com');
+        final row = (await packageBackend.lookupPackageRow('oxygen'))!;
+        expect(row.publisherId, isNull);
+        expect(await packageBackend.isPackageRowAdmin(row, adminId), false);
+      },
+    );
+
+    testWithProfile(
+      'SQL grants uploader, Datastore removed the uploader: denied',
+      fn: () async {
+        final adminId = await userIdOf(adminAtPubDevEmail);
+        final userId = await userIdOf(userAtPubDevEmail);
+        await updateDatastoreOnly('oxygen', (p) => p.uploaders = [userId]);
+        final row = (await packageBackend.lookupPackageRow('oxygen'))!;
+        expect(await packageBackend.lookupPackageUploaders('oxygen'), [
+          adminId,
+        ]);
+        expect(await packageBackend.isPackageRowAdmin(row, adminId), false);
+      },
+    );
+
+    testWithProfile(
+      'SQL grants publisher admin, Datastore moved to another publisher: denied',
+      fn: () async {
+        final adminId = await userIdOf(adminAtPubDevEmail);
+        await updateDatastoreOnly('neon', (p) => p.publisherId = 'other.com');
+        final row = (await packageBackend.lookupPackageRow('neon'))!;
+        expect(row.publisherId, 'example.com');
+        expect(await packageBackend.isPackageRowAdmin(row, adminId), false);
+      },
+    );
+
+    testWithProfile(
+      'SQL grants publisher admin, Datastore removed from publisher: denied',
+      fn: () async {
+        final adminId = await userIdOf(adminAtPubDevEmail);
+        final userId = await userIdOf(userAtPubDevEmail);
+        await updateDatastoreOnly('neon', (p) {
+          p.publisherId = null;
+          p.uploaders = [userId];
+        });
+        final row = (await packageBackend.lookupPackageRow('neon'))!;
+        expect(row.publisherId, 'example.com');
+        expect(await packageBackend.isPackageRowAdmin(row, adminId), false);
+      },
+    );
+
+    testWithProfile(
+      'SQL denies, Datastore grants: denied',
+      fn: () async {
+        final userId = await userIdOf(userAtPubDevEmail);
+        await updateDatastoreOnly('oxygen', (p) => p.uploaders = [userId]);
+        final row = (await packageBackend.lookupPackageRow('oxygen'))!;
+        expect(
+          await packageBackend.lookupPackageUploaders('oxygen'),
+          isNot(contains(userId)),
+        );
+        expect(await packageBackend.isPackageRowAdmin(row, userId), false);
+      },
+    );
+  });
 
   Future<Set<String>> sqlVersionsOf(String package) async {
     final rows = await primaryDatabase.withRetry(

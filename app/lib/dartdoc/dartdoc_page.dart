@@ -115,6 +115,10 @@ extension DartDocPageRender on DartDocPage {
         content:
             'width=device-width, height=device-height, initial-scale=1, user-scalable=no',
       ),
+      d.meta(name: 'color-scheme', content: 'light dark'),
+      // Load synchronously in `<head>` so rendering stays blocked until
+      // the theme class on `<html>` and `color-scheme` meta are set.
+      d.script(src: staticUrls.getAssetUrl('/static/js/dark-init.js')),
       d.meta(name: 'generator', content: 'made with love by dartdoc'),
       d.meta(name: 'description', content: description),
       d.element('title', text: _pageTitle(options)),
@@ -134,8 +138,24 @@ extension DartDocPageRender on DartDocPage {
             'https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0',
       ),
 
+      d.link(
+        rel: 'stylesheet',
+        href:
+            'https://www.gstatic.com/glue/cookienotificationbar/cookienotificationbar.min.css',
+      ),
       d.link(rel: 'stylesheet', href: staticUrls.dartdocCss),
       d.link(rel: 'icon', href: staticUrls.smallDartFavicon),
+      // Dartdoc's <footer> has no CSS class, so auto-margin-class is omitted
+      // (matching api.dart.dev).
+      d.script(
+        src:
+            'https://www.gstatic.com/glue/cookienotificationbar/cookienotificationbar.min.js',
+        defer: true,
+        attributes: {
+          'data-glue-cookie-notification-bar-category': '2B',
+          'data-glue-cookie-notification-bar-site-id': 'pub.dev',
+        },
+      ),
     ],
   );
 
@@ -332,7 +352,6 @@ extension DartDocPageRender on DartDocPage {
     final dataBaseHref = p.relative('', from: p.dirname(options.path));
     return d.element(
       'body',
-      classes: ['light-theme'],
       attributes: {
         'data-base-href':
             baseHref ?? (dataBaseHref == '.' ? '' : '$dataBaseHref/'),
@@ -354,9 +373,6 @@ extension DartDocPageRender on DartDocPage {
             },
           ),
         ),
-        // NOTE: dartdoc's own initialization will still run, but it is not in conflict
-        //       with the current script.
-        d.script(src: staticUrls.getAssetUrl('/static/js/dark-init.js')),
         d.div(id: 'overlay-under-drawer'),
         _renderHeader(options),
         _renderMain(options),
