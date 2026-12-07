@@ -1,12 +1,15 @@
 import 'dart:convert';
 import 'dart:io' show gzip;
+import 'dart:isolate';
 
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
+import 'package:pool/pool.dart';
 
 import 'package:pub_dev/dartdoc/dartdoc_page.dart';
 import 'package:pub_dev/dartdoc/models.dart';
 import 'package:pub_dev/frontend/handlers/cache_control.dart';
+import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/shared/exceptions.dart';
 import 'package:pub_dev/shared/handlers.dart';
 import 'package:pub_dev/shared/redis_cache.dart';
@@ -190,12 +193,15 @@ Future<shelf.Response> handleDartDoc(
           return (DocPageStatus.redirect(redirectPath), null);
         }
 
+        final pkg = await packageBackend.lookupPackage(package);
         final html = page.render(
           DartDocPageOptions(
             package: package,
             version: version,
             urlSegment: resolvedDocUrlVersion.urlSegment,
             isLatestStable: resolvedDocUrlVersion.isLatestStable,
+            isDiscontinued: pkg?.isDiscontinued ?? false,
+            replacedBy: pkg?.replacedBy,
             path: path,
             searchQueryParameter: searchQueryParameter,
           ),
@@ -242,13 +248,9 @@ Future<shelf.Response> handleDartDoc(
     return notFoundHandler(request);
   }
 
-  if (request.method.toUpperCase() == 'HEAD') {
-    return headHtmlResponse(headers: CacheControl.documentationPage.headers);
-  }
-
   final acceptsGzip = request.acceptsGzipEncoding();
   return shelf.Response.ok(
-    acceptsGzip ? dataGz : gzip.decode(dataGz),
+    await _decompressResponseBodyIfNeeded(dataGz, acceptsGzip: acceptsGzip),
     headers: {
       ...CacheControl.documentationPage.headers,
       'Content-Type': mime,
@@ -306,6 +308,10 @@ Future<shelf.Response> handleTaskResource(
     return notFoundHandler(request);
   }
 
+  if (!await packageBackend.isPackageVisible(package)) {
+    return notFoundHandler(request);
+  }
+
   final dataGz = await taskBackend.gzippedTaskResult(
     package,
     version,
@@ -315,17 +321,37 @@ Future<shelf.Response> handleTaskResource(
     return notFoundHandler(request);
   }
 
-  if (request.method.toUpperCase() == 'HEAD') {
-    return headHtmlResponse();
-  }
-
   final acceptsGzip = request.acceptsGzipEncoding();
   return shelf.Response.ok(
-    acceptsGzip ? dataGz : gzip.decode(dataGz),
+    await _decompressResponseBodyIfNeeded(dataGz, acceptsGzip: acceptsGzip),
     headers: {
+      ...CacheControl.taskResource.headers,
       'Content-Type': mime,
       if (acceptsGzip) 'Content-Encoding': 'gzip',
       'Vary': 'Accept-Encoding',
     },
   );
 }
+
+final _gunzipIsolatePool = Pool(2);
+
+/// Compressed byte threshold above which non-gzip responses are inflated via
+/// [Isolate.run] rather than synchronously on the HTTP isolate.
+///
+/// At typical 5–10x text compression ratios, 512 KiB compressed inflates in a
+/// few milliseconds.
+const _inlineGzipDecodeMaxBytes = 512 * 1024;
+
+Future<List<int>> _decompressResponseBodyIfNeeded(
+  List<int> dataGz, {
+  required bool acceptsGzip,
+}) {
+  if (acceptsGzip) return Future.value(dataGz);
+  if (dataGz.length <= _inlineGzipDecodeMaxBytes) {
+    return Future.value(gzip.decode(dataGz));
+  }
+  return _gunzipIsolatePool.withResource(() => _gzipDecodeInIsolate(dataGz));
+}
+
+Future<List<int>> _gzipDecodeInIsolate(List<int> dataGz) =>
+    Isolate.run(() => gzip.decode(dataGz));

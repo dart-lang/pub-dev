@@ -11,7 +11,6 @@ import 'package:crypto/crypto.dart';
 import 'package:googleapis/cloudkms/v1.dart' as kms;
 import 'package:googleapis_auth/auth_io.dart' as auth;
 import 'package:googleapis_auth/googleapis_auth.dart';
-import 'package:http/http.dart' as http;
 import 'package:retry/retry.dart';
 import 'package:shelf/shelf.dart' as shelf;
 import 'package:shelf/shelf_io.dart';
@@ -46,6 +45,23 @@ void log(String message, {Severity severity = Severity.notice}) {
 bool isTesting = Platform.environment['IMAGE_PROXY_TESTING'] == 'true';
 
 Duration timeoutDelay = Duration(seconds: isTesting ? 1 : 8);
+
+const String _successCacheControl =
+    'public, max-age=3600, stale-while-revalidate=300';
+const String _upstreamErrorCacheControl = 'public, max-age=300';
+const String _malformedPathCacheControl = 'public, max-age=3600';
+const String _expiredUrlCacheControl = 'public, max-age=86400';
+
+Map<String, String> _responseHeaders({
+  String? cacheControl,
+  String? contentType,
+  String? contentEncoding,
+}) => {
+  'Cache-Control': ?cacheControl,
+  'content-type': ?contentType,
+  'content-encoding': ?contentEncoding,
+  ...securityHeaders,
+};
 
 /// The keys we currently allow the url to be signed with.
 Map<int, Uint8List> _allowedKeys = {};
@@ -148,49 +164,63 @@ final maxImageSize = 1024 * 1024 * 10; // At most 10 MB.
 
 Future<shelf.Response> handler(shelf.Request request) async {
   try {
-    if (request.method != 'GET') {
-      return shelf.Response.notFound(
-        'Unsupported method',
-        headers: securityHeaders,
+    if (request.method != 'GET' && request.method != 'HEAD') {
+      return shelf.Response(
+        HttpStatus.methodNotAllowed,
+        body: 'Unsupported method',
+        headers: {
+          'Allow': 'GET, HEAD',
+          ..._responseHeaders(cacheControl: 'no-store'),
+        },
       );
     }
     final segments = request.url.pathSegments;
     if (segments.length != 3) {
-      return shelf.Response.badRequest(
-        body:
-            'malformed request, ${segments.length} should be of the form <base64(hmac(url,daily_secret))>/<date>/<urlencode(url)>',
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        'malformed request, ${segments.length} should be of the form <base64(hmac(url,daily_secret))>/<date>/<urlencode(url)>',
+        headers: _responseHeaders(cacheControl: _malformedPathCacheControl),
       );
     }
     final Uint8List signature;
     try {
       signature = base64Decode(segments[0]);
     } on FormatException catch (_) {
-      return shelf.Response.badRequest(
-        body: 'malformed request, could not decode mac signature',
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        'malformed request, could not decode mac signature',
+        headers: _responseHeaders(cacheControl: _malformedPathCacheControl),
       );
     }
     final date = int.tryParse(segments[1]);
     if (date == null) {
-      return shelf.Response.badRequest(
-        body: 'malformed request, missing date',
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        'malformed request, missing date',
+        headers: _responseHeaders(cacheControl: _malformedPathCacheControl),
       );
     }
-    final secret = (await allowedKeys)[date];
+    final keys = await allowedKeys;
+    final secret = keys[date];
     if (secret == null) {
+      if (keys.isNotEmpty) {
+        final earliestAllowedDate = keys.keys.reduce((a, b) => a < b ? a : b);
+        if (date < earliestAllowedDate) {
+          return shelf.Response(
+            HttpStatus.gone,
+            body: 'malformed request, proxy url expired',
+            headers: _responseHeaders(cacheControl: _expiredUrlCacheControl),
+          );
+        }
+      }
       return shelf.Response.badRequest(
         body: 'malformed request, proxy url expired',
-        headers: securityHeaders,
+        headers: _responseHeaders(cacheControl: 'no-store'),
       );
     }
 
     final imageUrl = segments[2];
     if (imageUrl.length > 1024) {
-      return shelf.Response.badRequest(
-        body: 'proxied url too long',
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        'proxied url too long',
+        headers: _responseHeaders(cacheControl: _malformedPathCacheControl),
       );
     }
     final imageUrlBytes = utf8.encode(imageUrl);
@@ -202,28 +232,15 @@ Future<shelf.Response> handler(shelf.Request request) async {
     try {
       parsedImageUrl = Uri.parse(imageUrl);
     } on FormatException catch (e) {
-      return shelf.Response.badRequest(
-        body: 'Malformed proxied url $e',
-        headers: securityHeaders,
-      );
-    }
-    if (!(parsedImageUrl.isScheme('http') ||
-        parsedImageUrl.isScheme('https'))) {
-      return shelf.Response.badRequest(
-        body: 'Can only proxy http and https urls',
-        headers: securityHeaders,
-      );
-    }
-    if (!parsedImageUrl.isAbsolute) {
-      return shelf.Response.badRequest(
-        body: 'Can only proxy absolute urls',
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        'Malformed proxied url $e',
+        headers: _responseHeaders(cacheControl: _malformedPathCacheControl),
       );
     }
     if (!(await _isAllowedDestination(parsedImageUrl))) {
-      return shelf.Response.badRequest(
-        body: 'Prohibited proxied destination url',
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        'Prohibited proxied destination url',
+        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
       );
     }
 
@@ -258,7 +275,12 @@ Future<shelf.Response> handler(shelf.Request request) async {
           if (location == null) {
             throw RedirectException('No location header in redirect.');
           }
-          final redirectUrl = url.resolve(location);
+          final Uri redirectUrl;
+          try {
+            redirectUrl = url.resolve(location);
+          } on FormatException {
+            throw RedirectException('Malformed redirect location.');
+          }
           if (!(await _isAllowedDestination(redirectUrl))) {
             throw RedirectException('Prohibited redirect destination url.');
           }
@@ -270,6 +292,8 @@ Future<shelf.Response> handler(shelf.Request request) async {
         switch (response.statusCode) {
           case final int statusCode && >= 500 && < 600:
             throw ServerSideException(statusCode: statusCode);
+          case final int statusCode && >= 400 && < 500:
+            throw ClientSideException(statusCode: statusCode);
           case final int statusCode && >= 300 && < 400:
             throw ServerSideException(statusCode: statusCode);
         }
@@ -309,53 +333,67 @@ Future<shelf.Response> handler(shelf.Request request) async {
         () => makeRequest(parsedImageUrl),
         retryIf: (e) =>
             e is SocketException ||
-            e is http.ClientException ||
+            e is HttpException ||
             e is ServerSideException,
       );
 
       return shelf.Response(
         statusCode,
         body: body,
-        headers: {
-          'Cache-control': 'max-age=3600, public',
-          'content-type': ?contentType,
-          'content-encoding': ?contentEncoding,
-          ...securityHeaders,
-        },
+        headers: _responseHeaders(
+          cacheControl: _successCacheControl,
+          contentType: contentType,
+          contentEncoding: contentEncoding,
+        ),
       );
     } on TooLargeException {
-      return shelf.Response.badRequest(
-        body: 'Image too large',
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        'Image too large',
+        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
       );
     } on RedirectException catch (e) {
-      return shelf.Response.badRequest(
-        body: e.message,
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        e.message,
+        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
       );
     } on RequestTimeoutException catch (e) {
-      return shelf.Response.badRequest(
-        body: e.message,
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        e.message,
+        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
       );
     } on ServerSideException catch (e) {
-      return shelf.Response.badRequest(
-        body: 'Failed to retrieve image. Status code ${e.statusCode}',
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        'Failed to retrieve image. Status code ${e.statusCode}',
+        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
       );
-    } on http.ClientException catch (e) {
-      return shelf.Response.badRequest(
-        body: 'Failed to retrieve image. ${e.message}',
-        headers: securityHeaders,
+    } on ClientSideException catch (e) {
+      return shelf.Response.notFound(
+        'Failed to retrieve image. Status code ${e.statusCode}',
+        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
+      );
+    } on TlsException catch (e) {
+      return shelf.Response.notFound(
+        'Failed to retrieve image. TLS error: ${e.message}',
+        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
+      );
+    } on HttpException catch (e) {
+      return shelf.Response.notFound(
+        'Failed to retrieve image. ${e.message}',
+        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
       );
     } on SocketException catch (e) {
-      return shelf.Response.badRequest(
-        body: 'Failed to retrieve image. ${e.message}',
-        headers: securityHeaders,
+      return shelf.Response.notFound(
+        'Failed to retrieve image. ${e.message}',
+        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
+      );
+    } on IOException {
+      return shelf.Response.notFound(
+        'Failed to retrieve image.',
+        headers: _responseHeaders(cacheControl: _upstreamErrorCacheControl),
       );
     }
   } catch (e, st) {
-    stderr.writeln('Uncaught error: $e $st');
+    log('Uncaught error: $e\n$st', severity: Severity.error);
     return shelf.Response.internalServerError(
       body: 'Failed to retrieve image. Internal error.',
       headers: securityHeaders,
@@ -386,6 +424,11 @@ class ServerSideException implements Exception {
   ServerSideException({required this.statusCode});
 }
 
+final class ClientSideException implements Exception {
+  final int statusCode;
+  ClientSideException({required this.statusCode});
+}
+
 class RedirectException implements Exception {
   String message;
   RedirectException(this.message);
@@ -414,14 +457,15 @@ Future<Uint8List> readAllBytes(Stream<List<int>> stream, int maxBytes) async {
 
 /// Verifies whether [url] is a safe destination for proxying.
 ///
-/// Preconditions:
-/// - [url] must be an absolute HTTP or HTTPS URI.
-///
 /// Checks performed:
-/// 1. Rejects internal hostnames such as `metadata.google.internal`, `.internal` suffixes,
+/// 1. Requires `http` or `https` URLs with a non-empty authority, a valid TCP
+///    port (`1..65535`), and no `%` or trailing dot in the hostname (e.g.
+///    `img.shields.io.` or `metadata.google.internal.`). URL fragments (such as
+///    `#gh-dark-mode-only`) are permitted.
+/// 2. Rejects internal hostnames such as `metadata.google.internal`, `.internal` suffixes,
 ///    `.local` suffixes (mDNS), and cloud metadata IP string `169.254.169.254`.
-/// 2. Rejects `localhost` and `.localhost` hostnames unless isTesting is enabled.
-/// 3. Resolves the host of [url] via DNS and rejects the destination if any resolved IP address
+/// 3. Rejects `localhost` and `.localhost` hostnames unless isTesting is enabled.
+/// 4. Resolves the host of [url] via DNS and rejects the destination if any resolved IP address
 ///    matches [isProhibitedAddress]. When isTesting is `true`, loopback IP addresses
 ///    are permitted so unit tests can run against local test servers.
 ///
@@ -431,10 +475,16 @@ Future<bool> _isAllowedDestination(Uri url) async {
   if (!(url.isScheme('http') || url.isScheme('https'))) {
     return false;
   }
-  if (!url.isAbsolute) {
+  if (!url.hasAuthority) {
+    return false;
+  }
+  if (url.port <= 0 || url.port > 65535) {
     return false;
   }
   final host = url.host.toLowerCase();
+  if (host.isEmpty || host.endsWith('.') || host.contains('%')) {
+    return false;
+  }
   if (host == 'metadata.google.internal' ||
       host.endsWith('.internal') ||
       host.endsWith('.local') ||

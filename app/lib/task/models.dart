@@ -2,7 +2,6 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'dart:convert' show json;
 import 'dart:math';
 
 import 'package:clock/clock.dart';
@@ -11,7 +10,6 @@ import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/shared/utils.dart';
 import 'package:pub_semver/pub_semver.dart';
 
-import '../shared/datastore.dart' as db;
 import '../shared/versions.dart' as shared_versions;
 
 part 'models.g.dart';
@@ -21,23 +19,19 @@ part 'models.g.dart';
 /// We periodically re-analyze all packages to ensure eventual consistency.
 const taskRetriggerInterval = Duration(days: 31);
 
-/// Time before an analysis/dartdoc task for a given package/version is will
-/// piggyback on the sandbox used for analysis of another version of the same
-/// package.
-const minTaskRetriggerInterval = Duration(days: 21);
-
 /// Minimum time before a dependency change can trigger a new analysis/dartdoc
 /// for a given package/version.
 ///
 /// When a dependency of a package is updated, the `lastDependencyChanged` will
-/// be updated, and when then analysis of a version is older than
+/// be updated, and when the analysis of a version is older than
 /// [taskDependencyRetriggerCoolOff] the version will be scheduled for analysis.
 /// Hence, this limits how frequently we schedule if dependencies are updated
 /// frequently.
 ///
 /// Notice, that if we are scheduling a task for analysis for some other reason
-/// any package versions not updated before `lastDependencyChanged` will also
-/// be scheduled, by piggybacking on the same sandbox / task / instance.
+/// any version scheduled before `lastDependencyChanged` and more than
+/// [taskDependencyRetriggerCoolOff] ago will also be scheduled, by piggybacking
+/// on the same sandbox / task / instance.
 const taskDependencyRetriggerCoolOff = Duration(hours: 24);
 
 /// Maximum number of times an analysis/dartdoc task should be retried for a
@@ -51,15 +45,8 @@ const taskRetryLimit = 3;
 ///  * If `secretToken` used for authorization has expired.
 const maxTaskExecutionTime = Duration(hours: 3);
 
-/// Cloud Datastore does support `DateTime(0)`.
-///
-/// This is undocumented, but Cloud Datastore does not support timestamps
-/// earlier than "0001-01-01T00:00:00Z". This limitation is given for protobuf,
-/// so one can guess that this limitation applied to GRPC based APIs, see:
-/// https://developers.google.com/protocol-buffers/docs/reference/google.protobuf#google.protobuf.Timestamp
-///
-/// For this reason we'll not use `DateTime(0)` and instead use
-/// [initialTimestamp] to indicate that something has never happened before.
+/// Timestamp (Unix epoch) used to indicate that something has never happened
+/// before.
 final initialTimestamp = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
 
 /// Delay before scheduling a fail analysis/dartdoc task again.
@@ -97,9 +84,9 @@ DateTime derivePendingAt({
 /// Return a list of pending versions for this package.
 ///
 /// When scheduling analysis of a package we piggyback along versions that
-/// are going to be pending soon too. Hence, we return a version if:
-///   * `now - scheduled > 21 days`,
-///   * `lastDependencyChanged > scheduled`, or,
+/// are already pending too. Hence, we return a version if:
+///   * `now - scheduled > 31 days`,
+///   * `lastDependencyChanged > scheduled && now - scheduled > 24 hours`, or,
 ///   * `attempts > 0 && attempts < 3 && now - scheduled > 3 hours * attempts^2`
 List<String> derivePendingVersions({
   required Map<String, PackageVersionStateInfo> versions,
@@ -113,10 +100,14 @@ List<String> derivePendingVersions({
       .where(
         // NOTE: Any changes here must be reflected in [derivePendingAt]
         (e) =>
-            // If scheduled more than 21 days ago
-            timeSince(e.value.scheduled) > minTaskRetriggerInterval ||
-            // If a dependency has changed since it was last scheduled
-            lastDependencyChanged.isAfter(e.value.scheduled) ||
+            // If scheduled more than 31 days ago
+            timeSince(e.value.scheduled) > taskRetriggerInterval ||
+            // If a dependency has changed since it was last scheduled, and
+            // the cool-off period has passed (this also prevents re-scheduling
+            // a version that is still running).
+            (lastDependencyChanged.isAfter(e.value.scheduled) &&
+                timeSince(e.value.scheduled) >
+                    taskDependencyRetriggerCoolOff) ||
             // If:
             //  - attempts > 0 (analysis is not done, and has been started)
             //  - no more than 3 attempts have been done,
@@ -163,10 +154,19 @@ List<String> derivePendingVersions({
   return list.map((s) => s.toString()).toList();
 }
 
-extension TaskStateExt on Task {
-  /// Returns true if the current [Task] instance is new, no version analysis
-  /// has not completed yet (with neither success nor failure).
-  bool get hasNeverFinished => finished == initialTimestamp;
+extension TaskVersionRowExt on TaskVersion {
+  /// The [PackageVersionStateInfo] view of this row.
+  PackageVersionStateInfo get asPackageVersionStateInfo =>
+      PackageVersionStateInfo(
+        scheduled: scheduledAt,
+        attempts: attempts,
+        zone: workerZone,
+        instance: workerInstance,
+        secretToken: workerToken,
+        docs: hasDocs,
+        pana: hasPana,
+        finished: isFinished,
+      );
 }
 
 /// State of a given `version` within a [Task].
@@ -352,40 +352,6 @@ class PackageVersionStateInfo {
   }
 }
 
-/// A [db.Property] encoding a Map from version to [PackageVersionStateInfo] as JSON.
-class PackageVersionStateMapProperty extends db.Property {
-  const PackageVersionStateMapProperty({
-    super.propertyName,
-    super.required = false,
-  }) : super(indexed: false);
-
-  @override
-  Object? encodeValue(
-    db.ModelDB mdb,
-    Object? value, {
-    bool forComparison = false,
-  }) => json.encode(
-    (value as Map<String, PackageVersionStateInfo>).map(
-      (version, state) =>
-          MapEntry(version, _$PackageVersionStateInfoToJson(state)),
-    ),
-  );
-
-  @override
-  Object? decodePrimitiveValue(db.ModelDB mdb, Object? value) =>
-      (json.decode(value as String) as Map<String, dynamic>).map(
-        (version, state) => MapEntry(
-          version,
-          _$PackageVersionStateInfoFromJson(state as Map<String, dynamic>),
-        ),
-      );
-
-  @override
-  bool validate(db.ModelDB mdb, Object? value) =>
-      super.validate(mdb, value) &&
-      (value == null || value is Map<String, PackageVersionStateInfo>);
-}
-
 /// Status for a package.
 @JsonSerializable()
 class PackageStateInfo {
@@ -418,6 +384,30 @@ class PackageStateInfo {
   Map<String, dynamic> toJson() => _$PackageStateInfoToJson(this);
 }
 
+@JsonSerializable()
+class FinishedTaskVersion {
+  final String version;
+  final bool hasDocs;
+
+  FinishedTaskVersion({required this.version, required this.hasDocs});
+
+  factory FinishedTaskVersion.fromJson(Map<String, dynamic> m) =>
+      _$FinishedTaskVersionFromJson(m);
+  Map<String, dynamic> toJson() => _$FinishedTaskVersionToJson(this);
+}
+
+/// Finished versions of a package, as stored in the cache.
+@JsonSerializable()
+class FinishedTaskVersions {
+  final List<FinishedTaskVersion> versions;
+
+  FinishedTaskVersions({required this.versions});
+
+  factory FinishedTaskVersions.fromJson(Map<String, dynamic> m) =>
+      _$FinishedTaskVersionsFromJson(m);
+  Map<String, dynamic> toJson() => _$FinishedTaskVersionsToJson(this);
+}
+
 enum PackageVersionStatus {
   pending,
   running,
@@ -435,47 +425,15 @@ enum PackageVersionStatus {
 /// Tracks a token that was removed from the [Task], but a worker
 /// may still use it to report a completed task. Such workers may recieve
 /// an error code that says they shouldn't really panic on the rejection.
-@JsonSerializable()
 class AbortedTokenInfo {
   final String token;
   final DateTime expires;
 
   AbortedTokenInfo({required this.token, required this.expires});
 
-  factory AbortedTokenInfo.fromJson(Map<String, dynamic> m) =>
-      _$AbortedTokenInfoFromJson(m);
-  Map<String, dynamic> toJson() => _$AbortedTokenInfoToJson(this);
-
   bool get isNotExpired => clock.now().isBefore(expires);
 
   bool isAuthorized(String token) {
     return fixedTimeEquals(this.token, token) && isNotExpired;
   }
-}
-
-/// A [db.Property] encoding a List os [AbortedTokenInfo] as JSON.
-class AbortedTokenListProperty extends db.Property {
-  const AbortedTokenListProperty({super.propertyName, super.required = false})
-    : super(indexed: false);
-
-  @override
-  Object? encodeValue(
-    db.ModelDB mdb,
-    Object? value, {
-    bool forComparison = false,
-  }) => json.encode(
-    (value as List<AbortedTokenInfo>?)?.map((e) => e.toJson()).toList(),
-  );
-
-  @override
-  Object? decodePrimitiveValue(db.ModelDB mdb, Object? value) => value == null
-      ? null
-      : (json.decode(value as String) as List?)
-            ?.map((e) => AbortedTokenInfo.fromJson(e as Map<String, dynamic>))
-            .toList();
-
-  @override
-  bool validate(db.ModelDB mdb, Object? value) =>
-      super.validate(mdb, value) &&
-      (value == null || value is List<AbortedTokenInfo>);
 }

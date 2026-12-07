@@ -5,9 +5,9 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:appengine/appengine.dart';
 import 'package:gcloud/service_scope.dart';
 import 'package:logging/logging.dart';
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 import 'package:pub_dev/frontend/handlers/cache_control.dart';
 import 'package:pub_dev/frontend/templates/misc.dart';
@@ -25,6 +25,7 @@ import '../service/csp/default_csp.dart';
 
 import 'exceptions.dart';
 import 'handlers.dart';
+import 'utils.dart';
 
 // The .dev top-level domain is included on the HSTS preload list, making HTTPS
 // required on all connections to .dev websites and pages without needing
@@ -37,34 +38,25 @@ Future<void> runHandler(
   Logger logger,
   shelf.Handler handler, {
   bool sanitize = false,
-  int port = 8080,
+  int? port,
   Future<void> Function()? processTerminationSignal,
 }) async {
+  port ??= envConfig.port;
   handler = wrapHandler(logger, handler, sanitize: sanitize);
-  if (envConfig.isRunningInAppengine) {
-    await runAppEngine(
-      (HttpRequest request) {
-        shelf_io.handleRequest(request, handler);
-      },
-      shared: true,
-      port: port,
-    );
-  } else {
-    final server = await shelf_io.serve(
-      (request) async {
-        final rs = await fork(() async {
-          return await handler(request);
-        });
-        return rs as shelf.Response;
-      },
-      InternetAddress.anyIPv4,
-      port,
-      shared: true,
-    );
-    processTerminationSignal ??= waitForProcessSignalTermination;
-    await processTerminationSignal();
-    await server.close();
-  }
+  final server = await shelf_io.serve(
+    (request) async {
+      final rs = await fork(() async {
+        return await handler(request);
+      });
+      return rs as shelf.Response;
+    },
+    InternetAddress.anyIPv4,
+    port,
+    shared: true,
+  );
+  processTerminationSignal ??= waitForProcessSignalTermination;
+  await processTerminationSignal();
+  await server.close();
 }
 
 /// Wraps the app handler with useful wrappers.
@@ -76,7 +68,7 @@ shelf.Handler wrapHandler(
   // Handlers wrap other handlers, and they are called in the revers order of
   // their wrapping. Read this list from the bottom and go up to get the real
   // execution order.
-  handler = _redirectLoopDetectorWrapper(logger, handler);
+  handler = redirectLoopDetectorWrapper(logger, handler);
   handler = _cspHeaderWrapper(handler);
   handler = _userAuthWrapper(handler);
   handler = _requestContextWrapper(handler);
@@ -88,8 +80,9 @@ shelf.Handler wrapHandler(
   return handler;
 }
 
-/// Detects simple redirect loop and emits a log message on it.
-shelf.Handler _redirectLoopDetectorWrapper(
+/// Detects simple redirect loops and emits a log message on them.
+@visibleForTesting
+shelf.Handler redirectLoopDetectorWrapper(
   Logger logger,
   shelf.Handler handler,
 ) {
@@ -114,27 +107,30 @@ shelf.Handler _redirectLoopDetectorWrapper(
         );
       }
 
-      // exact match
-      if (request.requestedUri == uri) {
+      final requestUri = _normalizeRedirectUri(request.requestedUri);
+      final targetUri = _normalizeRedirectUri(
+        request.requestedUri.resolveUri(uri),
+      );
+      if (requestUri == targetUri) {
         logger.shout(
           'Redirect loop detected.',
-          Exception('Redirect loop detected (rq: ${request.requestedUri}).'),
-        );
-        return rs;
-      }
-
-      // path + querystring match
-      if (uri.toString().startsWith(uri.path) &&
-          request.requestedUri.toString().endsWith(uri.toString())) {
-        logger.shout(
-          'Redirect loop detected.',
-          Exception('Redirect loop detected (rq: ${request.requestedUri}).'),
+          Exception(
+            'Redirect loop detected (rq: ${request.requestedUri}, location: $location).',
+          ),
         );
         return rs;
       }
     }
     return rs;
   };
+}
+
+Uri _normalizeRedirectUri(Uri uri) {
+  final normalized = uri.removeFragment();
+  if (normalized.hasAuthority && normalized.path.isEmpty) {
+    return normalized.replace(path: '/');
+  }
+  return normalized;
 }
 
 /// Populates [requestContext] with the extracted request attributes.
@@ -172,59 +168,68 @@ shelf.Handler _cspHeaderWrapper(shelf.Handler handler) {
   };
 }
 
+/// Wraps [handler] to bind the request's Cloud Trace ID via [withTraceId],
+/// log request start and completion (excluding `/liveness_check` and
+/// `/readiness_check`), and render HTML error responses for
+/// [ResponseException]s and uncaught errors.
 shelf.Handler _logRequestWrapper(Logger logger, shelf.Handler handler) {
   return (shelf.Request request) async {
-    final isLiveness = request.requestedUri.path == '/liveness_check';
-    final isReadiness = request.requestedUri.path == '/readiness_check';
-    final shouldLog = !(isLiveness || isReadiness);
-    if (shouldLog) {
-      logger.info('Handling request: ${request.requestedUri}');
-    }
-    try {
-      return await handler(request);
-    } on ResponseException catch (e) {
+    final traceId = extractCloudTraceId(
+      request.headers[cloudTraceContextHeader],
+    );
+    return await withTraceId(traceId, () async {
+      final isLiveness = request.requestedUri.path == '/liveness_check';
+      final isReadiness = request.requestedUri.path == '/readiness_check';
+      final shouldLog = !(isLiveness || isReadiness);
       if (shouldLog) {
-        logger.info('Caught response exception: $e');
+        logger.info('Handling request: ${request.requestedUri}');
       }
-      final content = d.fragment([
-        d.h1(text: 'Error: ${e.code}'),
-        d.codeSnippet(language: 'text', text: e.message),
-      ]);
-      return htmlResponse(
-        renderLayoutPage(
+      try {
+        return await handler(request);
+      } on ResponseException catch (e) {
+        if (shouldLog) {
+          logger.info('Caught response exception: $e');
+        }
+        final content = d.fragment([
+          d.h1(text: 'Error: ${e.code}'),
+          d.codeSnippet(language: 'text', text: e.message),
+        ]);
+        return htmlResponse(
+          renderLayoutPage(
+            PageType.package,
+            content,
+            title: 'Error ${e.code}',
+            noIndex: true,
+          ),
+          status: e.status,
+          headers: e.headers,
+        );
+      } catch (error, st) {
+        logger.severe('Request handler failed', error, Trace.from(st));
+
+        final title = 'Pub is not feeling well';
+        Map<String, String>? debugHeaders;
+        if (traceId != null) {
+          debugHeaders = {'package-site-request-id': traceId};
+        }
+
+        final content = renderLayoutPage(
           PageType.package,
-          content,
-          title: 'Error ${e.code}',
-          noIndex: true,
-        ),
-        status: e.status,
-        headers: e.headers,
-      );
-    } catch (error, st) {
-      logger.severe('Request handler failed', error, Trace.from(st));
-
-      final title = 'Pub is not feeling well';
-      Map<String, String>? debugHeaders;
-      if (context.traceId != null) {
-        debugHeaders = {'package-site-request-id': context.traceId!};
-      }
-
-      final content = renderLayoutPage(
-        PageType.package,
-        renderFatalError(
+          renderFatalError(
+            title: title,
+            requestedUri: request.requestedUri,
+            traceId: traceId,
+          ),
           title: title,
-          requestedUri: request.requestedUri,
-          traceId: context.traceId,
-        ),
-        title: title,
-        noIndex: true,
-      );
-      return htmlResponse(content, status: 500, headers: debugHeaders);
-    } finally {
-      if (shouldLog) {
-        logger.info('Request handler done.');
+          noIndex: true,
+        );
+        return htmlResponse(content, status: 500, headers: debugHeaders);
+      } finally {
+        if (shouldLog) {
+          logger.info('Request handler done.');
+        }
       }
-    }
+    });
   };
 }
 
@@ -259,19 +264,18 @@ shelf.Handler _userAuthWrapper(shelf.Handler handler) {
   };
 }
 
-/// In production environment (as defined by appengine's [context] variable):
+/// When not running locally (as defined by `envConfig.isRunningLocally`):
 /// - redirects non-https requests to https
 /// - adds Strict-Transport-Security response header (HSTS)
 shelf.Handler _httpsWrapper(shelf.Handler handler) {
   return (shelf.Request request) async {
-    if (context.isProductionEnvironment &&
-        request.requestedUri.scheme != 'https') {
+    if (!envConfig.isRunningLocally && request.requestedUri.scheme != 'https') {
       final secureUri = request.requestedUri.replace(scheme: 'https');
       return shelf.Response.seeOther(secureUri);
     }
 
     shelf.Response rs = await handler(request);
-    if (context.isProductionEnvironment) {
+    if (!envConfig.isRunningLocally) {
       rs = rs.change(
         headers: {
           'strict-transport-security':

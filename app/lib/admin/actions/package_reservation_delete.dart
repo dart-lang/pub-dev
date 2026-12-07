@@ -2,8 +2,8 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/package/backend.dart';
-import 'package:pub_dev/shared/datastore.dart';
 import 'package:pub_dev/shared/redis_cache.dart';
 
 import 'actions.dart';
@@ -27,7 +27,7 @@ Deletes a ReservedPackage entity, allowing the package name use by any user.
       throw NotFoundException('ReservedPackage `$package` does not exist.');
     }
 
-    await dbService.commit(deletes: [rp.key]);
+    await packageBackend.deleteReservedPackage(rp.name);
     await cache.reservedPackagePrefixes().purge();
 
     return {

@@ -45,7 +45,12 @@ void main() {
     testWithProfile(
       'link to search page',
       fn: () async {
-        final rs = await issueGet('/not-oxygen');
+        final rs = await issueGet(
+          '/not-oxygen',
+          headers: {
+            'X-Cloud-Trace-Context': '0123456789abcdef0123456789abcdef/123;o=1',
+          },
+        );
         await expectHtmlResponse(
           rs,
           status: 404,
@@ -84,6 +89,35 @@ void main() {
         expect(
           rs.headers['content-security-policy'],
           contains('report-uri /api/csp-report'),
+        );
+        final body = await expectHtmlResponse(
+          rs,
+          present: [
+            '<meta name="color-scheme" content="light dark"/>',
+            RegExp(
+              r'<script src="/static/hash-[^"]+/js/dark-init\.js"></script>',
+            ),
+          ],
+        );
+        expect(
+          body.indexOf('/js/dark-init.js'),
+          lessThan(body.indexOf('</head>')),
+        );
+      },
+    );
+
+    testWithProfile(
+      'force-experimental-dark sets dark-theme on html element',
+      testProfile: emptyProfile,
+      fn: () async {
+        final rs = await issueGet('/?force-experimental-dark=1');
+        await expectHtmlResponse(
+          rs,
+          present: [
+            '<html class="dark-theme" lang="en-us">',
+            '<body class="page-landing">',
+          ],
+          absent: ['light-theme'],
         );
       },
     );

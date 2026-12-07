@@ -13,7 +13,8 @@ import 'package:pub_dev/account/backend.dart';
 import 'package:pub_dev/account/models.dart';
 import 'package:pub_dev/admin/backend.dart';
 import 'package:pub_dev/audit/backend.dart';
-import 'package:pub_dev/audit/models.dart';
+import 'package:pub_dev/database/database.dart';
+import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/fake/backend/fake_pub_worker.dart';
 import 'package:pub_dev/frontend/handlers/pubapi.client.dart';
@@ -26,7 +27,9 @@ import 'package:pub_dev/service/async_queue/async_queue.dart';
 import 'package:pub_dev/shared/exceptions.dart';
 import 'package:pub_semver/pub_semver.dart';
 import 'package:test/test.dart';
+import 'package:typed_sql/typed_sql.dart' hide AuthenticationException;
 
+import '../database/package_sql_utils.dart';
 import '../shared/handlers_test_utils.dart';
 import '../shared/test_models.dart';
 import '../shared/test_services.dart';
@@ -228,6 +231,7 @@ void main() {
           // package is no longer visible
           final pkgAfterMarked = await dbService.lookupOrNull<Package>(pkgKey);
           expect(pkgAfterMarked!.isVisible, false);
+          await expectPackageInSqlMatchesDatastore('oxygen');
           final archiveAfterMarked = await packageBackend
               .getExportedArchiveInfo('oxygen', '1.2.0');
           expect(archiveAfterMarked, isNull);
@@ -255,6 +259,7 @@ void main() {
             pkgKey,
           );
           expect(pkgAfterReverted!.isVisible, true);
+          await expectPackageInSqlMatchesDatastore('oxygen');
           final archiveAfterReverted = await packageBackend
               .getExportedArchiveInfo('oxygen', '1.2.0');
           expect(archiveAfterReverted, isNotNull);
@@ -310,14 +315,7 @@ void main() {
             expect(like, isNotNull);
           });
 
-          final moderatedPkgKey = dbService.emptyKey.append(
-            ModeratedPackage,
-            id: 'oxygen',
-          );
-          var moderatedPkg = await dbService.lookupOrNull<ModeratedPackage>(
-            moderatedPkgKey,
-          );
-          expect(moderatedPkg, isNull);
+          expect(await packageBackend.lookupPackageTombstone('oxygen'), isNull);
 
           final timeBeforeRemoval = clock.now().toUtc();
           final rs = await client.adminInvokeAction(
@@ -341,6 +339,7 @@ void main() {
           // checks after actual removal
           final pkgAfterRemoval = await dbService.lookupOrNull<Package>(pkgKey);
           expect(pkgAfterRemoval, isNull);
+          await expectPackageInSqlMatchesDatastore('oxygen');
 
           final versionsAfterRemoval = await versionsQuery.run().toList();
           expect(versionsAfterRemoval, isEmpty);
@@ -348,15 +347,15 @@ void main() {
           final likeAfterRemoval = await dbService.lookupOrNull<Like>(likeKey);
           expect(likeAfterRemoval, isNull);
 
-          moderatedPkg = await dbService.lookupValue<ModeratedPackage>(
-            moderatedPkgKey,
+          final row = await primaryDatabase.withRetry(
+            (db) => db.packageTombstones.byKey('oxygen').fetch(),
           );
-          expect(moderatedPkg, isNotNull);
-          expect(moderatedPkg.name, package.name);
-          expect(moderatedPkg.moderated.isAfter(timeBeforeRemoval), isTrue);
-          expect(moderatedPkg.uploaders, package.uploaders);
-          expect(moderatedPkg.publisherId, package.publisherId);
-          expect(moderatedPkg.versions, ['1.0.0', '1.2.0', '2.0.0-dev']);
+          expect(row, isNotNull);
+          expect(row!.name, 'oxygen');
+          expect(row.moderatedAt.isAfter(timeBeforeRemoval), isTrue);
+          expect(row.publisherId, package.publisherId);
+          expect(row.uploadersJson.value, package.uploaders);
+          expect(row.versionsJson.value, ['1.0.0', '1.2.0', '2.0.0-dev']);
         },
       );
     });
@@ -424,6 +423,7 @@ void main() {
             removeVersion,
           );
           expect(pvAfterMarked!.isVisible, false);
+          await expectPackageInSqlMatchesDatastore('oxygen');
           final archiveAfterMarked = await packageBackend
               .getExportedArchiveInfo('oxygen', removeVersion);
           expect(archiveAfterMarked, isNull);
@@ -525,14 +525,7 @@ void main() {
             expect(like, isNotNull);
           });
 
-          final moderatedPkgKey = dbService.emptyKey.append(
-            ModeratedPackage,
-            id: 'oxygen',
-          );
-          var moderatedPkg = await dbService.lookupOrNull<ModeratedPackage>(
-            moderatedPkgKey,
-          );
-          expect(moderatedPkg, isNull);
+          expect(await packageBackend.lookupPackageTombstone('oxygen'), isNull);
 
           final timeBeforeRemoval = clock.now().toUtc();
           final rs = await client.adminInvokeAction(
@@ -605,14 +598,12 @@ void main() {
               .single;
           expect(versionsAfterRemoval, hasLength(versions.length - 1));
           expect(missingVersion, removeVersion);
+          await expectPackageInSqlMatchesDatastore('oxygen');
 
           final likeAfterRemoval = await dbService.lookupOrNull<Like>(likeKey);
           expect(likeAfterRemoval, isNotNull);
 
-          moderatedPkg = await dbService.lookupOrNull<ModeratedPackage>(
-            moderatedPkgKey,
-          );
-          expect(moderatedPkg, isNull);
+          expect(await packageBackend.lookupPackageTombstone('oxygen'), isNull);
 
           // sanity check that scorecard is being loaded
           final sc2 = await scoreCardBackend.getLatestFinishedScoreCardData(
@@ -657,7 +648,12 @@ void main() {
           expect(publisher.isAbandoned, isTrue);
 
           final members = await dbService
-              .query<PublisherMember>(ancestorKey: publisher.key)
+              .query<PublisherMember>(
+                ancestorKey: dbService.emptyKey.append(
+                  Publisher,
+                  id: 'example.com',
+                ),
+              )
               .run()
               .toList();
           expect(members, isEmpty);
@@ -692,6 +688,7 @@ void main() {
 
           like = await dbService.lookupOrNull<Like>(likeKey);
           expect(like, null);
+          await expectPackageInSqlMatchesDatastore('oxygen');
         },
       );
 
@@ -747,6 +744,7 @@ void main() {
           );
           final r3 = await client.adminGetAssignedTags('oxygen');
           expect(r3.assignedTags, contains('is:featured'));
+          await expectPackageInSqlMatchesDatastore('oxygen');
 
           // Check that we can set is:featured (again)
           await client.adminPostAssignedTags(
@@ -763,6 +761,7 @@ void main() {
           );
           final r5 = await client.adminGetAssignedTags('oxygen');
           expect(r5.assignedTags, isNot(contains('is:featured')));
+          await expectPackageInSqlMatchesDatastore('oxygen');
 
           // Check that we can remove the tag (again).
           await client.adminPostAssignedTags(
@@ -871,31 +870,31 @@ void main() {
             await client.adminAddPackageUploader('oxygen', 'someuser@pub.dev');
 
             final records1 = await auditBackend.listRecordsForPackage('oxygen');
-            final inviteAuditRecord = records1.records.firstWhere(
-              (e) => e.kind == AuditLogRecordKind.uploaderInvited,
-            );
             expect(
-              inviteAuditRecord.summary,
-              '`support@pub.dev` invited `someuser@pub.dev` to be an uploader for package `oxygen`.',
+              records1.records.map((e) => e.summary),
+              contains(
+                '`support@pub.dev` invited `someuser@pub.dev` to be an uploader for package `oxygen`.',
+              ),
             );
 
-            final consentRow = await dbService.query<Consent>().run().single;
-            expect(consentRow.args, ['oxygen']);
+            final consentRow = (await primaryDatabase.withRetry(
+              (db) => db.consents.fetch(),
+            )).single;
+            expect(consentRow.argsJson.value, ['oxygen']);
 
             await (await createFakeAuthPubApiClient(
               email: 'someuser@pub.dev',
             )).resolveConsent(
-              consentRow.consentId,
+              consentRow.id,
               account_api.ConsentResult(granted: true),
             );
 
             final records2 = await auditBackend.listRecordsForPackage('oxygen');
-            final acceptedAuditRecord = records2.records.firstWhere(
-              (e) => e.kind == AuditLogRecordKind.uploaderInviteAccepted,
-            );
             expect(
-              acceptedAuditRecord.summary,
-              '`someuser@pub.dev` accepted uploader invite for package `oxygen`.',
+              records2.records.map((e) => e.summary),
+              contains(
+                '`someuser@pub.dev` accepted uploader invite for package `oxygen`.',
+              ),
             );
 
             final uploaders = await client.adminGetPackageUploaders('oxygen');
@@ -903,6 +902,7 @@ void main() {
               'admin@pub.dev',
               'someuser@pub.dev',
             });
+            await expectPackageInSqlMatchesDatastore('oxygen');
           },
         );
       });
@@ -976,6 +976,7 @@ void main() {
               'someuser@pub.dev',
             );
             expect(rs.uploaders.single.email, 'user@pub.dev');
+            await expectPackageInSqlMatchesDatastore('oxygen');
           },
         );
 
@@ -988,6 +989,7 @@ void main() {
               'admin@pub.dev',
             );
             expect(rs.uploaders, isEmpty);
+            await expectPackageInSqlMatchesDatastore('oxygen');
           },
         );
       });
@@ -1058,7 +1060,7 @@ void main() {
             '1.0.0',
           );
           expect(v1!.isRetracted, false);
-          expect(v1.retracted, null);
+          expect(v1.retractedAt, null);
           final client = createPubApiClient(authToken: siteAdminToken);
           final rs = await client.adminUpdateVersionOptions(
             'oxygen',
@@ -1070,7 +1072,7 @@ void main() {
             '1.0.0',
           );
           expect(v2!.isRetracted, false);
-          expect(v2.retracted, null);
+          expect(v2.retractedAt, null);
           expect(rs.isRetracted, v2.isRetracted);
         },
       );
@@ -1083,7 +1085,7 @@ void main() {
             '1.0.0',
           );
           expect(v1!.isRetracted, false);
-          expect(v1.retracted, null);
+          expect(v1.retractedAt, null);
           final client = createPubApiClient(authToken: siteAdminToken);
 
           // retract
@@ -1097,7 +1099,7 @@ void main() {
             '1.0.0',
           );
           expect(v2!.isRetracted, true);
-          expect(v2.retracted, isNotNull);
+          expect(v2.retractedAt, isNotNull);
           expect(rs1.isRetracted, v2.isRetracted);
 
           // retract again
@@ -1111,7 +1113,7 @@ void main() {
             '1.0.0',
           );
           expect(v3!.isRetracted, true);
-          expect(v3.retracted, v2.retracted);
+          expect(v3.retractedAt, v2.retractedAt);
           expect(rs2.isRetracted, v3.isRetracted);
 
           // revert
@@ -1125,7 +1127,7 @@ void main() {
             '1.0.0',
           );
           expect(v4!.isRetracted, false);
-          expect(v4.retracted, null);
+          expect(v4.retractedAt, null);
           expect(rs3.isRetracted, v4.isRetracted);
         },
       );

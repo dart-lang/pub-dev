@@ -27,8 +27,13 @@ import 'package:crypto/crypto.dart';
 import 'package:meta/meta.dart';
 export 'src/blobindexpair.dart' show BlobIndexPair;
 
-/// Reads a byte slice from the blob.
+/// Reads a byte slice spanning `[start, end)` from the blob.
 typedef BlobSliceReader = Future<Uint8List?> Function(int start, int end);
+
+/// Loads the secondary [HashIndex] block for [subindex] spanning `[start, end)`
+/// in the blob.
+typedef SubindexReader =
+    Future<HashIndex?> Function(int subindex, int start, int end);
 
 /// Builder for creating an indexed-blob by adding files and finally generating
 /// an index.
@@ -208,8 +213,10 @@ final class IndexedBlobBuilder {
     _finished = true;
 
     final blobIdBytes = utf8.encode(blobId);
-    if (blobIdBytes.length > 4096) {
-      throw ArgumentError('`blobId` must not exceed 4096 UTF-8 bytes.');
+    if (blobIdBytes.length > HashIndexHeader._maxBlobIdLength) {
+      throw ArgumentError(
+        '`blobId` must not exceed ${HashIndexHeader._maxBlobIdLength} UTF-8 bytes.',
+      );
     }
 
     if (_entries.isEmpty) {
@@ -425,20 +432,33 @@ final class HashIndex {
 final class BlobIndexReader {
   final HashIndex _hashIndex;
   final BlobSliceReader _readBlob;
+  final SubindexReader? _readSubindex;
 
-  /// Create [BlobIndexReader] from [indexFile] contents, with [readBlob] used to
-  /// fetch byte ranges from the associated blob.
+  /// Creates a [BlobIndexReader] from [indexFile] contents, with [readBlob]
+  /// used to fetch byte ranges from the associated blob and optional
+  /// [readSubindex] used to load or cache secondary [HashIndex] blocks.
   ///
   /// The format of the [indexFile] is internal to [IndexedBlobBuilder] and
   /// [BlobIndexReader], attempts to read/write the format outside of these classes
   /// is unsupported.
-  BlobIndexReader.fromBytes(List<int> indexFile, BlobSliceReader readBlob)
-    : _hashIndex = HashIndex(
-        indexFile is Uint8List ? indexFile : Uint8List.fromList(indexFile),
-      ),
-      _readBlob = readBlob;
+  BlobIndexReader.fromBytes(
+    List<int> indexFile,
+    BlobSliceReader readBlob, {
+    SubindexReader? readSubindex,
+  }) : _hashIndex = HashIndex(
+         indexFile is Uint8List ? indexFile : Uint8List.fromList(indexFile),
+       ),
+       _readBlob = readBlob,
+       _readSubindex = readSubindex;
 
-  BlobIndexReader.from(this._hashIndex, this._readBlob);
+  /// Creates a [BlobIndexReader] from a parsed [_hashIndex], with [_readBlob]
+  /// used to fetch byte ranges from the associated blob and optional
+  /// [readSubindex] used to load or cache secondary [HashIndex] blocks.
+  BlobIndexReader.from(
+    this._hashIndex,
+    this._readBlob, {
+    SubindexReader? readSubindex,
+  }) : _readSubindex = readSubindex;
 
   factory BlobIndexReader.empty() => BlobIndexReader.fromBytes(
     HashIndexHeader.empty(blobId: 'empty').asBytes(),
@@ -453,6 +473,19 @@ final class BlobIndexReader {
 
   bool get hasSubindexes => _hashIndex._subindexCount > 0;
 
+  Future<HashIndex?> _loadSubindex(int subindex) async {
+    final (contentOffset, contentLength) = _hashIndex._getSubindexRecord(
+      subindex,
+    );
+    final end = contentOffset + contentLength;
+    if (_readSubindex case final readSubindex?) {
+      return await readSubindex(subindex, contentOffset, end);
+    }
+    final subindexBytes = await _readBlob(contentOffset, end);
+    if (subindexBytes == null) return null;
+    return HashIndex(subindexBytes);
+  }
+
   /// Looks up [path], automatically resolving subindex blocks when needed.
   ///
   /// Returns a [_FileRange] describing where the file lives in the blob,
@@ -464,16 +497,10 @@ final class BlobIndexReader {
 
     final selectedSubindex = _hashIndex._searchSubindex(hashBytes);
     if (selectedSubindex >= 0) {
-      final (contentOffset, contentLength) = _hashIndex._getSubindexRecord(
-        selectedSubindex,
-      );
-      final subindexBytes = await _readBlob(
-        contentOffset,
-        contentOffset + contentLength,
-      );
-      if (subindexBytes == null) return null;
-      return BlobIndexReader.fromBytes(
-        subindexBytes,
+      final subHashIndex = await _loadSubindex(selectedSubindex);
+      if (subHashIndex == null) return null;
+      return BlobIndexReader.from(
+        subHashIndex,
         _readBlob,
       )._lookupInEntries(path, pathBytes, hashBytes);
     }
@@ -504,7 +531,7 @@ final class BlobIndexReader {
   /// Iterates entries in the main index, then fetches and iterates each
   /// subindex block in turn. For every entry, the blob reader is called once
   /// to read its path bytes; for each subindex block it is called once to load
-  /// the block itself.
+  /// the block itself (via `readSubindex` if supplied, or `readBlob`).
   ///
   /// Paths are yielded in hash order (not lexicographic path order).
   ///
@@ -517,16 +544,9 @@ final class BlobIndexReader {
   Stream<String> listFiles() async* {
     yield* _listEntries();
     for (var i = 0; i < _hashIndex._subindexCount; i++) {
-      final (contentOffset, contentLength) = _hashIndex._getSubindexRecord(i);
-      final subindexBytes = await _readBlob(
-        contentOffset,
-        contentOffset + contentLength,
-      );
-      if (subindexBytes != null) {
-        yield* BlobIndexReader.fromBytes(
-          subindexBytes,
-          _readBlob,
-        )._listEntries();
+      final subHashIndex = await _loadSubindex(i);
+      if (subHashIndex != null) {
+        yield* BlobIndexReader.from(subHashIndex, _readBlob)._listEntries();
       }
     }
   }
@@ -539,9 +559,20 @@ final class BlobIndexReader {
         entryOffset + blockLength,
       );
       if (blockBytes == null) continue;
+      if (blockBytes.length < _pathLengthPrefixSize) {
+        throw FormatException(
+          'Truncated entry block for entry $i (${blockBytes.length} bytes).',
+        );
+      }
       final pathLength = ByteData.sublistView(
         blockBytes,
       ).getUint(_pathLengthPrefixSize, 0);
+      if (blockBytes.length < _pathLengthPrefixSize + pathLength) {
+        throw FormatException(
+          'Truncated entry path for entry $i '
+          '(${blockBytes.length} bytes, need ${_pathLengthPrefixSize + pathLength}).',
+        );
+      }
       final pathBytes = Uint8List.sublistView(blockBytes, 2, 2 + pathLength);
       final computedHash = _hash(_hashIndex._blobIdBytes, pathBytes);
       if (!_hashIndex._verifyEntryHash(i, computedHash)) {
@@ -783,6 +814,8 @@ class HashIndexHeader {
   final int offsetBytes;
   final int contentLengthBytes;
 
+  static const _maxBlobIdLength = 4096;
+
   final int entryCount;
   final int subindexCount;
 
@@ -795,9 +828,11 @@ class HashIndexHeader {
     required this.entryCount,
     required this.subindexCount,
   }) : blobIdBytes = Uint8List.fromList(blobIdBytes) {
-    assert(hashPrefixBytes >= 4);
-    if (blobIdBytes.length > 4096) {
-      throw ArgumentError('blobId must not exceed 4096 UTF-8 bytes.');
+    assert(hashPrefixBytes >= 4 && hashPrefixBytes <= 32);
+    if (blobIdBytes.length > _maxBlobIdLength) {
+      throw ArgumentError(
+        'blobId must not exceed $_maxBlobIdLength UTF-8 bytes.',
+      );
     }
   }
 
@@ -834,15 +869,20 @@ class HashIndexHeader {
     final entryCount = data.getUint32(7);
     final subindexCount = data.getUint32(11);
     final blobIdLength = data.getUint16(15);
+    if (blobIdLength > _maxBlobIdLength) {
+      throw FormatException(
+        'Invalid blobIdLength: $blobIdLength (must be ≤ $_maxBlobIdLength).',
+      );
+    }
     if (bytes.length < 17 + blobIdLength) {
       throw FormatException(
         'Index data too short to contain the blobId '
         '(${bytes.length} bytes, need ${17 + blobIdLength}).',
       );
     }
-    if (hashPrefixBytes < 4) {
+    if (hashPrefixBytes < 4 || hashPrefixBytes > 32) {
       throw FormatException(
-        'Invalid hashPrefixBytes: $hashPrefixBytes (must be ≥ 4).',
+        'Invalid hashPrefixBytes: $hashPrefixBytes (must be between 4 and 32).',
       );
     }
     if (offsetBytes != 2 && offsetBytes != 4 && offsetBytes != 8) {
@@ -858,7 +898,7 @@ class HashIndexHeader {
       );
     }
     final blobIdBytes = bytes.sublist(17, 17 + blobIdLength);
-    return HashIndexHeader(
+    final header = HashIndexHeader(
       version: version,
       blobIdBytes: blobIdBytes,
       hashPrefixBytes: hashPrefixBytes,
@@ -867,6 +907,15 @@ class HashIndexHeader {
       entryCount: entryCount,
       subindexCount: subindexCount,
     );
+    // Verify the buffer covers the header, entry block, and subindex block.
+    final minLength = header.getSubindexOffset(header.subindexCount);
+    if (bytes.length < minLength) {
+      throw FormatException(
+        'Index data too short to contain all records '
+        '(${bytes.length} bytes, need $minLength).',
+      );
+    }
+    return header;
   }
 
   Uint8List asBytes() {

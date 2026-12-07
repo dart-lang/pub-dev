@@ -8,6 +8,7 @@ import 'package:pana/pana.dart';
 import 'package:pub_dev/service/download_counts/download_counts.dart';
 import 'package:pubspec_parse/pubspec_parse.dart' as pubspek;
 
+import '../../../../database/schema.dart';
 import '../../../../package/models.dart';
 import '../../../../package/overrides.dart' show sdkPackageUrls;
 import '../../../../service/topics/models.dart';
@@ -40,7 +41,7 @@ d.Node packageInfoBoxNode({
   final package = data.package;
   final version = data.version;
   d.Node? license;
-  if (data.versionInfo.hasLicense) {
+  if (data.hasLicense) {
     final licenses = data.scoreCard.panaReport?.licenses ?? <License>[];
     if (licenses.isEmpty) {
       licenses.add(License(spdxIdentifier: 'unknown'));
@@ -48,14 +49,14 @@ d.Node packageInfoBoxNode({
     license = _licenseNode(
       licenses: licenses,
       licenseUrl: urls.pkgLicenseUrl(
-        data.package.name!,
+        data.package.name,
         version: data.isLatestStable ? null : data.version.version,
       ),
       isPending: data.toPackageView().isPending,
     );
   }
-  final dependencies = _dependencyListNode(version.pubspec?.dependencies);
-  final topics = _topicsNode(version.pubspec?.canonicalizedTopics);
+  final dependencies = _dependencyListNode(version.pubspec.dependencies);
+  final topics = _topicsNode(version.pubspec.canonicalizedTopics);
 
   final screenshots = data.scoreCard.panaReport?.screenshots;
   String? thumbnailUrl;
@@ -63,15 +64,15 @@ d.Node packageInfoBoxNode({
   final screenshotDescriptions = <String>[];
   if (screenshots != null && screenshots.isNotEmpty) {
     thumbnailUrl = taskBackend.resourceUrl(
-      package.name!,
-      version.version!,
+      package.name,
+      version.version,
       screenshots.first.webp190Thumbnail,
     );
     for (final screenshot in screenshots) {
       screenshotUrls.add(
         taskBackend.resourceUrl(
-          package.name!,
-          version.version!,
+          package.name,
+          version.version,
           screenshot.webpImage,
         ),
       );
@@ -97,7 +98,7 @@ d.Node packageInfoBoxNode({
     _publisher(package.publisherId),
     if (data.weeklyDownloadCounts != null)
       _downloadsChart(data.weeklyDownloadCounts!),
-    _metadata(description: version.pubspec!.description, metaLinks: metaLinks),
+    _metadata(description: version.pubspec.description, metaLinks: metaLinks),
     if (topics != null) _block('Topics', topics),
     if (fundingLinks.isNotEmpty)
       _block(
@@ -112,8 +113,8 @@ d.Node packageInfoBoxNode({
     if (license != null) _block('License', license),
     if (dependencies != null) _block('Dependencies', dependencies),
     _more(
-      package.name!,
-      showImplementsLink: data.version.pubspec?.hasFlutterPlugin ?? false,
+      package.name,
+      showImplementsLink: data.version.pubspec.hasFlutterPlugin,
     ),
   ]);
 }

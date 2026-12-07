@@ -2,13 +2,10 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'package:clock/clock.dart';
-
 import 'package:pub_dev/account/backend.dart';
 import 'package:pub_dev/admin/actions/actions.dart';
 import 'package:pub_dev/audit/models.dart';
-import 'package:pub_dev/publisher/models.dart';
-import 'package:pub_dev/shared/datastore.dart';
+import 'package:pub_dev/publisher/backend.dart';
 
 final publisherCreate = AdminAction(
   name: 'publisher-create',
@@ -42,49 +39,23 @@ This should generally only be done with PM approval as it skips actual domain ve
     final user = users.single;
 
     // Create the publisher
-    final now = clock.now().toUtc();
-    await withRetryTransaction(dbService, (tx) async {
-      final key = dbService.emptyKey.append(Publisher, id: publisherId);
-      final p = await tx.lookupOrNull<Publisher>(key);
-      if (p != null) {
-        // Check that publisher is the same as what we would create.
-        if (p.created!.isBefore(now.subtract(Duration(minutes: 10))) ||
-            p.updated!.isBefore(now.subtract(Duration(minutes: 10))) ||
-            p.contactEmail != user.email ||
-            p.description != '' ||
-            p.websiteUrl != defaultPublisherWebsite(publisherId)) {
-          throw ConflictException.publisherAlreadyExists(publisherId);
-        }
-        // Avoid creating the same publisher again, this end-point is idempotent
-        // if we just do nothing here.
-        return {
-          'message': 'Publisher already exists.',
-          'publisherId': publisherId,
-        };
-      }
-
-      // Create publisher
-      tx.queueMutations(
-        inserts: [
-          Publisher.init(
-            parentKey: dbService.emptyKey,
-            publisherId: publisherId,
-            contactEmail: user.email,
-          ),
-          PublisherMember()
-            ..parentKey = dbService.emptyKey.append(Publisher, id: publisherId)
-            ..id = user.userId
-            ..userId = user.userId
-            ..created = now
-            ..updated = now
-            ..role = PublisherMemberRole.admin,
-          await AuditLogRecord.publisherCreated(
-            user: user,
-            publisherId: publisherId,
-          ),
-        ],
-      );
-    });
+    final auditLogRecord = await AuditLogRecord.publisherCreated(
+      userId: user.userId,
+      userEmail: user.email,
+      publisherId: publisherId,
+    );
+    final created = await publisherBackend.createPublisherWithAdmin(
+      publisherId: publisherId,
+      userId: user.userId,
+      userEmail: user.email,
+      auditLogRecord: auditLogRecord,
+    );
+    if (!created) {
+      return {
+        'message': 'Publisher already exists.',
+        'publisherId': publisherId,
+      };
+    }
     return {
       'message': 'Publisher created.',
       'publisherId': publisherId,

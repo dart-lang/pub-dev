@@ -2,6 +2,119 @@ Important changes to data models, configuration, and migrations between each
 AppEngine version, listed here to ease deployment and troubleshooting.
 
 ## Next Release (replace with git tag when deployed)
+
+## `20261203t110600-all`
+ * Bump runtimeVersion to `2026.12.02`.
+ * Note: `Publisher[Member]` updates are now SQL-first, mirrored to Datastore.
+ * Note: `User` updates are now SQL-first, mirrored to Datastore.
+ * Note: package tombstones (`ModeratedPackage`) are now SQL-only (no Datastore mirror or updates).
+
+## `20261201t104800-all`
+ * Bump runtimeVersion to `2026.11.26`.
+ * Upgraded runtime Dart SDK to `3.14.1`
+ * Upgraded stable Dart analysis SDK to `3.14.1`
+ * Upgraded stable Flutter analysis SDK to `3.50.1`.
+ * Upgraded dependencies (inc. `postgres`)
+ * Note: `PackageVersionInfo` is now read from SQL.
+ * Note: most `Package` listings and reads now use SQL.
+ * Note: like entries and aggregate counts are now based on SQL (Datastore mirror is kept).
+ * Note: is-admin checks are now read from SQL (with Datastore double-check).
+ * Note: `ModerationCase` entries (and their action logs) are now read and written in SQL (Datastore mirror is kept).
+ * Note: `SecurityAdvisory` is now read and updated in SQL only; the Datastore entities are no longer written.
+
+## `20261119t130200-all`
+ * Bump runtimeVersion to `2026.11.19`.
+ * Upgraded dependencies
+ * Note: `User` listings are now read from SQL.
+ * Note: some `User` reads (login + lookups) now use SQL only.
+ * Note: `PackageVersion` reads now use SQL.
+ * Note: `PackageVersion` listings (versions list, atom feed, retraction candidates) now read from SQL.
+
+## `20261117t125500-all`
+ * Bump runtimeVersion to `2026.11.17`.
+ * Upgraded stable Dart analysis SDK to `3.14.0`
+ * Upgraded stable Flutter analysis SDK to `3.50.0`.
+ * Upgraded dartdoc to `9.0.11`.
+ * Note: `Consent` reads and updates now work only in SQL; the Datastore `Consent` entity is still written as a copy.
+ * Note: `PackageTombstone` is now read and updated in SQL; the `ModeratedPackage` Datastore entity is written as a copy.
+ * Note: `Consent` reads and updates now work only in SQL; Datastore entities are migrated (and deleted) right after creation.
+
+## `20261103t122300-all`
+ * Bump runtimeVersion to `2026.10.29`.
+ * Upgraded runtime Dart SDK to `3.13.7`
+ * Upgraded stable Dart analysis SDK to `3.13.7`
+ * Upgraded stable Flutter analysis SDK to `3.47.8`.
+ * Note: some `Package` and `PackageVersion` listing is now read from SQL.
+ * Note: `PackageVersionAsset` is now read from SQL.
+ * Note: `DownloadCount` is now fully migrated to SQL (ongoing delete from Datastore).
+ * Note: A package's likes count is now read from SQL.
+ * Note: `ReservedPackage` is now fully migrated to SQL (ongoing delete from Datastore).
+ * Note: `ModerationCase` is now read from SQL.
+
+## `20261027t132200-all`
+ * Bump runtimeVersion to `2026.10.23`.
+ * Note: `DownloadCount` is now read from SQL.
+ * Note: `Like` is now read from SQL.
+ * Note: `tasks.state` column is dropped.
+ * Note: `Publisher` and `PublisherMember` are now read from SQL.
+ * Note: `SecurityAdvisory` is now read from SQL.
+
+## `20261022t090000-all`
+ * Note: `ReservedPackage` is now read from SQL.
+ * Note: `PackageTombstone` is now read from SQL.
+ * Note: `Consent` is now read from SQL.
+
+## `20261020t112000-all`
+ * Bump runtimeVersion to `2026.10.20`.
+ * Upgraded dependencies (incl. `tar`)
+ * Note: `Publisher` and `PublisherMember` are now mirrored to SQL.
+ * Note: `Like` is now mirrored to SQL.
+ * Note: `ModerationCase` is now mirrored to SQL.
+
+## `20261014t070500-all`
+ * Bump runtimeVersion to `2026.10.13`.
+ * Upgraded stable Flutter analysis SDK to `3.47.7`.
+ * Note: `AuditLogRecord` entities are migrated from Datastore to SQL.
+ * Note: `Package` and `PackageVersion` are now mirrored to SQL.
+
+## `20261008t124100-all`
+ * Bump runtimeVersion to `2026.10.08`.
+ * Upgraded dependencies (incl. `postgres`)
+ * Note: `DownloadCount` is now mirrored to SQL.
+ * Note: `PackageVersionAsset` is now mirrored to SQL.
+
+## `20261006t104700-all`
+ * Bump runtimeVersion to `2026.10.05`.
+ * Upgraded stable Flutter analysis SDK to `3.47.6`.
+ * Note: `ModeratedPackage` is now mirrored best-effort into SQL as `PackageTombstone`.
+ * Note: `SecurityAdvisory` is now mirrored best-effort into SQL.
+
+## `20261002t120500-all`
+ * Bump runtimeVersion to `2026.10.02`.
+ * Upgraded dependencies (incl. `postgres`)
+
+## `20261001t111400-all`
+ * Bump runtimeVersion to `2026.09.29`.
+ * Upgraded stable Dart analysis SDK to `3.13.5`
+ * Upgraded stable Flutter analysis SDK to `3.47.5`.
+ * Note: started to mirror `User` entities to SQL table.
+ * Note: `ReservedPackage` is now mirrored best-effort into SQL.
+ * Note: `OutgoingEmail` processing now works only in SQL; entries are deleted
+   from Datastore as soon as they are migrated to SQL.
+
+## `20260929t123100-all`
+ * Bump runtimeVersion to `2026.09.27`.
+ * Note: Stopped mirroring `neat_periodic_task` status entries to Datastore.
+
+## `20260924t135800-all`
+ * Bump runtimeVersion to `2026.09.22`.
+ * Upgraded dependencies (incl. `typed_sql`)
+ * Note: started to sync `AuditLogRecord` entities to/from SQL.
+ * Note: `task` table's state is now nullable.
+ * Note: `neat_periodic_task` status data is now stored in SQL (mirrored best-effort into Datastore).
+ * Note: `Consent` and `OutgoingEmail` is now mirrored best-effort into SQL.
+
+## `20260922t083500-all`
  * Bump runtimeVersion to `2026.09.18`.
  * Upgraded dependencies (incl. `postgres`)
  * Note: Stopped mirroring `GlobalLock` entries to Datastore.

@@ -3,15 +3,20 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:args/args.dart';
+import 'package:clock/clock.dart';
 import 'package:logging/logging.dart';
 import 'package:pool/pool.dart';
 import 'package:pub_dev/account/backend.dart';
+import 'package:pub_dev/account/consent_backend.dart';
+import 'package:pub_dev/account/like_backend.dart';
 import 'package:pub_dev/account/models.dart';
+import 'package:pub_dev/audit/backend.dart';
 import 'package:pub_dev/audit/models.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
+import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/package/models.dart';
-import 'package:pub_dev/publisher/models.dart';
+import 'package:pub_dev/publisher/backend.dart';
 import 'package:pub_dev/shared/datastore.dart';
 import 'package:pub_dev/shared/exceptions.dart';
 import 'package:typed_sql/typed_sql.dart' hide Query;
@@ -144,35 +149,35 @@ class UserMerger {
   /// Migrates data for User merge.
   Future<void> mergeUser(String fromUserId, String toUserId) async {
     _logger.info('Merging User: $fromUserId -> $toUserId');
-    final fromUserKey = _db.emptyKey.append(User, id: fromUserId);
-    final toUserKey = _db.emptyKey.append(User, id: toUserId);
-    final fromUser = await _db.lookupOrNull<User>(fromUserKey);
-    InvalidInputException.checkNotNull(fromUser, 'fromUser');
-    final toUser = await _db.lookupOrNull<User>(toUserKey);
-    InvalidInputException.checkNotNull(toUser, 'toUser');
-    final fromUserMapping = fromUser!.oauthUserId == null
-        ? null
-        : await _db.lookupOrNull<OAuthUserID>(
-            _db.emptyKey.append(OAuthUserID, id: fromUser.oauthUserId),
-          );
-    final toUserMapping = toUser!.oauthUserId == null
-        ? null
-        : await _db.lookupOrNull<OAuthUserID>(
-            _db.emptyKey.append(OAuthUserID, id: toUser.oauthUserId),
-          );
+    // Making sure that both users exist in SQL (copied from Datastore if
+    // needed).
+    InvalidInputException.checkNotNull(
+      await accountBackend.ensureUserInSql(fromUserId),
+      'fromUser',
+    );
+    InvalidInputException.checkNotNull(
+      await accountBackend.ensureUserInSql(toUserId),
+      'toUser',
+    );
 
     // Package
     await _processConcurrently(
       _db.query<Package>()..filter('uploaders =', fromUserId),
       (Package m) async {
-        await withRetryTransaction(_db, (tx) async {
+        final updated = await withRetryTransaction(_db, (tx) async {
           final p = await tx.lookupValue<Package>(m.key);
           if (p.containsUploader(fromUserId)) {
             p.removeUploader(fromUserId);
             p.addUploader(toUserId);
+            p.updated = clock.now().toUtc();
             tx.insert(p);
+            return p;
           }
+          return null;
         });
+        if (updated != null) {
+          await packageBackend.mirrorPackageToSql(updated);
+        }
       },
     );
 
@@ -180,27 +185,27 @@ class UserMerger {
     await _processConcurrently(
       _db.query<PackageVersion>()..filter('uploader =', fromUserId),
       (PackageVersion m) async {
-        await withRetryTransaction(_db, (tx) async {
+        final updated = await withRetryTransaction(_db, (tx) async {
           final pv = await tx.lookupValue<PackageVersion>(m.key);
           if (pv.uploader == fromUserId) {
             pv.uploader = toUserId;
-            tx.insert(pv);
+            // bump Package.updated, so the SQL backfill detects the change
+            final p = await tx.lookupValue<Package>(m.packageKey!);
+            p.updated = clock.now().toUtc();
+            tx.queueMutations(inserts: [p, pv]);
+            return (p, pv);
           }
+          return null;
         });
+        if (updated != null) {
+          final (p, pv) = updated;
+          await packageBackend.mirrorPackageToSql(p, versions: [pv]);
+        }
       },
     );
 
     // Like
-    await _processConcurrently(_db.query<Like>(ancestorKey: fromUserKey), (
-      Like like,
-    ) async {
-      await withRetryTransaction(_db, (tx) async {
-        tx.queueMutations(
-          inserts: [like.changeParentUser(toUserKey)],
-          deletes: [like.key],
-        );
-      });
-    });
+    await likeBackend.transferLikes(fromUserId, toUserId);
 
     // UserSession
     await primaryDatabase.transactWithRetry((db) async {
@@ -211,89 +216,34 @@ class UserMerger {
     });
 
     // Consent's fromUserId attribute
-    await _processConcurrently(
-      _db.query<Consent>()..filter('fromAgent =', fromUserId),
-      (Consent m) async {
-        if (m.parentKey?.id != null) {
-          throw StateError('Old Consent entity: ${m.consentId}.');
-        }
-        await withRetryTransaction(_db, (tx) async {
-          final consent = await tx.lookupValue<Consent>(m.key);
-          if (consent.fromAgent == fromUserId) {
-            consent.fromAgent = toUserId;
-            tx.insert(consent);
-          }
-        });
-      },
-    );
+    await consentBackend.updateFromAgent(fromUserId, toUserId);
 
     // PublisherMember
-    await _processConcurrently(
-      _db.query<PublisherMember>()..filter('userId =', fromUserId),
-      (PublisherMember m) async {
-        await withRetryTransaction(_db, (tx) async {
-          tx.queueMutations(
-            inserts: [m.changeParentUserId(toUserId)],
-            deletes: [m.key],
-          );
-        });
-      },
-    );
+    for (final publisherId in await publisherBackend.publisherIdsOfMember(
+      fromUserId,
+    )) {
+      await publisherBackend.transferPublisherMember(
+        publisherId,
+        fromUserId,
+        toUserId,
+      );
+    }
 
-    // AuditLogRecord: agent
+    // AuditLogRecord: migrate the remaining Datastore entities to SQL first,
+    // the user id replacement happens in SQL.
     await _processConcurrently(
       _db.query<AuditLogRecord>()..filter('agent =', fromUserId),
-      (AuditLogRecord alr) async {
-        await withRetryTransaction(_db, (tx) async {
-          final r = await _db.lookupValue<AuditLogRecord>(alr.key);
-          r.agent = toUserId;
-          r.data = r.data?.map(
-            (key, value) => MapEntry<String, dynamic>(
-              key,
-              value == fromUserId ? toUserId : value,
-            ),
-          );
-          tx.insert(r);
-        });
-      },
+      (AuditLogRecord alr) async => await auditBackend.migrateToSql(alr),
     );
-
-    // AuditLogRecord: users
     await _processConcurrently(
       _db.query<AuditLogRecord>()..filter('users =', fromUserId),
-      (AuditLogRecord alr) async {
-        await withRetryTransaction(_db, (tx) async {
-          final r = await _db.lookupValue<AuditLogRecord>(alr.key);
-          r.users!.remove(fromUserId);
-          r.users!.add(toUserId);
-          r.data = r.data?.map(
-            (key, value) => MapEntry<String, dynamic>(
-              key,
-              value == fromUserId ? toUserId : value,
-            ),
-          );
-          tx.insert(r);
-        });
-      },
+      (AuditLogRecord alr) async => await auditBackend.migrateToSql(alr),
     );
 
-    await withRetryTransaction(_db, (tx) async {
-      final u = await _db.lookupValue<User>(toUserKey);
-      if (toUser.created!.isAfter(fromUser.created!)) {
-        u.created = fromUser.created;
-      }
-      if (toUserMapping == null) {
-        u.oauthUserId = null;
-      }
-      if (fromUserMapping?.userId == toUserId) {
-        u.oauthUserId = fromUserMapping!.oauthUserId;
-      }
-      tx.insert(u);
-      tx.delete(fromUserKey);
-      if (fromUserMapping?.userId == fromUserId) {
-        tx.delete(fromUserMapping!.key);
-      }
-    });
+    // AuditLogRecord: replace the user id in SQL
+    await auditBackend.replaceUserIdInSqlRecords(fromUserId, toUserId);
+
+    await accountBackend.mergeUserRows(fromUserId, toUserId);
 
     await purgeAccountCache(userId: fromUserId);
     await purgeAccountCache(userId: toUserId);

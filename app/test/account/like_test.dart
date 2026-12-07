@@ -2,9 +2,21 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'package:clock/clock.dart';
+import 'package:pub_dev/account/backend.dart';
+import 'package:pub_dev/account/like_backend.dart';
+import 'package:pub_dev/account/models.dart';
+import 'package:pub_dev/database/database.dart';
+import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
+import 'package:pub_dev/package/backend.dart';
+import 'package:pub_dev/package/models.dart';
+import 'package:pub_dev/shared/datastore.dart';
 import 'package:test/test.dart';
+import 'package:typed_sql/typed_sql.dart';
 
+import '../database/like_sql_utils.dart';
+import '../database/package_sql_utils.dart';
 import '../shared/handlers_test_utils.dart';
 import '../shared/test_models.dart';
 import '../shared/test_services.dart';
@@ -31,6 +43,9 @@ void main() {
         final rs3 = await client.getLikePackage(pkg1);
         expect(rs3.package, pkg1);
         expect(rs3.liked, true);
+
+        await expectPackageInSqlMatchesDatastore(pkg1);
+        await expectLikesInSqlMatchDatastore();
       },
     );
 
@@ -124,6 +139,93 @@ void main() {
         final rs6 = await client.listPackageLikes();
         expect(rs6.likedPackages!.length, 1);
         expect(rs6.likedPackages![0].package, pkg2);
+
+        await expectPackageInSqlMatchesDatastore(pkg1);
+        await expectPackageInSqlMatchesDatastore(pkg2);
+        await expectLikesInSqlMatchDatastore();
+      },
+    );
+
+    testWithProfile(
+      'Like keeps the concurrent Package changes in SQL',
+      fn: () async {
+        // A concurrent operation committed the Package in Datastore, but its
+        // SQL mirror is not applied yet.
+        await withRetryTransaction(dbService, (tx) async {
+          final p = await tx.lookupValue<Package>(
+            dbService.emptyKey.append(Package, id: pkg1),
+          );
+          p.isDiscontinued = true;
+          p.updated = clock.now().toUtc();
+          tx.insert(p);
+        });
+        final stale = (await packageBackend.lookupPackage(pkg1))!;
+
+        final client = await createFakeAuthPubApiClient(
+          email: userAtPubDevEmail,
+        );
+        await client.likePackage(pkg1);
+
+        // The late mirror of the older snapshot must not matter.
+        await packageBackend.mirrorPackageToSql(stale);
+        await expectPackageInSqlMatchesDatastore(pkg1);
+        final row = await primaryDatabase.withRetry(
+          (db) => db.packages.byKey(pkg1).fetch(),
+        );
+        expect(row!.isDiscontinued, isTrue);
+        expect(row.likesCount, 1);
+      },
+    );
+
+    testWithProfile(
+      'Backfill restores missing like entities',
+      fn: () async {
+        final client = await createFakeAuthPubApiClient(
+          email: userAtPubDevEmail,
+        );
+        await client.likePackage(pkg1);
+        await client.likePackage(pkg2);
+        expect(await likeBackend.backfillDatastoreFromSql(), 0);
+
+        final user = await accountBackend.lookupUserByEmail(userAtPubDevEmail);
+        final key = dbService.emptyKey
+            .append(User, id: user.userId)
+            .append(Like, id: pkg2);
+
+        // restores the missing entity
+        await withRetryTransaction(dbService, (tx) async => tx.delete(key));
+        expect(await likeBackend.backfillDatastoreFromSql(), 1);
+        await expectLikesInSqlMatchDatastore();
+
+        // removes the entity without an SQL row
+        await primaryDatabase.withRetry(
+          (db) => db.packageLikes.delete(user.userId, pkg2).execute(),
+        );
+        expect(await likeBackend.backfillDatastoreFromSql(), 1);
+        expect(await dbService.lookupOrNull<Like>(key), isNull);
+        expect(await likeBackend.backfillDatastoreFromSql(), 0);
+      },
+    );
+
+    testWithProfile(
+      'Backfill fixes the likes count of the Package entity',
+      fn: () async {
+        final client = await createFakeAuthPubApiClient(
+          email: userAtPubDevEmail,
+        );
+        await client.likePackage(pkg1);
+        await withRetryTransaction(dbService, (tx) async {
+          final p = await tx.lookupValue<Package>(
+            dbService.emptyKey.append(Package, id: pkg1),
+          );
+          p.likes = 0;
+          tx.insert(p);
+        });
+        expect(await likeBackend.backfillDatastoreFromSql(), 1);
+        final p = await packageBackend.lookupPackage(pkg1);
+        expect(p!.likes, 1);
+        expect(await likeBackend.backfillDatastoreFromSql(), 0);
+        await expectPackageInSqlMatchesDatastore(pkg1);
       },
     );
 

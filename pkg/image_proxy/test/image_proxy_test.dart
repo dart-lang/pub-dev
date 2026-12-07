@@ -55,8 +55,10 @@ void validateSecurityHeaders(HttpClientResponse response) {
   }
 }
 
-Future<int> startImageServer() async {
+Future<({int port, int Function() rateLimitCalls})>
+startImageServerWithStats() async {
   var i = 0;
+  var rateLimitCount = 0;
   final server = await shelf_io.serve(
     (shelf.Request request) async {
       switch (request.url.path) {
@@ -99,6 +101,16 @@ Future<int> startImageServer() async {
           );
         case 'redirectForever':
           return shelf.Response.movedPermanently('redirectForever');
+        case 'badRedirectLocation':
+          return shelf.Response(
+            HttpStatus.found,
+            headers: {'location': 'http://[::1'},
+          );
+        case 'badPortRedirect':
+          return shelf.Response(
+            HttpStatus.found,
+            headers: {'location': 'http://localhost:99999/img.png'},
+          );
         case 'serverError':
           return shelf.Response.internalServerError();
         case 'worksSecondTime':
@@ -109,6 +121,14 @@ Future<int> startImageServer() async {
             File(jpgImagePath).readAsBytesSync(),
             headers: {'content-type': 'image/jpeg'},
           );
+        case 'rateLimited':
+          rateLimitCount++;
+          return shelf.Response(
+            HttpStatus.tooManyRequests,
+            body: 'Rate limit exceeded',
+          );
+        case 'forbidden':
+          return shelf.Response.forbidden('Forbidden');
         case 'timeout':
           await Future.delayed(Duration(hours: 1));
           return shelf.Response.notFound('Not found');
@@ -149,11 +169,15 @@ Future<int> startImageServer() async {
           return shelf.Response.notFound('Not found');
       }
     },
-    'localhost',
+    InternetAddress.loopbackIPv4,
     0,
   );
-  return server.port;
+  addTearDown(() => server.close(force: true));
+  return (port: server.port, rateLimitCalls: () => rateLimitCount);
 }
+
+Future<int> startImageServer() async =>
+    (await startImageServerWithStats()).port;
 
 final jpgImagePath = 'test/test_data/image.jpg';
 final pngImagePath = 'test/test_data/image.png';
@@ -171,6 +195,7 @@ Future<HttpClientResponse> getImage({
   bool disturbSignature = false,
 }) async {
   final client = HttpClient();
+  addTearDown(() => client.close(force: true));
   day ??= today;
   final dailySecret = await getDailySecretMock(day.millisecondsSinceEpoch);
   final signature = hmacSign(dailySecret, utf8.encode(imageUrl.toString()));
@@ -192,7 +217,7 @@ Future<HttpClientResponse> getImage({
 }
 
 Future<void> main() async {
-  test('Can proxy images', () async {
+  test('Can proxy images (GET and HEAD, 405 no-store on POST)', () async {
     final imageProxyPort = await startImageProxy();
     final imageServerPort = await startImageServer();
 
@@ -207,7 +232,10 @@ Future<void> main() async {
       validateSecurityHeaders(response);
       expect(response.statusCode, 200);
       expect(response.headers['content-type']!.single, 'image/jpeg');
-      expect(response.headers['cache-control']!.single, 'max-age=3600, public');
+      expect(
+        response.headers['cache-control']!.single,
+        'public, max-age=3600, stale-while-revalidate=300',
+      );
       final hash = await sha256.bind(response).single;
       final expected = sha256.convert(File(jpgImagePath).readAsBytesSync());
       expect(hash, expected);
@@ -260,25 +288,110 @@ Future<void> main() async {
       final expected = sha256.convert(jpgFile);
       expect(hash, expected);
     }
+
+    {
+      final imageUrl = 'http://localhost:$imageServerPort/path/to/image.png';
+      final dailySecret = await getDailySecretMock(
+        today.millisecondsSinceEpoch,
+      );
+      final signature = hmacSign(dailySecret, utf8.encode(imageUrl));
+      final proxyUri = Uri(
+        scheme: 'http',
+        host: 'localhost',
+        port: imageProxyPort,
+        pathSegments: [
+          base64Encode(signature),
+          today.millisecondsSinceEpoch.toString(),
+          imageUrl,
+        ],
+      );
+      final httpClient = HttpClient();
+      addTearDown(() => httpClient.close(force: true));
+
+      final headRequest = await httpClient.openUrl('HEAD', proxyUri);
+      final headResponse = await headRequest.close();
+      final headBytes = await headResponse.fold<List<int>>(
+        <int>[],
+        (prev, chunk) => prev..addAll(chunk),
+      );
+      validateSecurityHeaders(headResponse);
+      expect(headResponse.statusCode, 200);
+      expect(headBytes, isEmpty);
+
+      final postRequest = await httpClient.openUrl('POST', proxyUri);
+      final postResponse = await postRequest.close();
+      await postResponse.drain<void>();
+      validateSecurityHeaders(postResponse);
+      expect(postResponse.statusCode, 405);
+      expect(postResponse.headers['allow']!.single, 'GET, HEAD');
+      expect(postResponse.headers['cache-control']!.single, 'no-store');
+    }
   });
 
-  test('Fails on days outside recent range', () async {
-    final imageProxyPort = await startImageProxy();
-    final imageServerPort = await startImageServer();
-    {
-      final response = await getImage(
-        imageProxyPort: imageProxyPort,
-        imageUrl: Uri.parse(
-          'http://localhost:$imageServerPort/path/to/image.jpg',
-        ),
-        day: tomorrow.add(Duration(days: 1)),
-      );
-      validateSecurityHeaders(response);
-      expect(response.statusCode, 400);
+  test(
+    'Returns cacheable 410 Gone on past dates and uncached 400 on future dates',
+    () async {
+      final imageProxyPort = await startImageProxy();
+      final imageServerPort = await startImageServer();
+      {
+        final response = await getImage(
+          imageProxyPort: imageProxyPort,
+          imageUrl: Uri.parse(
+            'http://localhost:$imageServerPort/path/to/image.jpg',
+          ),
+          day: yesterday.subtract(const Duration(days: 1)),
+        );
+        validateSecurityHeaders(response);
+        expect(response.statusCode, 410);
+        expect(
+          response.headers['cache-control']!.single,
+          'public, max-age=86400',
+        );
+        expect(
+          await Utf8Codec().decodeStream(response),
+          'malformed request, proxy url expired',
+        );
+      }
+      {
+        final response = await getImage(
+          imageProxyPort: imageProxyPort,
+          imageUrl: Uri.parse(
+            'http://localhost:$imageServerPort/path/to/image.jpg',
+          ),
+          day: tomorrow.add(Duration(days: 1)),
+        );
+        validateSecurityHeaders(response);
+        expect(response.statusCode, 400);
+        expect(response.headers['cache-control']!.single, 'no-store');
+        expect(
+          await Utf8Codec().decodeStream(response),
+          'malformed request, proxy url expired',
+        );
+      }
+    },
+  );
 
+  test('Returns cacheable 404 on malformed paths and robots.txt', () async {
+    final imageProxyPort = await startImageProxy();
+    final httpClient = HttpClient();
+    addTearDown(() => httpClient.close(force: true));
+
+    for (final path in [
+      '/',
+      '/robots.txt',
+      '/sig/part2/${today.millisecondsSinceEpoch}/https://example.com/a.png',
+    ]) {
+      final request = await httpClient.getUrl(
+        Uri.parse('http://localhost:$imageProxyPort$path'),
+      );
+      final response = await request.close();
+      await response.drain<void>();
+      validateSecurityHeaders(response);
+      expect(response.statusCode, 404, reason: 'path=$path');
       expect(
-        await Utf8Codec().decodeStream(response),
-        'malformed request, proxy url expired',
+        response.headers['cache-control']!.single,
+        'public, max-age=3600',
+        reason: 'path=$path',
       );
     }
   });
@@ -315,7 +428,8 @@ Future<void> main() async {
         disturbSignature: true,
       );
       validateSecurityHeaders(response);
-      expect(response.statusCode, 400);
+      expect(response.statusCode, 404);
+      expect(response.headers['cache-control']!.single, 'public, max-age=3600');
 
       expect(await Utf8Codec().decodeStream(response), 'proxied url too long');
     }
@@ -371,7 +485,8 @@ Future<void> main() async {
       validateSecurityHeaders(response);
 
       expect(await Utf8Codec().decodeStream(response), 'Too many redirects.');
-      expect(response.statusCode, 400);
+      expect(response.statusCode, 404);
+      expect(response.headers['cache-control']!.single, 'public, max-age=300');
     }
   });
 
@@ -390,25 +505,74 @@ Future<void> main() async {
         await Utf8Codec().decodeStream(response),
         'Failed to retrieve image. Status code 500',
       );
-      expect(response.statusCode, 400);
-    }
-  });
-
-  test('Fails on 4xx', () async {
-    final imageProxyPort = await startImageProxy();
-    final imageServerPort = await startImageServer();
-    {
-      final response = await getImage(
-        imageProxyPort: imageProxyPort,
-        imageUrl: Uri.parse('http://localhost:$imageServerPort/doesntexist'),
-        day: today,
-      );
-      validateSecurityHeaders(response);
-
-      expect(await Utf8Codec().decodeStream(response), 'Not found');
       expect(response.statusCode, 404);
+      expect(response.headers['cache-control']!.single, 'public, max-age=300');
     }
   });
+
+  test(
+    'Maps upstream 4xx (404, 403, 429) to cacheable 404 without retrying',
+    () async {
+      final imageProxyPort = await startImageProxy();
+      final (:port, :rateLimitCalls) = await startImageServerWithStats();
+      final imageServerPort = port;
+      {
+        final response = await getImage(
+          imageProxyPort: imageProxyPort,
+          imageUrl: Uri.parse('http://localhost:$imageServerPort/doesntexist'),
+          day: today,
+        );
+        validateSecurityHeaders(response);
+
+        expect(
+          await Utf8Codec().decodeStream(response),
+          'Failed to retrieve image. Status code 404',
+        );
+        expect(response.statusCode, 404);
+        expect(
+          response.headers['cache-control']!.single,
+          'public, max-age=300',
+        );
+      }
+      {
+        final response = await getImage(
+          imageProxyPort: imageProxyPort,
+          imageUrl: Uri.parse('http://localhost:$imageServerPort/rateLimited'),
+          day: today,
+        );
+        validateSecurityHeaders(response);
+
+        expect(
+          await Utf8Codec().decodeStream(response),
+          'Failed to retrieve image. Status code 429',
+        );
+        expect(response.statusCode, 404);
+        expect(
+          response.headers['cache-control']!.single,
+          'public, max-age=300',
+        );
+        expect(rateLimitCalls(), 1);
+      }
+      {
+        final response = await getImage(
+          imageProxyPort: imageProxyPort,
+          imageUrl: Uri.parse('http://localhost:$imageServerPort/forbidden'),
+          day: today,
+        );
+        validateSecurityHeaders(response);
+
+        expect(
+          await Utf8Codec().decodeStream(response),
+          'Failed to retrieve image. Status code 403',
+        );
+        expect(response.statusCode, 404);
+        expect(
+          response.headers['cache-control']!.single,
+          'public, max-age=300',
+        );
+      }
+    },
+  );
 
   test('Fails on bad dns', () async {
     final imageProxyPort = await startImageProxy();
@@ -424,7 +588,8 @@ Future<void> main() async {
         'Failed to retrieve image. Failed host lookup: \'az743702.vo.msecnd.net\'',
       );
       validateSecurityHeaders(response);
-      expect(response.statusCode, 400);
+      expect(response.statusCode, 404);
+      expect(response.headers['cache-control']!.single, 'public, max-age=300');
     }
   });
 
@@ -462,8 +627,10 @@ Future<void> main() async {
       validateSecurityHeaders(response);
 
       expect(response.statusCode, 200);
-      // The proxy doesn't cache as long time as the original.
-      expect(response.headers['cache-control']!.single, 'max-age=3600, public');
+      expect(
+        response.headers['cache-control']!.single,
+        'public, max-age=3600, stale-while-revalidate=300',
+      );
       final hash = await sha256.bind(response).single;
       final expected = sha256.convert(File(jpgImagePath).readAsBytesSync());
       expect(hash, expected);
@@ -481,8 +648,8 @@ Future<void> main() async {
       );
       validateSecurityHeaders(response);
 
-      expect(response.statusCode, 400);
-      // The proxy doesn't cache as long time as the original.
+      expect(response.statusCode, 404);
+      expect(response.headers['cache-control']!.single, 'public, max-age=300');
       expect(await Utf8Codec().decodeStream(response), 'No response');
     }
     {
@@ -495,8 +662,8 @@ Future<void> main() async {
       );
       validateSecurityHeaders(response);
 
-      expect(response.statusCode, 400);
-      // The proxy doesn't cache as long time as the original.
+      expect(response.statusCode, 404);
+      expect(response.headers['cache-control']!.single, 'public, max-age=300');
       expect(await Utf8Codec().decodeStream(response), 'No response');
     }
   });
@@ -512,8 +679,8 @@ Future<void> main() async {
       );
       validateSecurityHeaders(response);
 
-      expect(response.statusCode, 400);
-      // The proxy doesn't cache as long time as the original.
+      expect(response.statusCode, 404);
+      expect(response.headers['cache-control']!.single, 'public, max-age=300');
       expect(await Utf8Codec().decodeStream(response), 'Image too large');
     }
     {
@@ -526,8 +693,8 @@ Future<void> main() async {
       );
       validateSecurityHeaders(response);
 
-      expect(response.statusCode, 400);
-      // The proxy doesn't cache as long time as the original.
+      expect(response.statusCode, 404);
+      expect(response.headers['cache-control']!.single, 'public, max-age=300');
       expect(await Utf8Codec().decodeStream(response), 'Image too large');
     }
     {
@@ -537,11 +704,92 @@ Future<void> main() async {
         day: today,
       );
       validateSecurityHeaders(response);
-      expect(response.statusCode, 400);
+      expect(response.statusCode, 404);
+      expect(response.headers['cache-control']!.single, 'public, max-age=300');
       expect(
         await Utf8Codec().decodeStream(response),
         'Prohibited proxied destination url',
       );
     }
   });
+
+  test('Allows URLs with fragments (e.g. #gh-dark-mode-only)', () async {
+    final imageProxyPort = await startImageProxy();
+    final imageServerPort = await startImageServer();
+    final response = await getImage(
+      day: today,
+      imageProxyPort: imageProxyPort,
+      imageUrl: Uri.parse(
+        'http://localhost:$imageServerPort/path/to/image.png#gh-dark-mode-only',
+      ),
+    );
+    validateSecurityHeaders(response);
+    expect(response.statusCode, 200);
+    final hash = await sha256.bind(response).single;
+    final expected = sha256.convert(File(pngImagePath).readAsBytesSync());
+    expect(hash, expected);
+  });
+
+  test(
+    'Handles TLS handshake errors, socket resets, and malformed authorities with cacheable 404 instead of 500',
+    () async {
+      final imageProxyPort = await startImageProxy();
+      final imageServerPort = await startImageServer();
+
+      final resetServer = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      addTearDown(resetServer.close);
+      resetServer.listen((socket) {
+        socket.destroy();
+      });
+
+      Future<HttpClientResponse> getRawImageUrl(String rawUrl) async {
+        final client = HttpClient();
+        addTearDown(() => client.close(force: true));
+        final dailySecret = await getDailySecretMock(
+          today.millisecondsSinceEpoch,
+        );
+        final signature = hmacSign(dailySecret, utf8.encode(rawUrl));
+        final url = Uri(
+          scheme: 'http',
+          host: 'localhost',
+          port: imageProxyPort,
+          pathSegments: [
+            base64Encode(signature),
+            today.millisecondsSinceEpoch.toString(),
+            rawUrl,
+          ],
+        );
+        final request = await client.getUrl(url);
+        return await request.close();
+      }
+
+      for (final badUrl in [
+        'https://localhost:$imageServerPort/path/to/image.jpg',
+        'https://localhost:${resetServer.port}/badge.svg',
+        'http://localhost:${resetServer.port}/badge.svg',
+        'http://localhost:$imageServerPort/badRedirectLocation',
+        'http://localhost:$imageServerPort/badPortRedirect',
+        'https://img.shields.io./badge/dart-3.0-blue.svg',
+        'http://metadata.google.internal./computeMetadata/v1/',
+        'https:///user-images.githubusercontent.com/123/demo.gif',
+        'https://%20img.shields.io/badge/test.svg',
+        'https://github.%0Acom/user/repo/raw/main/logo.png',
+        'http://localhost:99999/x.png',
+        'http://localhost:0/x.png',
+      ]) {
+        final response = await getRawImageUrl(badUrl);
+        await response.drain<void>();
+        validateSecurityHeaders(response);
+        expect(response.statusCode, 404, reason: 'badUrl=$badUrl');
+        expect(
+          response.headers['cache-control']!.single,
+          'public, max-age=300',
+          reason: 'badUrl=$badUrl',
+        );
+      }
+    },
+  );
 }

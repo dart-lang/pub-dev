@@ -14,35 +14,42 @@ final testTimeoutFactor = 6;
 
 /// Wrapper and helper methods around the fake server process.
 class FakePubServerProcess {
-  final int port;
-  final int storagePort;
+  static final _readyPattern = RegExp(
+    r'^running on port (\d+) \(storage: (\d+), search: (\d+), analyzer: (\d+)\)$',
+  );
+
+  int? _port;
+  int? _storagePort;
+  var _readyLineSeen = false;
   final String _tmpDir;
   final Process _process;
   final _CoverageConfig? _coverageConfig;
-  final _startedCompleter = Completer();
+  final _startedCompleter = Completer<void>();
   StreamSubscription? _stdoutListener;
   StreamSubscription? _stderrListener;
   Timer? _startupTimeoutTimer;
 
-  FakePubServerProcess._(
-    this.port,
-    this.storagePort,
-    this._tmpDir,
-    this._process,
-    this._coverageConfig,
-  );
+  FakePubServerProcess._(this._tmpDir, this._process, this._coverageConfig);
+
+  /// The bound HTTP port of the fake pub server.
+  ///
+  /// Must be accessed after [started] completes.
+  int get port =>
+      _port ?? (throw StateError('FakePubServerProcess has not started yet.'));
+
+  /// The bound HTTP port of the fake storage server.
+  ///
+  /// Must be accessed after [started] completes.
+  int get storagePort =>
+      _storagePort ??
+      (throw StateError('FakePubServerProcess has not started yet.'));
 
   static Future<FakePubServerProcess> start({String? appDir}) async {
     appDir ??= p.join(Directory.current.path, '../../app');
-    final port = await _getFreePort();
-    final storagePort = await _getFreePort();
-    final searchPort = await _getFreePort();
-    final analyzerPort = await _getFreePort();
-    final vmPort = await _getFreePort();
-    final coverageConfig = await _CoverageConfig.detect(vmPort);
 
     await _runPubGet(appDir);
     final tmpDir = await Directory.systemTemp.createTemp('fake-pub-server');
+    final coverageConfig = _CoverageConfig.detect(tmpDir.path);
     final fakeEmailSenderOutputDir = p.join(
       tmpDir.path,
       'fake-email-sender-output-dir',
@@ -52,23 +59,22 @@ class FakePubServerProcess {
       [
         if (coverageConfig != null) ...[
           '--pause-isolates-on-exit',
-          '--enable-vm-service=${coverageConfig.vmPort}',
+          '--enable-vm-service=0',
+          '--write-service-info=${coverageConfig.serviceInfoPath}',
           '--disable-service-auth-codes',
         ],
         '--enable-asserts',
         'bin/fake_server.dart',
         'run',
-        '--port=$port',
-        '--storage-port=$storagePort',
-        '--search-port=$searchPort',
-        '--analyzer-port=$analyzerPort',
+        '--port=0',
+        '--storage-port=0',
+        '--search-port=0',
+        '--analyzer-port=0',
       ],
       workingDirectory: appDir,
       environment: {'FAKE_EMAIL_SENDER_OUTPUT_DIR': fakeEmailSenderOutputDir},
     );
     final instance = FakePubServerProcess._(
-      port,
-      storagePort,
       tmpDir.path,
       process,
       coverageConfig,
@@ -126,14 +132,46 @@ class FakePubServerProcess {
     _stdoutListener = _process.stdout
         .transform(utf8.decoder)
         .transform(LineSplitter())
-        .listen((line) {
-          print(line);
-          if (line.contains('running on port $port')) {
-            _startedCompleter.complete();
-            _startupTimeoutTimer?.cancel();
-            _coverageConfig?.startCollect();
-          }
-        });
+        .listen(
+          (line) {
+            print(line);
+            final match = _readyPattern.firstMatch(line);
+            if (match != null && !_readyLineSeen) {
+              _readyLineSeen = true;
+              _port = int.parse(match[1]!);
+              _storagePort = int.parse(match[2]!);
+              unawaited(
+                (_coverageConfig?.startCollect() ?? Future<void>.value()).then(
+                  (_) {
+                    _startupTimeoutTimer?.cancel();
+                    if (!_startedCompleter.isCompleted) {
+                      _startedCompleter.complete();
+                    }
+                  },
+                  onError: (Object error, StackTrace stackTrace) {
+                    _startupTimeoutTimer?.cancel();
+                    if (!_startedCompleter.isCompleted) {
+                      _startedCompleter.completeError(error, stackTrace);
+                    }
+                  },
+                ),
+              );
+            }
+          },
+          onDone: () async {
+            if (!_readyLineSeen && !_startedCompleter.isCompleted) {
+              _startupTimeoutTimer?.cancel();
+              final exitCode = await _process.exitCode;
+              if (!_startedCompleter.isCompleted) {
+                _startedCompleter.completeError(
+                  StateError(
+                    'fake_server exited before starting (exit code: $exitCode)',
+                  ),
+                );
+              }
+            }
+          },
+        );
     _stderrListener = _process.stderr
         .transform(utf8.decoder)
         .transform(LineSplitter())
@@ -250,13 +288,15 @@ String extractConsentIdFromEmail(String email) {
 }
 
 class _CoverageConfig {
-  final int vmPort;
-  final String outputPath;
-  late Process _process;
+  final String coverageDir;
+  final String sessionName;
+  final String serviceInfoPath;
+  String? _outputPath;
+  Future<Process>? _processFuture;
 
-  _CoverageConfig(this.vmPort, this.outputPath);
+  _CoverageConfig(this.coverageDir, this.sessionName, this.serviceInfoPath);
 
-  static Future<_CoverageConfig?> detect(int vmPort) async {
+  static _CoverageConfig? detect(String tmpDir) {
     final coverageDir = Platform.environment['COVERAGE_DIR'];
     if (coverageDir == null || coverageDir.isEmpty) return null;
 
@@ -265,37 +305,52 @@ class _CoverageConfig {
       sessionName = 'pid-$pid';
     }
 
+    final serviceInfoPath = p.join(tmpDir, 'vm-service-info.json');
+    return _CoverageConfig(coverageDir, sessionName, serviceInfoPath);
+  }
+
+  Future<void> startCollect() => _processFuture = _startCollect();
+
+  Future<Process> _startCollect() async {
+    final serviceInfo =
+        json.decode(await File(serviceInfoPath).readAsString())
+            as Map<String, dynamic>;
+    final uri = Uri.parse(serviceInfo['uri'] as String);
     final outputPath = p.join(
       coverageDir,
       'raw',
-      '$sessionName-fake-pub-server-$vmPort.json',
+      '$sessionName-fake-pub-server-${uri.port}.json',
     );
-    return _CoverageConfig(vmPort, outputPath);
-  }
-
-  Future<void> startCollect() async {
+    _outputPath = outputPath;
     await File(outputPath).parent.create(recursive: true);
     print('[collect-$outputPath] starting...');
-    _process = await Process.start('dart', [
+    final process = await Process.start('dart', [
       'run',
       'coverage:collect_coverage',
-      '--uri=http://localhost:$vmPort',
+      '--uri=$uri',
       '-o',
       outputPath,
       '--wait-paused',
       '--resume-isolates',
     ]);
-    _writeLogs(_process.stdout, '[collect-$outputPath][OUT]');
-    _writeLogs(_process.stderr, '[collect-$outputPath][ERR]');
-    final x = _process.exitCode.then((code) {
-      print('[collect-$outputPath] exited with status code $code.');
-    });
-    x.toString();
+    _writeLogs(process.stdout, '[collect-$outputPath][OUT]');
+    _writeLogs(process.stderr, '[collect-$outputPath][ERR]');
+    unawaited(
+      process.exitCode.then((code) {
+        print('[collect-$outputPath] exited with status code $code.');
+      }),
+    );
+    return process;
   }
 
   Future<void> waitForCollect() async {
-    print('[collect-$outputPath] waiting for completion...');
-    await _process.exitCode;
+    final process = await _processFuture?.then<Process?>(
+      (p) => p,
+      onError: (_) => null,
+    );
+    if (process == null) return;
+    print('[collect-$_outputPath] waiting for completion...');
+    await process.exitCode;
   }
 }
 
@@ -314,11 +369,4 @@ void _writeLogs(Stream<List<int>> stream, String prefix) {
           print('  $prefix[DONE]');
         },
       );
-}
-
-Future<int> _getFreePort() async {
-  final server = await HttpServer.bind('localhost', 0);
-  final port = server.port;
-  await server.close();
-  return port;
 }

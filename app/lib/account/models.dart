@@ -70,7 +70,8 @@ class User extends db.ExpandoModel<String> {
   late final isVisible = !isModerated && !isDeleted;
   bool get isNotVisible => !isVisible;
 
-  void updateIsModerated({
+  /// Validates the moderation arguments of a user.
+  static void checkModeration({
     required bool isModerated,
     required String? moderatedReason,
   }) {
@@ -84,10 +85,6 @@ class User extends db.ExpandoModel<String> {
     } else {
       InvalidInputException.checkNull(moderatedReason, 'reason');
     }
-
-    this.isModerated = isModerated;
-    moderatedAt = isModerated ? clock.now().toUtc() : null;
-    this.moderatedReason = moderatedReason;
   }
 }
 
@@ -147,14 +144,6 @@ class LikeData {
       _$LikeDataFromJson(json);
 
   Map<String, dynamic> toJson() => _$LikeDataToJson(this);
-
-  factory LikeData.fromModel(Like like) {
-    return LikeData(
-      userId: like.userId,
-      package: like.package,
-      created: like.created,
-    );
-  }
 }
 
 /// Convenience helpers for the SQL-backed session row.

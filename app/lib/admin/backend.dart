@@ -15,17 +15,23 @@ import 'package:gcloud/service_scope.dart' as ss;
 import 'package:logging/logging.dart';
 import 'package:meta/meta.dart';
 import 'package:pool/pool.dart';
+import 'package:typed_sql/typed_sql.dart';
+import 'package:ulid/ulid.dart';
 
 import '../account/backend.dart';
 import '../account/consent_backend.dart';
 import '../account/like_backend.dart';
 import '../account/models.dart';
-import '../admin/models.dart';
+import '../admin/models.dart' hide ModerationActionLog;
+import '../admin/models.dart' as models show ModerationActionLog;
+import '../audit/backend.dart';
 import '../audit/models.dart';
+import '../database/database.dart';
+import '../database/schema.dart';
 import '../package/backend.dart'
     show checkPackageVersionParams, packageBackend, triggerPackagePostUpdates;
 import '../package/models.dart';
-import '../publisher/models.dart';
+import '../publisher/backend.dart';
 import '../scorecard/backend.dart';
 import '../service/email/email_templates.dart';
 import '../shared/configuration.dart';
@@ -60,6 +66,7 @@ final Map<String, Tool> availableTools = {
 /// Represents the backend for the admin handling and authentication.
 class AdminBackend {
   final DatastoreDB _db;
+  final _ulidFactory = UlidFactory(monotonic: true);
   AdminBackend(this._db);
 
   /// Executes a [tool] with the [args].
@@ -83,36 +90,42 @@ class AdminBackend {
     InvalidInputException.checkRange(limit, 'limit', minimum: 1, maximum: 1000);
     await requireAuthenticatedAdmin(AdminPermission.listUsers);
 
-    final query = _db.query<User>()..limit(limit);
-
+    String? lastId;
     if (email != null) {
       InvalidInputException.checkNull(oauthUserId, '?ouid=');
       InvalidInputException.checkNull(continuationToken, '?ct=');
-      query.filter('email =', email);
     } else if (oauthUserId != null) {
       InvalidInputException.checkNull(continuationToken, '?ct=');
-      query.filter('oauthUserId =', oauthUserId);
     } else if (continuationToken != null) {
-      String lastId;
       try {
         lastId = _continuationCodec.decode(continuationToken);
       } on FormatException catch (_) {
         throw InvalidInputException.continuationParseError();
       }
       InvalidInputException.checkNotNull(lastId, '?ct=');
-
-      // NOTE: we should fix https://github.com/dart-lang/gcloud/issues/23
-      //       and remove the toDatastoreKey conversion here.
-      final key = _db.modelDB.toDatastoreKey(
-        _db.emptyKey.append(User, id: lastId),
-      );
-      query.filter('__key__ >', key);
-      query.order('__key__');
-    } else {
-      query.order('__key__');
     }
 
-    final users = await query.run().toList();
+    final users = await primaryDatabase.withRetry(
+      (db) => db.users
+          .where((u) {
+            var condition = true.asExpr;
+            if (email != null) {
+              condition = condition & u.email.equalsValue(email).asNotNull();
+            }
+            if (oauthUserId != null) {
+              condition =
+                  condition &
+                  u.oauthUserId.equalsValue(oauthUserId).asNotNull();
+            }
+            if (lastId != null) {
+              condition = condition & (u.userId > lastId.asExpr);
+            }
+            return condition;
+          })
+          .orderBy((u) => [(u.userId, Order.ascending)])
+          .limit(limit)
+          .fetch(),
+    );
     // We may return a page with users less than a limit, but we always
     // set the continuation token to the correct value.
     final newContinuationToken = users.length < limit
@@ -120,7 +133,7 @@ class AdminBackend {
         : _continuationCodec.encode(users.last.userId);
 
     return api.AdminListUsersResponse(
-      users: _convertUsers(users),
+      users: _convertUserRows(users),
       continuationToken: newContinuationToken,
     );
   }
@@ -143,7 +156,7 @@ class AdminBackend {
 
   /// Removes user from the Datastore and updates the packages and other
   /// entities they may have controlled.
-  Future<void> _removeUser(User user) async {
+  Future<void> _removeUser(UserRow user) async {
     // Package.uploaders
     final pool = Pool(10);
     final futures = <Future>[];
@@ -159,10 +172,10 @@ class AdminBackend {
 
     // PublisherMember
     // Publisher.contactEmail
-    final memberQuery = _db.query<PublisherMember>()
-      ..filter('userId =', user.userId);
-    await for (final m in memberQuery.run()) {
-      await _removeMember(user, m);
+    for (final publisherId in await publisherBackend.publisherIdsOfMember(
+      user.userId,
+    )) {
+      await _removeMember(user, publisherId);
     }
 
     // Like
@@ -175,12 +188,12 @@ class AdminBackend {
   }
 
   // Remove like entities and decrement likes count on all packages liked by [user].
-  Future<void> _removeAndDecrementLikes(User user) async {
+  Future<void> _removeAndDecrementLikes(UserRow user) async {
     final pool = Pool(5);
     final futures = <Future>[];
     for (final like in await likeBackend.listPackageLikes(user.userId)) {
       final f = pool.withResource(
-        () => likeBackend.unlikePackage(user, like.package!),
+        () => likeBackend.unlikePackage(user.userId, like.package!),
       );
       futures.add(f);
     }
@@ -189,50 +202,41 @@ class AdminBackend {
   }
 
   Future<void> _removeUploaderFromPackage(Key pkgKey, String userId) async {
-    await withRetryTransaction(_db, (tx) async {
+    final updated = await withRetryTransaction(_db, (tx) async {
       final p = await tx.lookupValue<Package>(pkgKey);
       p.removeUploader(userId);
       if (p.uploaders!.isEmpty) {
         p.isDiscontinued = true;
       }
+      p.updated = clock.now().toUtc();
       tx.insert(p);
+      return p;
     });
+    await packageBackend.mirrorPackageToSql(updated);
   }
 
-  Future<void> _removeMember(User user, PublisherMember member) async {
-    final seniorMember = await _remainingSeniorMember(
-      member.publisherKey,
-      member.userId!,
+  Future<void> _removeMember(UserRow user, String publisherId) async {
+    final abandoned = await publisherBackend.removeMemberOfDeletedUser(
+      publisherId,
+      user,
     );
-    await withRetryTransaction(_db, (tx) async {
-      final p = await tx.lookupValue<Publisher>(member.publisherKey);
-      if (seniorMember == null) {
-        p.isAbandoned = true;
-        p.contactEmail = null;
-        // TODO: consider deleting Publisher if there are no other references to it
-      } else if (p.contactEmail == user.email) {
-        final seniorUser = await accountBackend.lookupUserById(
-          seniorMember.userId!,
-        );
-        p.contactEmail = seniorUser!.email;
-      }
-      tx.queueMutations(inserts: [p], deletes: [member.key]);
-    });
-    if (seniorMember == null) {
+    if (abandoned) {
       // mark packages under the publisher discontinued
-      final query = _db.query<Package>()
-        ..filter('publisherId =', member.publisherId);
+      final query = _db.query<Package>()..filter('publisherId =', publisherId);
       final pool = Pool(4);
       final futures = <Future>[];
       await for (final package in query.run()) {
         if (package.isDiscontinued) continue;
-        final f = pool.withResource(
-          () => withRetryTransaction(_db, (tx) async {
+        final f = pool.withResource(() async {
+          final updated = await withRetryTransaction(_db, (tx) async {
             final p = await tx.lookupValue<Package>(package.key);
             p.isDiscontinued = true;
+            p.updated = clock.now().toUtc();
             tx.insert(p);
-          }),
-        );
+            return p;
+          });
+          await packageBackend.mirrorPackageToSql(updated);
+        });
         futures.add(f);
       }
       await Future.wait(futures);
@@ -240,63 +244,15 @@ class AdminBackend {
     }
   }
 
-  /// Returns the member of the publisher that (a) is not removed,
-  /// (b) preferably is an admin, and (c) is member of the publisher for the
-  /// longest time.
-  ///
-  /// If there are no more admins left, the "oldest" non-admin member is returned.
-  Future<PublisherMember?> _remainingSeniorMember(
-    Key publisherKey,
-    String excludeUserId,
-  ) async {
-    final otherMembers = await _db
-        .query<PublisherMember>(ancestorKey: publisherKey)
-        .run()
-        .where((m) => m.userId != excludeUserId)
-        .toList();
-
-    if (otherMembers.isEmpty) return null;
-
-    // sort admins in the front, and on equal level sort by created time
-    otherMembers.sort((a, b) {
-      if (a.role == b.role) return a.created!.compareTo(b.created!);
-      if (a.role == PublisherMemberRole.admin) return -1;
-      if (b.role == PublisherMemberRole.admin) return 1;
-      return a.created!.compareTo(b.created!);
-    });
-
-    return otherMembers.first;
-  }
-
-  Future<void> _markUserDeleted(User user) async {
-    await withRetryTransaction(_db, (tx) async {
-      final u = await tx.lookupValue<User>(user.key);
-      final deleteKeys = <Key>[];
-      if (user.oauthUserId != null) {
-        final mappingKey = _db.emptyKey.append(
-          OAuthUserID,
-          id: user.oauthUserId,
-        );
-        final mapping = await tx.lookupOrNull<OAuthUserID>(mappingKey);
-        if (mapping != null) {
-          deleteKeys.add(mappingKey);
-        }
-      }
-
-      u
-        ..oauthUserId = null
-        ..created = null
-        ..isDeleted = true;
-      tx.queueMutations(inserts: [u], deletes: deleteKeys);
-    });
-  }
+  Future<void> _markUserDeleted(UserRow user) =>
+      accountBackend.markUserDeleted(user.userId);
 
   /// Removes the package from the Datastore and updates other related
   /// entities. It is safe to call [removePackage] on an already removed
   /// package, as the call is idempotent.
   ///
-  /// Creates a [ModeratedPackage] instance (if not already present) in
-  /// Datastore representing the removed package. No new package with the same
+  /// Creates a [PackageTombstone] row (if not already present) in
+  /// SQL representing the removed package. No new package with the same
   /// name can be published.
   Future<
     ({
@@ -337,6 +293,7 @@ class AdminBackend {
       ..filter('replacedBy =', packageName);
     var replacedByFixes = 0;
     await for (final pkg in replacedByQuery.run()) {
+      Package? updated;
       await withRetryTransaction(_db, (tx) async {
         final p = await tx.lookupOrNull<Package>(pkg.key);
         if (p == null) {
@@ -344,10 +301,15 @@ class AdminBackend {
         }
         if (p.replacedBy == packageName) {
           p.replacedBy = null;
+          p.updated = clock.now().toUtc();
           tx.insert(p);
+          updated = p;
         }
         replacedByFixes++;
       });
+      if (updated != null) {
+        await packageBackend.mirrorPackageToSql(updated!);
+      }
     }
 
     _logger.info('Removing package from PackageVersionInfo ...');
@@ -359,6 +321,7 @@ class AdminBackend {
     final deletedPackageVersionAssets = await _db.deleteWithQuery(
       _db.query<PackageVersionAsset>()..filter('package =', packageName),
     );
+    await packageBackend.deletePackageVersionAssetsFromSql(packageName);
 
     _logger.info('Removing package from Like ...');
     final deletedLikes = await _db.deleteWithQuery(
@@ -369,59 +332,46 @@ class AdminBackend {
     final deletedAuditLogRecords = await _db.deleteWithQuery(
       _db.query<AuditLogRecord>()..filter('packages =', packageName),
     );
+    await auditBackend.deleteSqlRecordsForPackage(packageName);
 
     _logger.info('Removing Package from Datastore...');
     var deletedPackages = 0;
-    await withRetryTransaction(_db, (tx) async {
-      final package = await tx.lookupOrNull<Package>(packageKey);
-      if (package == null) {
-        _logger.info(
-          'Package $packageName not found. Removing related elements.',
+    final package = await _db.lookupOrNull<Package>(packageKey);
+    if (package == null) {
+      // Returning early makes sure we are not creating ghost tombstones
+      // because of a typo.
+      _logger.info(
+        'Package $packageName not found. Removing related elements.',
+      );
+    } else {
+      // Tombstone first: a failure in-between is completed by a repeated call.
+      final tombstone = await packageBackend.lookupPackageTombstone(
+        packageName,
+      );
+      if (tombstone == null) {
+        final moderatedAt = moderated ?? clock.now().toUtc();
+        final uploaders = package.uploaders ?? const <String>[];
+
+        _logger.info('Adding package tombstone ...');
+        final stored = await packageBackend.insertPackageTombstone(
+          name: packageName,
+          moderatedAt: moderatedAt,
+          publisherId: package.publisherId,
+          uploaders: uploaders,
+          versions: [...versions, ...?package.deletedVersions],
+          includeSqlVersions: true,
         );
-        // Returning early makes sure we are not creating ghost `ModeratedPackage`
-        // entities because of a typo.
-        return;
+        versions.addAll(stored);
       }
-      tx.delete(packageKey);
+      await _db.commit(deletes: [packageKey]);
       deletedPackages = 1;
-      final moderatedPkgKey = _db.emptyKey.append(
-        ModeratedPackage,
-        id: packageName,
-      );
-      final moderatedPkg = await _db.lookupOrNull<ModeratedPackage>(
-        moderatedPkgKey,
-      );
-      if (moderatedPkg == null) {
-        // Refresh versions to make sure we are not missing a freshly uploaded one.
-        versions.addAll(
-          await tx
-              .query<PackageVersion>(packageKey)
-              .run()
-              .map((pv) => pv.version!)
-              .toList(),
-        );
-
-        versions.addAll(package.deletedVersions ?? const <String>[]);
-
-        tx.insert(
-          ModeratedPackage()
-            ..parentKey = _db.emptyKey
-            ..id = packageName
-            ..name = packageName
-            ..moderated = moderated ?? clock.now().toUtc()
-            ..versions = versions.toList()
-            ..publisherId = package.publisherId
-            ..uploaders = package.uploaders,
-        );
-
-        _logger.info('Adding package to moderated packages ...');
-      }
-    });
+    }
 
     _logger.info('Removing package from PackageVersion ...');
     await _db.deleteWithQuery(
       _db.query<PackageVersion>(ancestorKey: packageKey),
     );
+    await packageBackend.deletePackageFromSql(packageName);
 
     triggerPackagePostUpdates(packageName);
 
@@ -462,6 +412,9 @@ class AdminBackend {
         'of package $packageName $version to be $isRetracted.',
       );
 
+      AuditLogRecord? auditLogRecord;
+      Package? updatedPackage;
+      PackageVersion? updatedVersion;
       await withRetryTransaction(_db, (tx) async {
         final p = await tx.lookupOrNull<Package>(
           _db.emptyKey.append(Package, id: packageName),
@@ -477,15 +430,26 @@ class AdminBackend {
         }
 
         if (pv.isRetracted != isRetracted) {
-          await packageBackend.doUpdateRetractedStatus(
+          auditLogRecord = await packageBackend.doUpdateRetractedStatus(
             caller,
             tx,
             p,
             pv,
             isRetracted,
           );
+          updatedPackage = p;
+          updatedVersion = pv;
         }
       });
+      if (auditLogRecord != null) {
+        await auditBackend.migrateToSql(auditLogRecord!);
+      }
+      if (updatedPackage != null) {
+        await packageBackend.mirrorPackageToSql(
+          updatedPackage!,
+          versions: [updatedVersion!],
+        );
+      }
       triggerPackagePostUpdates(packageName);
     }
   }
@@ -522,8 +486,12 @@ class AdminBackend {
       _db.query<PackageVersionAsset>()..filter('package =', packageName),
       where: (PackageVersionAsset asset) => asset.version == version,
     );
+    await packageBackend.deletePackageVersionAssetsFromSql(
+      packageName,
+      version: version,
+    );
 
-    await withRetryTransaction(_db, (tx) async {
+    final updatedPackage = await withRetryTransaction(_db, (tx) async {
       final packageKey = _db.emptyKey.append(Package, id: packageName);
       final package = await tx.lookupOrNull<Package>(packageKey);
       if (package == null) {
@@ -535,7 +503,6 @@ class AdminBackend {
       final versionNames = versions.map((v) => v.version).toList();
       if (versionNames.contains(version)) {
         tx.delete(packageKey.append(PackageVersion, id: version));
-        package.updated = clock.now().toUtc();
         deletedPackageVersions = 1;
       } else {
         _logger.info('Package $packageName does not have a version $version.');
@@ -557,8 +524,14 @@ class AdminBackend {
         package.deletedVersions!.add(version);
       }
 
+      package.updated = clock.now().toUtc();
       tx.insert(package);
+      return package;
     });
+    await packageBackend.mirrorPackageToSql(
+      updatedPackage,
+      deletedVersions: [version],
+    );
 
     await purgeScorecardData(packageName, version, isLatest: true);
     triggerPackagePostUpdates(packageName);
@@ -578,12 +551,12 @@ class AdminBackend {
   Future<api.AssignedTags> handleGetAssignedTags(String packageName) async {
     checkPackageVersionParams(packageName);
     await requireAuthenticatedAdmin(AdminPermission.manageAssignedTags);
-    final package = await packageBackend.lookupPackage(packageName);
+    final package = await packageBackend.lookupPackageRow(packageName);
     if (package == null) {
       throw NotFoundException.resource(packageName);
     }
 
-    return api.AssignedTags(assignedTags: package.assignedTags!);
+    return api.AssignedTags(assignedTags: package.assignedTags);
   }
 
   /// Handles `POST '/api/admin/packages/<package>/assigned-tags'`.
@@ -607,7 +580,8 @@ class AdminBackend {
       'assignedTagsAdded cannot contain tags also removed assignedTagsRemoved',
     );
 
-    return await withRetryTransaction(_db, (tx) async {
+    Package? updatedPackage;
+    final result = await withRetryTransaction(_db, (tx) async {
       final package = await tx.lookupOrNull<Package>(
         _db.emptyKey.append(Package, id: packageName),
       );
@@ -623,10 +597,15 @@ class AdminBackend {
           ..addAll(body.assignedTagsAdded);
         package.updated = clock.now().toUtc();
         tx.insert(package);
+        updatedPackage = package;
       }
 
       return api.AssignedTags(assignedTags: package.assignedTags!);
     });
+    if (updatedPackage != null) {
+      await packageBackend.mirrorPackageToSql(updatedPackage!);
+    }
+    return result;
   }
 
   /// Handles `GET '/api/admin/packages/<package>/uploaders'`.
@@ -637,7 +616,7 @@ class AdminBackend {
   ) async {
     checkPackageVersionParams(packageName);
     await requireAuthenticatedAdmin(AdminPermission.managePackageOwnership);
-    final package = await packageBackend.lookupPackage(packageName);
+    final package = await packageBackend.lookupPackageRow(packageName);
     if (package == null) {
       throw NotFoundException.resource(packageName);
     }
@@ -646,11 +625,13 @@ class AdminBackend {
       'Package must not be under a publisher.',
     );
 
-    final users = await accountBackend.lookupUsersById(package.uploaders!);
-    return api.PackageUploaders(uploaders: _convertUsers(users));
+    final users = await accountBackend.lookupUsersById(
+      await packageBackend.lookupPackageUploaders(packageName),
+    );
+    return api.PackageUploaders(uploaders: _convertUserRows(users));
   }
 
-  List<api.AdminUserEntry> _convertUsers(Iterable<User?> users) {
+  List<api.AdminUserEntry> _convertUserRows(Iterable<UserRow?> users) {
     return users.nonNulls
         .where((u) => !u.isDeleted)
         .map(
@@ -674,8 +655,7 @@ class AdminBackend {
     final authenticatedAgent = await requireAuthenticatedAdmin(
       AdminPermission.managePackageOwnership,
     );
-    final package = await packageBackend.lookupPackage(packageName);
-    if (package == null) {
+    if (!await packageBackend.packageExists(packageName)) {
       throw NotFoundException.resource(packageName);
     }
 
@@ -722,6 +702,8 @@ class AdminBackend {
       'No users found for email: `$uploaderEmail`.',
     );
 
+    final auditRecords = <AuditLogRecord>[];
+    Package? updatedPackage;
     await withRetryTransaction(_db, (tx) async {
       final p = await tx.lookupValue<Package>(package.key);
       InvalidInputException.check(
@@ -733,31 +715,39 @@ class AdminBackend {
         final r = p.uploaders!.remove(uploaderUser.userId);
         if (r) {
           removed = true;
-          tx.insert(
-            await AuditLogRecord.uploaderRemoved(
-              agent: authenticatedAgent,
-              package: packageName,
-              uploaderUser: uploaderUser,
-            ),
+          final record = await AuditLogRecord.uploaderRemoved(
+            agent: authenticatedAgent,
+            package: packageName,
+            uploaderUserId: uploaderUser.userId,
+            uploaderUserEmail: uploaderUser.email,
           );
+          auditRecords.add(record);
+          tx.insert(record);
         }
       }
       if (removed) {
         if (p.uploaders!.isEmpty) {
           p.isDiscontinued = true;
-          tx.insert(
-            await AuditLogRecord.packageOptionsUpdated(
-              agent: authenticatedAgent,
-              package: packageName,
-              publisherId: p.publisherId,
-              options: ['discontinued'],
-            ),
+          final record = await AuditLogRecord.packageOptionsUpdated(
+            agent: authenticatedAgent,
+            package: packageName,
+            publisherId: p.publisherId,
+            options: ['discontinued'],
           );
+          auditRecords.add(record);
+          tx.insert(record);
         }
         p.updated = clock.now().toUtc();
         tx.insert(p);
+        updatedPackage = p;
       }
     });
+    for (final record in auditRecords) {
+      await auditBackend.migrateToSql(record);
+    }
+    if (updatedPackage != null) {
+      await packageBackend.mirrorPackageToSql(updatedPackage!);
+    }
     return await handleGetPackageUploaders(packageName);
   }
 
@@ -782,7 +772,9 @@ class AdminBackend {
     String actionName,
     Map<String, String> args,
   ) async {
-    await requireAuthenticatedAdmin(AdminPermission.invokeAction);
+    final caller = await requireAuthenticatedAdmin(
+      AdminPermission.invokeAction,
+    );
 
     final action = AdminAction.actions.firstWhereOrNull(
       (a) => a.name == actionName,
@@ -800,24 +792,486 @@ class AdminBackend {
       'Unknown options: ${unknownArgs.join(',')}',
     );
 
-    final result = await action.invoke({
-      for (final k in action.options.keys) k: args[k],
-    });
+    Map<String, Object?> redact(Map<String, Object?> map) => {
+      for (final MapEntry(:key, :value) in map.entries)
+        key: (key == 'access-token' || key == 'cookie') && value != null
+            ? '<redacted>'
+            : value,
+    };
 
-    return api.AdminInvokeActionResponse(output: result);
+    final sw = Stopwatch()..start();
+    _logger.info(
+      'Admin ${caller.displayId} invoking action "$actionName" '
+      'with args: ${json.encode(redact(args))}',
+    );
+    try {
+      final result = await action.invoke({
+        for (final k in action.options.keys) k: args[k],
+      });
+      _logger.info(
+        'Admin ${caller.displayId} invoked action "$actionName" '
+        'in ${sw.elapsed} with output: ${json.encode(redact(result))}',
+      );
+      return api.AdminInvokeActionResponse(output: result);
+    } catch (e, st) {
+      _logger.warning(
+        'Admin ${caller.displayId} failed invoking action "$actionName" '
+        'after ${sw.elapsed}',
+        e,
+        st,
+      );
+      rethrow;
+    }
   }
 
+  /// The Datastore key of the [ModerationCase] with [caseId].
+  Key moderationCaseKey(String caseId) =>
+      dbService.emptyKey.append(ModerationCase, id: caseId);
+
+  /// Looks up the [ModerationCase] entity in Datastore.
+  ///
+  /// Use [lookupModerationCaseRow] for reading the case from SQL.
+  @visibleForTesting
   Future<ModerationCase?> lookupModerationCase(String caseId) async {
     return await dbService.lookupOrNull<ModerationCase>(
-      dbService.emptyKey.append(ModerationCase, id: caseId),
+      moderationCaseKey(caseId),
     );
   }
 
-  /// Returns a valid [ModerationCase] if it exists.
+  /// Reads the case with [caseId] from SQL.
+  ///
+  /// Returns `null` if the case doesn't exist.
+  Future<ModerationCaseRow?> lookupModerationCaseRow(String caseId) async {
+    return await primaryDatabase.withRetry(
+      (db) => db.moderationCases.byKey(caseId).fetch(),
+    );
+  }
+
+  /// Creates a new case in SQL (and then mirrors it to Datastore).
+  Future<ModerationCaseRow> createModerationCase({
+    required String caseId,
+    required String reporterEmail,
+    required String source,
+    required String kind,
+    required String status,
+    required String subject,
+    required bool isSubjectOwner,
+    required String? url,
+    required String? appealedCaseId,
+    DateTime? openedAt,
+  }) async {
+    final row = await primaryDatabase.transactWithRetry(
+      (db) => db.moderationCases
+          .insertValue(
+            caseId: caseId,
+            reporterEmail: reporterEmail,
+            openedAt: openedAt ?? clock.now().toUtc(),
+            source: source,
+            kind: kind,
+            subject: subject,
+            url: url,
+            appealedCaseId: appealedCaseId,
+            isSubjectOwner: isSubjectOwner,
+            status: status,
+          )
+          .returnInserted()
+          .executeAndFetch(),
+    );
+    await _tryMirrorModerationCaseToDatastore(caseId);
+    return row;
+  }
+
+  /// Updates the selected fields of the case in SQL (and then mirrors it to
+  /// Datastore).
+  Future<ModerationCaseRow> updateModerationCase(
+    String caseId, {
+    String? kind,
+    String? reporterEmail,
+    String? source,
+    String? status,
+  }) async {
+    final row = await primaryDatabase.transactWithRetry((db) async {
+      final mc = await db.moderationCases.byKey(caseId).fetch();
+      if (mc == null) {
+        throw NotFoundException.resource(caseId);
+      }
+      final newStatus = status ?? mc.status;
+      InvalidInputException.check(
+        (mc.resolvedAt != null && newStatus != ModerationStatus.pending) ||
+            (mc.resolvedAt == null && newStatus == ModerationStatus.pending),
+        'resolved timestamp in conflict with status',
+      );
+      return await db.moderationCases
+          .byKey(caseId)
+          .update(
+            (_, set) => set(
+              kind: (kind ?? mc.kind).asExpr,
+              reporterEmail: (reporterEmail ?? mc.reporterEmail).asExpr,
+              source: (source ?? mc.source).asExpr,
+              status: newStatus.asExpr,
+            ),
+          )
+          .returnUpdated()
+          .executeAndFetch();
+    });
+    await _tryMirrorModerationCaseToDatastore(caseId);
+    return row!;
+  }
+
+  /// Resolves the pending case in SQL (and then mirrors it to Datastore).
+  ///
+  /// When [status] is `null`, it is derived from the case kind and the action
+  /// logs of the case (and of the appealed case).
+  Future<ModerationCaseRow> resolveModerationCase(
+    String caseId, {
+    required String? status,
+    required String grounds,
+    required String violation,
+    required String? reason,
+  }) async {
+    final row = await primaryDatabase.transactWithRetry((db) async {
+      final mc = await db.moderationCases.byKey(caseId).fetch();
+      if (mc == null) {
+        throw NotFoundException.resource(caseId);
+      }
+      if (mc.status != ModerationStatus.pending) {
+        throw InvalidInputException('ModerationCase is already closed.');
+      }
+
+      Future<bool> hasActionLog(String id) async {
+        final logs = await db.moderationActionLogs
+            .where((l) => l.caseId.equalsValue(id))
+            .select((l) => (l.logId,))
+            .fetch();
+        return logs.isNotEmpty;
+      }
+
+      final hasModeratedAction = await hasActionLog(caseId);
+
+      var newStatus = status;
+      if (newStatus == null) {
+        if (mc.kind == ModerationKind.notification) {
+          newStatus = hasModeratedAction
+              ? ModerationStatus.moderationApplied
+              : ModerationStatus.noAction;
+        } else if (mc.kind == ModerationKind.appeal) {
+          final appealedCaseId = mc.appealedCaseId!;
+          if (await db.moderationCases.byKey(appealedCaseId).fetch() == null) {
+            throw NotFoundException.resource(appealedCaseId);
+          }
+          final appealHadModeratedAction = await hasActionLog(appealedCaseId);
+          if (appealHadModeratedAction) {
+            newStatus = hasModeratedAction
+                ? ModerationStatus.moderationReverted
+                : ModerationStatus.moderationUpheld;
+          } else {
+            newStatus = hasModeratedAction
+                ? ModerationStatus.noActionReverted
+                : ModerationStatus.noActionUpheld;
+          }
+        } else {
+          throw UnimplementedError('Kind "${mc.kind}" is not implemented.');
+        }
+      }
+
+      if (ModerationStatus.wasModerationApplied(newStatus)) {
+        InvalidInputException.checkAnyOf(
+          grounds,
+          'grounds',
+          ModerationGrounds.resolveValues,
+        );
+        InvalidInputException.checkAnyOf(
+          violation,
+          'violation',
+          ModerationViolation.violationValues,
+        );
+        InvalidInputException.checkNotNull(reason, 'reason');
+        InvalidInputException.checkStringLength(reason, 'reason', minimum: 10);
+      } else {
+        InvalidInputException.check(
+          grounds == ModerationGrounds.none,
+          '"grounds" must be `none`',
+        );
+        InvalidInputException.check(
+          violation == ModerationViolation.none,
+          '"violation" must be `none`',
+        );
+        InvalidInputException.checkNull(reason, 'reason');
+      }
+
+      return await db.moderationCases
+          .byKey(caseId)
+          .update(
+            (_, set) => set(
+              resolvedAt: clock.now().toUtc().asExpr,
+              status: newStatus!.asExpr,
+              grounds: grounds.asExpr,
+              violation: violation.asExpr,
+              reason: reason.asExpr,
+            ),
+          )
+          .returnUpdated()
+          .executeAndFetch();
+    });
+    await _tryMirrorModerationCaseToDatastore(caseId);
+    return row!;
+  }
+
+  /// Appends an entry to the action log of the case in SQL (and then mirrors
+  /// the case to Datastore).
+  ///
+  /// The append is idempotent: if the latest entry of the [subject] already
+  /// has the same [action] and [note], nothing is added (e.g. when an action
+  /// is re-run after a partial failure).
+  Future<void> appendModerationActionLog(
+    String caseId,
+    String subject,
+    ModerationAction action,
+    String? note,
+  ) async {
+    await primaryDatabase.transactWithRetry((db) async {
+      if (await db.moderationCases.byKey(caseId).fetch() == null) {
+        throw NotFoundException.resource(caseId);
+      }
+      final last = await db.moderationActionLogs
+          .where(
+            (l) =>
+                l.caseId.equalsValue(caseId) & l.subject.equalsValue(subject),
+          )
+          .orderBy((l) => [(l.logId, Order.descending)])
+          .limit(1)
+          .fetch()
+          .then((l) => l.firstOrNull);
+      if (last != null && last.action == action.name && last.note == note) {
+        return;
+      }
+      final now = clock.now().toUtc();
+      await db.moderationActionLogs
+          .insertValue(
+            caseId: caseId,
+            logId: _ulidFactory
+                .next(millis: now.millisecondsSinceEpoch)
+                .toUuid(),
+            createdAt: now,
+            subject: subject,
+            action: action.name,
+            note: note,
+          )
+          .execute();
+    });
+    await _tryMirrorModerationCaseToDatastore(caseId);
+  }
+
+  /// Deletes the case (and its action log) from SQL and from Datastore.
+  ///
+  /// Throws [NotFoundException] if the case doesn't exist.
+  Future<void> deleteModerationCase(String caseId) async {
+    final deleted = await primaryDatabase.transactWithRetry(
+      (db) => db.moderationCases
+          .where((c) => c.caseId.equalsValue(caseId))
+          .delete()
+          .returnDeleted()
+          .executeAndFetch(),
+    );
+    if (deleted.isEmpty) {
+      throw NotFoundException.resource(caseId);
+    }
+    await _tryMirrorModerationCaseToDatastore(caseId);
+  }
+
+  /// Fetches the [ModerationCaseRow]s (optionally narrowed by [where]) together
+  /// with their action log entries. The cases are ordered by [orderBy]
+  /// (if specified), then by `caseId`.
+  ///
+  /// The action logs of each case are sorted by `logId`.
+  Future<List<(ModerationCaseRow, List<ModerationActionLog>)>>
+  fetchModerationCasesWithLogs({
+    Expr<bool?> Function(Expr<ModerationCaseRow> c)? where,
+    List<(Expr<Comparable<dynamic>?>, Order)> Function(
+      Expr<ModerationCaseRow> c,
+    )?
+    orderBy,
+  }) async {
+    final rows = await primaryDatabase.withRetry((db) {
+      final cases = where == null
+          ? db.moderationCases
+          : db.moderationCases.where(where);
+      return cases
+          .leftJoin(db.moderationActionLogs)
+          .on((c, l) => c.caseId.equals(l.caseId))
+          .orderBy(
+            (c, l) => [
+              if (orderBy != null) ...orderBy(c),
+              (c.caseId, Order.ascending),
+              (l.logId, Order.ascending),
+            ],
+          )
+          .fetch();
+    });
+    final cases = <String, ModerationCaseRow>{};
+    final logs = <String, List<ModerationActionLog>>{};
+    for (final (c, l) in rows) {
+      cases[c.caseId] = c;
+      final list = logs.putIfAbsent(c.caseId, () => []);
+      if (l != null) {
+        list.add(l);
+      }
+    }
+    return [for (final c in cases.values) (c, logs[c.caseId]!)];
+  }
+
+  /// Fetches the action log entries of the case with [caseId],
+  /// in logId (chronological) order.
+  Future<List<ModerationActionLog>> fetchModerationActionLogs(
+    String caseId,
+  ) async {
+    return await primaryDatabase.withRetry(
+      (db) => db.moderationActionLogs
+          .where((l) => l.caseId.equalsValue(caseId))
+          .orderBy((l) => [(l.logId, Order.ascending)])
+          .fetch(),
+    );
+  }
+
+  static bool _isSameActionLog(
+    ModerationActionLog l,
+    ModerationActionLogEntry e,
+  ) =>
+      l.createdAt.isAtSameMomentAs(e.timestamp) &&
+      l.subject == e.subject &&
+      l.action == e.moderationAction.name &&
+      l.note == e.note;
+
+  static bool _isSameMomentOrBothNull(DateTime? a, DateTime? b) =>
+      a == null ? b == null : (b != null && a.isAtSameMomentAs(b));
+
+  /// Makes the Datastore [ModerationCase] entity match the SQL rows of the
+  /// case (the entity is deleted if the SQL row is missing).
+  ///
+  /// SQL is the primary source, the Datastore entity is only a copy.
+  /// Returns whether the Datastore entity was changed.
+  Future<bool> mirrorModerationCaseToDatastore(String caseId) async {
+    final row = await lookupModerationCaseRow(caseId);
+    final logs = row == null
+        ? const <ModerationActionLog>[]
+        : await fetchModerationActionLogs(caseId);
+    final key = moderationCaseKey(caseId);
+    return await withRetryTransaction(_db, (tx) async {
+      final mc = await tx.lookupOrNull<ModerationCase>(key);
+      if (row == null) {
+        if (mc == null) return false;
+        tx.delete(key);
+        return true;
+      }
+      final actionLog = models.ModerationActionLog(
+        entries: [
+          for (final l in logs)
+            ModerationActionLogEntry(
+              timestamp: l.createdAt,
+              subject: l.subject,
+              moderationAction: ModerationAction.values.byName(l.action),
+              note: l.note,
+            ),
+        ],
+      );
+      if (mc != null && _isModerationCaseEntitySame(mc, row, logs)) {
+        return false;
+      }
+      final entity = mc ?? (ModerationCase()..id = caseId);
+      entity
+        ..reporterEmail = row.reporterEmail
+        ..opened = row.openedAt
+        ..resolved = row.resolvedAt
+        ..source = row.source
+        ..kind = row.kind
+        ..subject = row.subject
+        ..url = row.url
+        ..appealedCaseId = row.appealedCaseId
+        ..isSubjectOwner = row.isSubjectOwner
+        ..status = row.status
+        ..grounds = row.grounds
+        ..violation = row.violation
+        ..reason = row.reason
+        ..setActionLog(actionLog);
+      tx.insert(entity);
+      return true;
+    });
+  }
+
+  static bool _isModerationCaseEntitySame(
+    ModerationCase mc,
+    ModerationCaseRow row,
+    List<ModerationActionLog> logs,
+  ) {
+    if (mc.reporterEmail != row.reporterEmail ||
+        !mc.opened.isAtSameMomentAs(row.openedAt) ||
+        !_isSameMomentOrBothNull(mc.resolved, row.resolvedAt) ||
+        mc.source != row.source ||
+        mc.kind != row.kind ||
+        mc.subject != row.subject ||
+        mc.url != row.url ||
+        mc.appealedCaseId != row.appealedCaseId ||
+        mc.isSubjectOwner != row.isSubjectOwner ||
+        mc.status != row.status ||
+        mc.grounds != row.grounds ||
+        mc.violation != row.violation ||
+        mc.reason != row.reason) {
+      return false;
+    }
+    final entries = mc.getActionLog().entries;
+    if (entries.length != logs.length) return false;
+    for (var i = 0; i < logs.length; i++) {
+      if (!_isSameActionLog(logs[i], entries[i])) return false;
+    }
+    return true;
+  }
+
+  /// Writes the Datastore copy of the case, logging failures (see
+  /// [backfillModerationCasesDatastoreFromSql]).
+  Future<void> _tryMirrorModerationCaseToDatastore(String caseId) async {
+    try {
+      await mirrorModerationCaseToDatastore(caseId);
+    } catch (e, st) {
+      _logger.severe(
+        'Failed to update the Datastore copy of ModerationCase "$caseId".',
+        e,
+        st,
+      );
+    }
+  }
+
+  /// Syncs the Datastore [ModerationCase] entities with SQL: writes the
+  /// missing or changed entities.
+  ///
+  /// Entities without a SQL row are only logged and never deleted, as they
+  /// may have been written by an instance that doesn't use SQL yet.
+  ///
+  /// Returns the number of cases that were changed in Datastore.
+  Future<int> backfillModerationCasesDatastoreFromSql() async {
+    var count = 0;
+    final caseIds = (await primaryDatabase.withRetry(
+      (db) => db.moderationCases.select((c) => (c.caseId,)).fetch(),
+    )).toSet();
+    final entityIds = <String>{};
+    await for (final mc in _db.query<ModerationCase>().run()) {
+      entityIds.add(mc.caseId);
+    }
+    for (final caseId in caseIds) {
+      if (await mirrorModerationCaseToDatastore(caseId)) count++;
+    }
+    for (final caseId in entityIds.difference(caseIds)) {
+      _logger.warning(
+        'ModerationCase "$caseId" has no SQL row, keeping the Datastore entity.',
+      );
+    }
+    return count;
+  }
+
+  /// Returns a valid [ModerationCaseRow] if it exists.
   /// Returns `null` if [caseId] is `none`.
   ///
   /// Throws exceptions otherwise.
-  Future<ModerationCase?> loadAndVerifyModerationCaseForAdminAction(
+  Future<ModerationCaseRow?> loadAndVerifyModerationCaseForAdminAction(
     String? caseId,
   ) async {
     InvalidInputException.check(
@@ -828,31 +1282,34 @@ class AdminBackend {
       return null;
     }
 
-    final refCase = await adminBackend.lookupModerationCase(caseId!);
+    final refCase = await lookupModerationCaseRow(caseId!);
     if (refCase == null) {
       throw NotFoundException.resource(caseId);
     }
     return refCase;
   }
 
-  /// Scans datastore and deletes [ModerationCase] entities opened more than 3 years ago.
+  /// Scans SQL and deletes [ModerationCase] entries opened more than 3 years ago.
   Future<void> deleteModerationCases() async {
     final before = clock.ago(days: 3 * 365).toUtc();
 
     /// Querying the cases that were opened before the threshold,
     /// as the resolved timestamp may be null for ongoing cases.
-    final query = _db.query<ModerationCase>()
-      ..filter('opened <', before)
-      ..order('opened');
-    await for (final mc in query.run()) {
-      // sanity check that both timestamps are before the threshold
-      if (mc.opened.isAfter(before)) {
-        continue;
+    final caseIds = await primaryDatabase.withRetry(
+      (db) => db.moderationCases
+          .where((c) => c.openedAt < before.asExpr)
+          .orderBy((c) => [(c.openedAt, Order.ascending)])
+          .select((c) => (c.caseId,))
+          .fetch(),
+    );
+    for (final caseId in caseIds) {
+      _logger.info('Deleting ModerationCase: $caseId');
+      try {
+        await deleteModerationCase(caseId);
+      } on NotFoundException {
+        // deleted concurrently
       }
-      // delete the entity
-      _logger.info('Deleting ModerationCase: ${mc.caseId}');
-      await _db.commit(deletes: [mc.key]);
-      _logger.info('Deleted ModerationCase: ${mc.caseId}');
+      _logger.info('Deleted ModerationCase: $caseId');
     }
   }
 
@@ -861,85 +1318,113 @@ class AdminBackend {
   Future<void> deleteModeratedSubjects() async {
     final before = clock.ago(days: 3 * 366).toUtc(); // extra buffer days
     // delete packages
-    final pQuery = _db.query<Package>()
-      ..filter('moderatedAt <', before)
-      ..order('moderatedAt');
-    await for (final package in pQuery.run()) {
-      // sanity check
-      if (!package.isModerated) {
+    final packages = await primaryDatabase.withRetry(
+      (db) => db.packages
+          .where(
+            (p) => p.isModerated & (p.moderatedAt.asNotNull() < toExpr(before)),
+          )
+          .orderBy((p) => [(p.moderatedAt, Order.ascending)])
+          .select((p) => (p.name,))
+          .fetch(),
+    );
+    for (final name in packages) {
+      // sanity check: the SQL data may be stale
+      final current = await packageBackend.lookupPackage(name);
+      if (current == null ||
+          !current.isModerated ||
+          current.moderatedAt == null ||
+          !current.moderatedAt!.isBefore(before)) {
         continue;
       }
-
-      _logger.info('Deleting moderated package: ${package.name}');
-      await removePackage(package.name!, moderated: package.moderatedAt);
-      _logger.info('Deleted moderated package: ${package.name}');
+      _logger.info('Deleting moderated package: $name');
+      await removePackage(name, moderated: current.moderatedAt);
+      _logger.info('Deleted moderated package: $name');
     }
 
     // delete package versions
-    final pvQuery = _db.query<PackageVersion>()
-      ..filter('moderatedAt <', before)
-      ..order('moderatedAt');
-    await for (final version in pvQuery.run()) {
-      // sanity check
-      if (!version.isModerated) {
+    final versions = await primaryDatabase.withRetry(
+      (db) => db.packageVersions
+          .where(
+            (v) => v.isModerated & (v.moderatedAt.asNotNull() < toExpr(before)),
+          )
+          .orderBy((v) => [(v.moderatedAt, Order.ascending)])
+          .select((v) => (v.package, v.version))
+          .fetch(),
+    );
+    for (final (package, version) in versions) {
+      // sanity check: the SQL data may be stale
+      final current = await _db.lookupOrNull<PackageVersion>(
+        _db.emptyKey
+            .append(Package, id: package)
+            .append(PackageVersion, id: version),
+      );
+      if (current == null ||
+          !current.isModerated ||
+          current.moderatedAt == null ||
+          !current.moderatedAt!.isBefore(before)) {
         continue;
       }
-
-      _logger.info(
-        'Deleting moderated package version: ${version.qualifiedVersionKey}',
-      );
-      await removePackageVersion(version.package, version.version!);
-      _logger.info(
-        'Deleted moderated package version: ${version.qualifiedVersionKey}',
-      );
+      final key = QualifiedVersionKey(package: package, version: version);
+      _logger.info('Deleting moderated package version: $key');
+      await removePackageVersion(package, version);
+      _logger.info('Deleted moderated package version: $key');
     }
 
     // delete publishers
-    final publisherQuery = _db.query<Publisher>()
-      ..filter('moderatedAt <', before)
-      ..order('moderatedAt');
-    await for (final publisher in publisherQuery.run()) {
-      // sanity check
-      if (!publisher.isModerated) {
-        continue;
-      }
-
-      _logger.info('Deleting moderated publisher: ${publisher.publisherId}');
+    final moderatedPublisherIds = await primaryDatabase.withRetry(
+      (db) => db.publishers
+          .where(
+            (p) => p.isModerated & (p.moderatedAt.asNotNull() < before.asExpr),
+          )
+          .orderBy((p) => [(p.moderatedAt, Order.ascending)])
+          .select((p) => (p.publisherId,))
+          .fetch(),
+    );
+    for (final publisherId in moderatedPublisherIds) {
+      _logger.info('Deleting moderated publisher: $publisherId');
 
       // removes packages of this publisher, no uploaders will be set, marks discontinued
       final pkgQuery = _db.query<Package>()
-        ..filter('publisherId =', publisher.publisherId);
+        ..filter('publisherId =', publisherId);
       await for (final pkg in pkgQuery.run()) {
-        await withRetryTransaction(_db, (tx) async {
+        final updated = await withRetryTransaction(_db, (tx) async {
           final p = await tx.lookupOrNull<Package>(pkg.key);
-          if (p == null) return;
-          if (p.publisherId != publisher.publisherId) return;
+          if (p == null) return null;
+          if (p.publisherId != publisherId) return null;
 
           p.publisherId = null;
           p.updated = clock.now().toUtc();
           p.isDiscontinued = true;
           tx.insert(p);
+          return p;
         });
+        if (updated != null) {
+          await packageBackend.mirrorPackageToSql(updated);
+        }
       }
 
-      // removes publisher members
-      await _db.deleteWithQuery(
-        _db.query<PublisherMember>(ancestorKey: publisher.key),
-      );
+      // removes the publisher and its members
+      await publisherBackend.deletePublisher(publisherId);
 
-      // removes publisher entity
-      await _db.commit(deletes: [publisher.key]);
-
-      _logger.info('Deleted moderated publisher: ${publisher.publisherId}');
+      _logger.info('Deleted moderated publisher: $publisherId');
     }
 
     // mark user instances deleted
-    final userQuery = _db.query<User>()
-      ..filter('moderatedAt <', before)
-      ..order('moderatedAt');
-    await for (final user in userQuery.run()) {
-      // sanity check
-      if (!user.isModerated || user.isDeleted) {
+    final moderatedUsers = await primaryDatabase.withRetry(
+      (db) => db.users
+          .where(
+            (u) =>
+                u.isModerated &
+                u.isDeleted.not() &
+                (u.moderatedAt.asNotNull() < before.asExpr),
+          )
+          .orderBy((u) => [(u.moderatedAt, Order.ascending)])
+          .fetch(),
+    );
+    for (final u in moderatedUsers) {
+      final user = await accountBackend.lookupUserById(u.userId);
+      // re-check, the user may have been un-moderated or deleted meanwhile
+      if (user == null || !user.isModerated || user.isDeleted) {
         continue;
       }
 
@@ -955,37 +1440,60 @@ class AdminBackend {
     final before = clock.ago(days: 62).toUtc(); // extra buffer days
 
     // delete packages
-    final pQuery = _db.query<Package>()
-      ..filter('adminDeletedAt <', before)
-      ..order('adminDeletedAt');
-    await for (final package in pQuery.run()) {
-      // sanity check
-      if (!package.isAdminDeleted) {
+    final packages = await primaryDatabase.withRetry(
+      (db) => db.packages
+          .where(
+            (p) =>
+                p.isAdminDeleted &
+                (p.adminDeletedAt.asNotNull() < toExpr(before)),
+          )
+          .orderBy((p) => [(p.adminDeletedAt, Order.ascending)])
+          .select((p) => (p.name,))
+          .fetch(),
+    );
+    for (final name in packages) {
+      // sanity check: the SQL data may be stale
+      final current = await packageBackend.lookupPackage(name);
+      if (current == null ||
+          !current.isAdminDeleted ||
+          current.adminDeletedAt == null ||
+          !current.adminDeletedAt!.isBefore(before)) {
         continue;
       }
-
-      _logger.info('Deleting admin-deleted package: ${package.name}');
-      await removePackage(package.name!);
-      _logger.info('Deleted moderated package: ${package.name}');
+      _logger.info('Deleting admin-deleted package: $name');
+      await removePackage(name);
+      _logger.info('Deleted admin-deleted package: $name');
     }
 
     // delete package versions
-    final pvQuery = _db.query<PackageVersion>()
-      ..filter('adminDeletedAt <', before)
-      ..order('adminDeletedAt');
-    await for (final version in pvQuery.run()) {
-      // sanity check
-      if (!version.isAdminDeleted) {
+    final versions = await primaryDatabase.withRetry(
+      (db) => db.packageVersions
+          .where(
+            (v) =>
+                v.isAdminDeleted &
+                (v.adminDeletedAt.asNotNull() < toExpr(before)),
+          )
+          .orderBy((v) => [(v.adminDeletedAt, Order.ascending)])
+          .select((v) => (v.package, v.version))
+          .fetch(),
+    );
+    for (final (package, version) in versions) {
+      // sanity check: the SQL data may be stale
+      final current = await _db.lookupOrNull<PackageVersion>(
+        _db.emptyKey
+            .append(Package, id: package)
+            .append(PackageVersion, id: version),
+      );
+      if (current == null ||
+          !current.isAdminDeleted ||
+          current.adminDeletedAt == null ||
+          !current.adminDeletedAt!.isBefore(before)) {
         continue;
       }
-
-      _logger.info(
-        'Deleting admin-deleted package version: ${version.qualifiedVersionKey}',
-      );
-      await removePackageVersion(version.package, version.version!);
-      _logger.info(
-        'Deleted moderated package version: ${version.qualifiedVersionKey}',
-      );
+      final key = QualifiedVersionKey(package: package, version: version);
+      _logger.info('Deleting admin-deleted package version: $key');
+      await removePackageVersion(package, version);
+      _logger.info('Deleted admin-deleted package version: $key');
     }
   }
 
@@ -994,10 +1502,13 @@ class AdminBackend {
     required String caseId,
     required String email,
   }) async {
-    final query = dbService.query<ModerationCase>()
-      ..filter('appealedCaseId =', caseId);
-    final list = await query.run().toList();
-    final emails = list.map((mc) => mc.reporterEmail).toSet();
-    return emails.contains(email);
+    final rows = await primaryDatabase.withRetry(
+      (db) => db.moderationCases
+          .where((c) => c.appealedCaseId.equalsValue(caseId))
+          .where((c) => c.reporterEmail.equalsValue(email))
+          .select((c) => (c.caseId,))
+          .fetch(),
+    );
+    return rows.isNotEmpty;
   }
 }

@@ -68,14 +68,14 @@ class PrimaryDatabase {
       registerPrimaryDatabase(database);
       ss.registerScopeExitCallback(database.close);
     } on PgException catch (e, st) {
-      if (envConfig.isRunningInAppengine) {
+      if (envConfig.isRunningInCloud) {
         // ignore setup issues for now
         _logger.warning('Could not connect to Postgresql database.', e, st);
       } else {
         rethrow;
       }
     } on DatabaseException catch (e, st) {
-      if (envConfig.isRunningInAppengine) {
+      if (envConfig.isRunningInCloud) {
         // ignore setup issues for now
         _logger.warning('Could not initialize typed_sql.', e, st);
       } else {
@@ -100,13 +100,13 @@ class PrimaryDatabase {
     if (url == null) {
       (url, customDb) = await _startOrUseLocalPostgresInDocker();
     }
-    if (customDb == null && !envConfig.isRunningInAppengine) {
+    if (customDb == null && !envConfig.isRunningInCloud) {
       customDb = await _createCustomDatabase(url);
     }
 
     final originalUrl = url;
     if (customDb != null) {
-      if (envConfig.isRunningInAppengine) {
+      if (envConfig.isRunningInCloud) {
         throw StateError('Should not use custom database inside AppEngine.');
       }
 
@@ -190,6 +190,16 @@ class PrimaryDatabase {
     return rs.map((r) => r[0] as String).toList();
   }
 
+  Future<Set<String>> _listJsonColumns(String table) async {
+    final rs = await _pg.execute(
+      'SELECT column_name FROM information_schema.columns '
+      "WHERE table_schema = 'public' AND table_name = \$1 "
+      "AND data_type IN ('json', 'jsonb');",
+      parameters: [table],
+    );
+    return rs.map((r) => r[0] as String).toSet();
+  }
+
   /// Exports all rows from the database as JSON lines.
   ///
   /// Each line is a JSON object with `table` and `row` keys.
@@ -215,21 +225,32 @@ class PrimaryDatabase {
     for (final table in tables) {
       await _pg.execute('ALTER TABLE "$table" DISABLE TRIGGER ALL;');
     }
+    final jsonColumns = <String, Set<String>>{};
     try {
       for (final line in lines) {
         if (line.isEmpty) continue;
         final map = json.decode(line) as Map<String, dynamic>;
         final table = map['table'] as String;
         final row = json.decode(map['row'] as String) as Map<String, dynamic>;
+        final jsonCols = jsonColumns[table] ??= await _listJsonColumns(table);
         final cols = row.keys.map((c) => '"$c"').join(', ');
-        final placeholders = List.generate(
-          row.length,
-          (i) => '\$${i + 1}',
-        ).join(', ');
+        final placeholders = row.keys.indexed
+            .map(
+              (e) => jsonCols.contains(e.$2)
+                  ? '\$${e.$1 + 1}::text::jsonb'
+                  : '\$${e.$1 + 1}',
+            )
+            .join(', ');
         await _pg.execute(
           'INSERT INTO "$table" ($cols) VALUES ($placeholders) '
           'ON CONFLICT DO NOTHING;',
-          parameters: row.values.toList(),
+          parameters: row.entries
+              .map(
+                (e) => jsonCols.contains(e.key) && e.value != null
+                    ? json.encode(e.value)
+                    : e.value,
+              )
+              .toList(),
         );
       }
     } finally {
@@ -283,6 +304,43 @@ class PrimaryDatabase {
   }
 }
 
+/// Streams all rows of a table (or complex query) using keyset ("seek") pagination,
+/// limiting the lock time the database connection (and the table access) is being
+/// used, and also limiting the amount of entries read in a single batch.
+///
+/// Repeatedly calls [fetchPage] with the running cursor value (starting at
+/// [initialCursor]) inside [PrimaryDatabaseExt.withRetry], strictly greater
+/// than the given cursor, ordered ascending by that same column.
+/// [cursorOf] extracts the cursor value from a row to advance to the next page.
+/// Iteration stops the first time [fetchPage] returns an empty list.
+///
+/// Unlike `OFFSET`-based pagination, this stays correct if rows are
+/// inserted/updated/deleted elsewhere in the table while iterating, and it
+/// never holds more than one page in memory.
+Stream<R> fetchAllPaginated<R, C>({
+  required C initialCursor,
+  required Future<List<R>> Function(
+    Database<PrimarySchema> db,
+    C after,
+    int batchSize,
+  )
+  fetchPage,
+  required C Function(R row) cursorOf,
+  int batchSize = 100,
+}) async* {
+  var cursor = initialCursor;
+  for (;;) {
+    final rows = await primaryDatabase.withRetry(
+      (db) => fetchPage(db, cursor, batchSize),
+    );
+    if (rows.isEmpty) {
+      return;
+    }
+    yield* Stream.fromIterable(rows);
+    cursor = cursorOf(rows.last);
+  }
+}
+
 /// Expand the connection URL to override default parameters, unless specified in the provided URL.
 String _expandConnectionUrl(String url) {
   final uri = Uri.parse(url.trim());
@@ -302,7 +360,7 @@ String _expandConnectionUrl(String url) {
 
 Future<(String, String?)> _startOrUseLocalPostgresInDocker() async {
   // sanity check
-  if (envConfig.isRunningInAppengine) {
+  if (envConfig.isRunningInCloud) {
     throw StateError('Missing connection URL in Appengine environment.');
   }
 
@@ -392,6 +450,36 @@ extension PrimaryDatabaseExt on PrimaryDatabase {
     return await _withRetryZone((db) => db.transact(() => fn(db)));
   }
 
+  /// Executes the DDL [sql] in a transaction that is **always** rolled back.
+  ///
+  /// Returns `null` if the script ran without errors, otherwise the error
+  /// message. Nothing is persisted either way.
+  ///
+  /// Locks are held until the rollback, hence the short `lock_timeout`: if the
+  /// affected tables are busy, the script fails fast instead of blocking
+  /// other queries.
+  Future<String?> migrateDryRun(String sql) async {
+    try {
+      await _adapter.transact<void>((tx) async {
+        await tx.script(
+          "SET LOCAL lock_timeout = '3s';\n"
+          "SET LOCAL statement_timeout = '30s';\n"
+          '$sql',
+        );
+        throw _DryRunRollback();
+      });
+    } on TransactionAbortedException catch (e) {
+      if (e.reason is _DryRunRollback) {
+        return null;
+      }
+      return e.reason.toString();
+    } on DatabaseException catch (e) {
+      return e.toString();
+    }
+    // Unreachable: the transaction body always throws.
+    throw StateError('Dry-run transaction was not rolled back.');
+  }
+
   Future<K> _withRetryZone<K>(
     Future<K> Function(Database<PrimarySchema> db) fn,
   ) async {
@@ -420,3 +508,6 @@ extension PrimaryDatabaseExt on PrimaryDatabase {
     }
   }
 }
+
+/// Thrown to roll back the transaction in [PrimaryDatabaseExt.migrateDryRun].
+final class _DryRunRollback implements Exception {}

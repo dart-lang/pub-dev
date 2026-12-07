@@ -9,12 +9,18 @@ import 'package:_pub_shared/data/advisories_api.dart';
 import 'package:_pub_shared/data/package_api.dart';
 import 'package:clock/clock.dart';
 import 'package:path/path.dart' as path;
+import 'package:pub_dev/database/database.dart';
+import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/service/security_advisories/backend.dart';
+import 'package:pub_dev/service/security_advisories/models.dart';
+import 'package:pub_dev/shared/datastore.dart';
 import 'package:pub_dev/shared/utils.dart';
 import 'package:test/test.dart';
+import 'package:typed_sql/typed_sql.dart';
 
+import '../../database/package_sql_utils.dart';
 import '../../shared/test_models.dart';
 import '../../shared/test_services.dart';
 
@@ -177,15 +183,15 @@ void main() {
       final all = await securityAdvisoryBackend.listAdvisories();
       expect(all, isNotNull);
       expect(all.length, 2);
-      expect(all.first.id, id);
-      expect(all.last.id, id2);
+      expect(all.first.advisoryId, id);
+      expect(all.last.advisoryId, id2);
 
-      await securityAdvisoryBackend.deleteAdvisory(adv!, syncTime);
+      await securityAdvisoryBackend.deleteAdvisory(adv!.advisoryId, syncTime);
 
       final reduced = await securityAdvisoryBackend.listAdvisories();
       expect(reduced, isNotNull);
       expect(reduced.length, 1);
-      expect(reduced.first.id, id2);
+      expect(reduced.first.advisoryId, id2);
 
       final advisory = await securityAdvisoryBackend.lookupById(id);
       expect(advisory, isNull);
@@ -232,14 +238,14 @@ void main() {
 
       final advisory = await securityAdvisoryBackend.lookupById(id);
       expect(advisory, isNotNull);
-      final syncTime = advisory!.syncTime!;
-      expect(advisory.id, id);
+      final syncTime = advisory!.syncedAt;
+      expect(advisory.advisoryId, id);
       expect(advisory.aliases, [id]);
-      expect(advisory.affectedPackages!.length, 2);
-      expect(advisory.affectedPackages!.first, affectedA.package.name);
-      expect(advisory.affectedPackages!.last, affectedB.package.name);
-      expect(advisory.syncTime!, ingestTime);
-      expect(advisory.syncTime!.isBefore(afterIngestTime), isTrue);
+      expect(advisory.affectedPackages.length, 2);
+      expect(advisory.affectedPackages.first, affectedA.package.name);
+      expect(advisory.affectedPackages.last, affectedB.package.name);
+      expect(advisory.syncedAt, ingestTime.toUtc());
+      expect(advisory.syncedAt.isBefore(afterIngestTime), isTrue);
 
       final list = await securityAdvisoryBackend.lookupSecurityAdvisories(
         'a',
@@ -265,15 +271,15 @@ void main() {
       );
 
       final updatedAdvisory = await securityAdvisoryBackend.lookupById(id);
-      final updatedSyncTime = updatedAdvisory!.syncTime!;
+      final updatedSyncTime = updatedAdvisory!.syncedAt;
 
       expect(updatedAdvisory, isNotNull);
-      expect(updatedAdvisory.id, id);
+      expect(updatedAdvisory.advisoryId, id);
       expect(updatedSyncTime.isAfter(syncTime), isTrue);
       expect(updatedAdvisory.aliases, [id]);
-      expect(updatedAdvisory.affectedPackages!.length, 2);
-      expect(updatedAdvisory.affectedPackages!.first, affectedA.package.name);
-      expect(updatedAdvisory.affectedPackages!.last, affectedC.package.name);
+      expect(updatedAdvisory.affectedPackages.length, 2);
+      expect(updatedAdvisory.affectedPackages.first, affectedA.package.name);
+      expect(updatedAdvisory.affectedPackages.last, affectedC.package.name);
 
       final list2 = await securityAdvisoryBackend.lookupSecurityAdvisories(
         'b',
@@ -321,9 +327,9 @@ void main() {
 
       final advisory = await securityAdvisoryBackend.lookupById(id);
       expect(advisory, isNotNull);
-      expect(advisory!.id, id);
-      expect(advisory.affectedPackages!.length, 1);
-      expect(advisory.affectedPackages!.first, affectedA.package.name);
+      expect(advisory!.advisoryId, id);
+      expect(advisory.affectedPackages.length, 1);
+      expect(advisory.affectedPackages.first, affectedA.package.name);
 
       final list = await securityAdvisoryBackend.lookupSecurityAdvisories(
         'a',
@@ -505,6 +511,8 @@ void main() {
 
       expect(oxygenPkg!.latestAdvisory, syncTime);
       expect(neonPkg!.latestAdvisory, isNull);
+      await expectPackageInSqlMatchesDatastore('oxygen');
+      await expectPackageInSqlMatchesDatastore('neon');
 
       final client = await createFakeAuthPubApiClient(
         email: adminAtPubDevEmail,
@@ -514,7 +522,7 @@ void main() {
         json.decode(utf8.decode(await client.listVersions('oxygen')))
             as Map<String, dynamic>,
       );
-      expect(oxygenPkgInfo.advisoriesUpdated, syncTime);
+      expect(oxygenPkgInfo.advisoriesUpdated, syncTime.toUtc());
 
       final neonPkgInfo = PackageData.fromJson(
         json.decode(utf8.decode(await client.listVersions('neon')))
@@ -525,7 +533,7 @@ void main() {
       final oxygenRes = await client.getPackageAdvisories('oxygen');
       expect(oxygenRes.advisories.length, 1);
       expect(oxygenRes.advisories.first.id, '123');
-      expect(oxygenRes.advisoriesUpdated, syncTime);
+      expect(oxygenRes.advisoriesUpdated, syncTime.toUtc());
 
       final neonRes = await client.getPackageAdvisories('neon');
       expect(neonRes.advisories, isEmpty);
@@ -604,40 +612,169 @@ void main() {
       await securityAdvisoryBackend.ingestSecurityAdvisory(osv4, syncTime);
 
       final all = await securityAdvisoryBackend.listAdvisories();
-      expect(all, isNotNull);
-      expect(all.length, 5);
-      expect(all[0].id, ghsaId);
-      expect(all[1].id, cveId);
-      expect(all[2].id, id);
-      expect(all[3].id, id1);
-      expect(all[4].id, id2);
-      expect(all[0].aliases, contains(ghsaId));
-      expect(all[1].aliases, contains(cveId));
+      expect(all.map((a) => a.advisoryId), [id, id1, id2, cveId, ghsaId]);
+      final byId = {for (final a in all) a.advisoryId: a};
+      expect(byId[ghsaId]!.aliases, contains(ghsaId));
+      expect(byId[cveId]!.aliases, contains(cveId));
 
-      expect(
-        all[0].osv!.databaseSpecific!['pub_display_url'],
-        'https://github.com/advisories/$ghsaId',
-      );
-
-      expect(
-        all[1].osv!.databaseSpecific!['pub_display_url'],
-        'https://osv.dev/vulnerability/$cveId',
-      );
-
-      expect(
-        all[2].osv!.databaseSpecific!['pub_display_url'],
-        'https://osv.dev/vulnerability/$id',
-      );
-
-      expect(
-        all[3].osv!.databaseSpecific!['pub_display_url'],
-        'https://github.com/advisories/$ghsaId',
-      );
-
-      expect(
-        all[4].osv!.databaseSpecific!['pub_display_url'],
-        'https://osv.dev/vulnerability/$cveId',
-      );
+      String? displayUrl(String id) =>
+          byId[id]!.osv.databaseSpecific!['pub_display_url'] as String?;
+      expect(displayUrl(ghsaId), 'https://github.com/advisories/$ghsaId');
+      expect(displayUrl(cveId), 'https://osv.dev/vulnerability/$cveId');
+      expect(displayUrl(id), 'https://osv.dev/vulnerability/$id');
+      expect(displayUrl(id1), 'https://github.com/advisories/$ghsaId');
+      expect(displayUrl(id2), 'https://osv.dev/vulnerability/$cveId');
     },
   );
+
+  group('SQL mirror', () {
+    OSV testOsv(String id, {List<String> affectedPackages = const ['oxygen']}) {
+      final time = DateTime(2022).toIso8601String();
+      return OSV(
+        schemaVersion: '1.2.3',
+        id: id,
+        modified: time,
+        published: time,
+        affected: [
+          for (final p in affectedPackages)
+            Affected(
+              package: Package(ecosystem: 'pub', name: p),
+              versions: ['1.0.0'],
+            ),
+        ],
+      );
+    }
+
+    testWithProfile(
+      'ingestSecurityAdvisory mirrors row and affected packages',
+      fn: () async {
+        await securityAdvisoryBackend.ingestSecurityAdvisory(
+          testOsv('123', affectedPackages: ['oxygen', 'neon']),
+          clock.now(),
+        );
+
+        final row = await primaryDatabase.withRetry(
+          (db) => db.securityAdvisories.byKey('123').fetch(),
+        );
+        expect(row, isNotNull);
+        expect((row!.osvJson.value as Map)['id'], '123');
+
+        final packages = await primaryDatabase.withRetry(
+          (db) => db.securityAdvisoryPackages
+              .where((p) => p.advisoryId.equalsValue('123'))
+              .fetch(),
+        );
+        expect(packages.map((p) => p.package).toSet(), {'oxygen', 'neon'});
+      },
+    );
+
+    testWithProfile(
+      'ingestSecurityAdvisory mirror is idempotent',
+      fn: () async {
+        await securityAdvisoryBackend.ingestSecurityAdvisory(
+          testOsv('123'),
+          clock.now(),
+        );
+        await securityAdvisoryBackend.ingestSecurityAdvisory(
+          testOsv('123'),
+          clock.now(),
+        );
+
+        final rows = await primaryDatabase.withRetry(
+          (db) => db.securityAdvisories
+              .where((r) => r.advisoryId.equalsValue('123'))
+              .fetch(),
+        );
+        expect(rows, hasLength(1));
+
+        final packages = await primaryDatabase.withRetry(
+          (db) => db.securityAdvisoryPackages
+              .where((p) => p.advisoryId.equalsValue('123'))
+              .fetch(),
+        );
+        expect(packages, hasLength(1));
+      },
+    );
+
+    testWithProfile(
+      'ingestSecurityAdvisory re-ingest only adds/removes the changed packages',
+      fn: () async {
+        await securityAdvisoryBackend.ingestSecurityAdvisory(
+          testOsv('123', affectedPackages: ['oxygen', 'neon']),
+          clock.now(),
+        );
+
+        final updated = OSV(
+          schemaVersion: '1.2.3',
+          id: '123',
+          modified: DateTime(2023).toIso8601String(),
+          published: DateTime(2023).toIso8601String(),
+          affected: [
+            for (final p in ['oxygen', 'flutter_titanium'])
+              Affected(
+                package: Package(ecosystem: 'pub', name: p),
+                versions: ['1.0.0'],
+              ),
+          ],
+        );
+        await securityAdvisoryBackend.ingestSecurityAdvisory(
+          updated,
+          clock.now(),
+        );
+
+        final packages = await primaryDatabase.withRetry(
+          (db) => db.securityAdvisoryPackages
+              .where((p) => p.advisoryId.equalsValue('123'))
+              .fetch(),
+        );
+        expect(packages.map((p) => p.package).toSet(), {
+          'oxygen',
+          'flutter_titanium',
+        });
+      },
+    );
+
+    testWithProfile(
+      'deleteAdvisory removes row and cascades to affected packages',
+      fn: () async {
+        await securityAdvisoryBackend.ingestSecurityAdvisory(
+          testOsv('123'),
+          clock.now(),
+        );
+        final advisory = await securityAdvisoryBackend.lookupById('123');
+        await securityAdvisoryBackend.deleteAdvisory(
+          advisory!.advisoryId,
+          clock.now(),
+        );
+        await expectPackageInSqlMatchesDatastore('oxygen');
+
+        final row = await primaryDatabase.withRetry(
+          (db) => db.securityAdvisories.byKey('123').fetch(),
+        );
+        expect(row, isNull);
+
+        final packages = await primaryDatabase.withRetry(
+          (db) => db.securityAdvisoryPackages
+              .where((p) => p.advisoryId.equalsValue('123'))
+              .fetch(),
+        );
+        expect(packages, isEmpty);
+      },
+    );
+
+    testWithProfile(
+      'ingestSecurityAdvisory does not write Datastore entity',
+      fn: () async {
+        await securityAdvisoryBackend.ingestSecurityAdvisory(
+          testOsv('123'),
+          clock.now(),
+        );
+        final entities = await dbService
+            .query<SecurityAdvisory>()
+            .run()
+            .toList();
+        expect(entities, isEmpty);
+      },
+    );
+  });
 }

@@ -8,15 +8,16 @@ import 'package:_pub_shared/data/package_api.dart';
 import 'package:gcloud/db.dart';
 import 'package:pub_dev/account/backend.dart';
 import 'package:pub_dev/audit/backend.dart';
-import 'package:pub_dev/audit/models.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/fake/backend/fake_email_sender.dart';
 import 'package:pub_dev/frontend/handlers/pubapi.client.dart';
 import 'package:pub_dev/package/backend.dart';
+import 'package:pub_dev/publisher/backend.dart';
 import 'package:pub_dev/publisher/models.dart';
 import 'package:pub_dev/tool/test_profile/models.dart';
 import 'package:test/test.dart';
 
+import '../database/package_sql_utils.dart';
 import '../shared/handlers_test_utils.dart';
 import '../shared/test_models.dart';
 import '../shared/test_services.dart';
@@ -114,6 +115,7 @@ void main() {
         final p = (await packageBackend.lookupPackage('oxygen'))!;
         expect(p.publisherId, 'example.com');
         expect(p.uploaders, []);
+        await expectPackageInSqlMatchesDatastore('oxygen');
 
         final info = await client.getPackagePublisher('oxygen');
         expect(_json(info.toJson()), _json(rs.toJson()));
@@ -121,17 +123,11 @@ void main() {
         final auditLogs = await auditBackend.listRecordsForPublisher(
           'example.com',
         );
-        final transferLogs = auditLogs.records
-            .where(
-              (r) =>
-                  r.packages != null &&
-                  r.packages!.contains('oxygen') &&
-                  r.kind == AuditLogRecordKind.packageTransferred,
-            )
-            .toList();
         expect(
-          transferLogs.single.summary,
-          'Package `oxygen` was transferred to publisher `example.com` by `admin@pub.dev`.',
+          auditLogs.records.map((e) => e.summary),
+          contains(
+            'Package `oxygen` was transferred to publisher `example.com` by `admin@pub.dev`.',
+          ),
         );
         expect(fakeEmailSender.sentMessages, hasLength(1));
         final email = fakeEmailSender.sentMessages.single;
@@ -340,6 +336,7 @@ void _testUserNotAdminOfPublisher({
           m.role = 'non-admin';
         }
         await dbService.commit(inserts: members);
+        await publisherBackend.mirrorPublisherToSql('example.com');
       });
       final client = await createFakeAuthPubApiClient(email: email!);
       final rs = fn(client);
@@ -405,11 +402,10 @@ void _testPublisherModerated(
     'Publisher $publisherId is moderated',
     testProfile: testProfile,
     fn: () async {
-      final p = await dbService.lookupValue<Publisher>(
-        dbService.emptyKey.append(Publisher, id: publisherId),
+      await publisherBackend.setPublisherModerated(
+        publisherId,
+        isModerated: true,
       );
-      p.updateIsModerated(isModerated: true);
-      await dbService.commit(inserts: [p]);
 
       final client = await createFakeAuthPubApiClient(
         email: adminAtPubDevEmail,

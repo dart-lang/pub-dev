@@ -2,9 +2,8 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import '../../database/schema.dart';
 import '../../publisher/backend.dart';
-import '../../publisher/models.dart';
-import '../../shared/datastore.dart';
 import '../backend.dart';
 import '../models.dart';
 
@@ -58,25 +57,22 @@ can't be updated, administrators must not be able to update publisher options.
     final refCase = await adminBackend
         .loadAndVerifyModerationCaseForAdminAction(caseId);
 
-    Publisher? publisher2;
+    PublisherRow? publisher2;
     if (valueToSet != null) {
-      publisher2 = await withRetryTransaction(dbService, (tx) async {
-        final p = await tx.lookupValue<Publisher>(publisher!.key);
-        p.updateIsModerated(isModerated: valueToSet!);
-        tx.insert(p);
-
-        if (refCase != null) {
-          final mc = await tx.lookupValue<ModerationCase>(refCase.key);
-          mc.addActionLogEntry(
-            ModerationSubject.publisher(publisherId).fqn,
-            valueToSet! ? ModerationAction.apply : ModerationAction.revert,
-            note,
-          );
-          tx.insert(mc);
-        }
-
-        return p;
-      });
+      publisher2 = await publisherBackend.setPublisherModerated(
+        publisherId,
+        isModerated: valueToSet,
+      );
+      // The case log is updated after the publisher: a failure here can be
+      // repaired by re-running the action.
+      if (refCase != null) {
+        await adminBackend.appendModerationActionLog(
+          refCase.caseId,
+          ModerationSubject.publisher(publisherId).fqn,
+          valueToSet ? ModerationAction.apply : ModerationAction.revert,
+          note,
+        );
+      }
       await purgePublisherCache(publisherId);
     }
 

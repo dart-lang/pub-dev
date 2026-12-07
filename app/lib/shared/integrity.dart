@@ -20,15 +20,16 @@ import 'package:typed_sql/typed_sql.dart';
 
 import '../account/agent.dart';
 import '../account/models.dart';
-import '../admin/models.dart';
+import '../admin/backend.dart';
+import '../admin/models.dart' hide ModerationActionLog;
 import '../audit/models.dart';
 import '../package/backend.dart';
 import '../package/model_properties.dart';
 import '../package/models.dart';
-import '../publisher/backend.dart';
 import '../publisher/models.dart';
 import '../service/email/email_templates.dart'
     show isValidEmail, looksLikeEmail;
+import '../service/email/models.dart';
 import '../shared/env_config.dart';
 import '../shared/monitoring.dart';
 import 'configuration.dart';
@@ -39,6 +40,21 @@ import 'urls.dart' as urls;
 import 'utils.dart' show canonicalizeVersion, ByteArrayEqualsExt;
 
 final _random = math.Random.secure();
+
+/// Grace period before a missing Datastore -> SQL mirror of an entity
+/// ([Consent], [OutgoingEmail], [AuditLogRecord]) is reported, to avoid
+/// false positives while the entity is still being mirrored.
+///
+/// Note: this is only checked in the Datastore -> SQL direction. A SQL row
+/// without a matching Datastore entity is not reported as a problem, as SQL
+/// may be (or become) the primary store ahead of the Datastore entity being
+/// removed.
+const _sqlMirrorGracePeriod = Duration(days: 1);
+
+extension _SqlMirrorGracePeriodExt on DateTime {
+  bool get isOlderThanSqlMirrorGracePeriod =>
+      isBefore(clock.now().toUtc().subtract(_sqlMirrorGracePeriod));
+}
 
 /// The unmapped/unused fields that we expect to be present on some entities.
 /// The presence of such fields won't be reported as integrity issue, only
@@ -143,7 +159,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
   final _blockedUsers = <String>{};
   final _packages = <String>{};
   final _packageLikes = <String, int>{};
-  final _moderatedPackages = <String>{};
+  final _tombstonedPackages = <String>{};
   final _packagesWithIsModeratedFlag = <String>{};
   final _packageReplacedBys = <String, String>{};
   final _packagesWithVersion = <String>{};
@@ -185,8 +201,11 @@ class IntegrityChecker extends _BaseIntegrityChecker {
 
     yield* _checkVersions();
     yield* _checkLikes();
-    yield* _checkModeratedPackages();
+    yield* _checkPackageTombstones();
     yield* _checkAuditLogs();
+    yield* _checkAuditLogsSql();
+    yield* _checkConsents();
+    yield* _checkOutgoingEmails();
     yield* _checkModerationCases();
     yield* _reportPubspecVersionIssues();
 
@@ -251,7 +270,92 @@ class IntegrityChecker extends _BaseIntegrityChecker {
         isModerated: user.isModerated,
         moderatedAt: user.moderatedAt,
       );
+
+      yield* _checkUserSqlMirror(user);
     });
+    yield* _checkSqlUsersWithoutDatastore();
+  }
+
+  /// Checks that the SQL `users` mirror of [user] exists and has the same
+  /// field values.
+  ///
+  /// Reads of [User] are served from SQL, so any difference is reported.
+  /// To prevent false positives from concurrent writes, differences are only
+  /// reported after re-reading both sides.
+  Stream<String> _checkUserSqlMirror(User user) async* {
+    final row = await _fetchSqlUser(user.userId);
+    if (row == null) {
+      // Re-check, as the User may have been removed in the meantime.
+      if (await _lookupDatastoreUser(user.userId) != null &&
+          await _fetchSqlUser(user.userId) == null) {
+        yield 'User "${user.userId}" has not been mirrored to SQL.';
+      }
+      return;
+    }
+    if (_userSqlDifferences(user, row).isEmpty) return;
+    final user2 = await _lookupDatastoreUser(user.userId);
+    final row2 = await _fetchSqlUser(user.userId);
+    if (user2 == null || row2 == null) return;
+    final diffs = _userSqlDifferences(user2, row2);
+    if (diffs.isNotEmpty) {
+      yield 'User "${user.userId}" differs in SQL: ${diffs.join(', ')}.';
+    }
+  }
+
+  /// Reports SQL `users` rows that have no Datastore [User], using the user
+  /// ids collected by [_checkUsers]. Rows are streamed page by page.
+  Stream<String> _checkSqlUsersWithoutDatastore() async* {
+    yield* _streamWithPool(
+      () => fetchAllPaginated<String, String>(
+        initialCursor: '',
+        batchSize: 1000,
+        fetchPage: (db, after, batchSize) async {
+          final rows = await db.users
+              .where((u) => u.userId.greaterThanValue(after))
+              .orderBy((u) => [(u.userId, Order.ascending)])
+              .limit(batchSize)
+              .fetch();
+          return rows.map((r) => r.userId).toList();
+        },
+        cursorOf: (userId) => userId,
+      ).where((userId) => !_userToOauth.containsKey(userId)),
+      (userId) async* {
+        // Double check, as the User may have been created after the scan.
+        if (await _userExists(userId)) return;
+        if (await _fetchSqlUser(userId) != null) {
+          yield 'SQL User "$userId" has no corresponding Datastore entity.';
+        }
+      },
+    );
+  }
+
+  Future<User?> _lookupDatastoreUser(String userId) =>
+      _db.lookupOrNull<User>(_db.emptyKey.append(User, id: userId));
+
+  Future<UserRow?> _fetchSqlUser(String userId) =>
+      primaryDatabase.withRetry((db) => db.users.byKey(userId).fetch());
+
+  List<String> _userSqlDifferences(User user, UserRow row) {
+    final diffs = <String>[];
+    void check(String field, Object? ds, Object? sql) {
+      if (ds != sql) diffs.add('`$field` (Datastore: $ds, SQL: $sql)');
+    }
+
+    bool sameMoment(DateTime? a, DateTime? b) =>
+        a == null || b == null ? a == b : a.isAtSameMomentAs(b);
+
+    check('oauthUserId', user.oauthUserId, row.oauthUserId);
+    check('email', user.email, row.email);
+    check('isDeleted', user.isDeleted, row.isDeleted);
+    check('isModerated', user.isModerated, row.isModerated);
+    check('moderatedReason', user.moderatedReason, row.moderatedReason);
+    if (!sameMoment(user.created, row.createdAt)) {
+      check('created', user.created, row.createdAt);
+    }
+    if (!sameMoment(user.moderatedAt, row.moderatedAt)) {
+      check('moderatedAt', user.moderatedAt, row.moderatedAt);
+    }
+    return diffs;
   }
 
   Stream<String> _checkOAuthUserIDs() async* {
@@ -325,6 +429,19 @@ class IntegrityChecker extends _BaseIntegrityChecker {
         isModerated: p.isModerated,
         moderatedAt: p.moderatedAt,
       );
+
+      if (p.updated != null && p.updated!.isOlderThanSqlMirrorGracePeriod) {
+        final sqlRow = await primaryDatabase.withRetry(
+          (db) => db.publishers.byKey(p.publisherId).fetch(),
+        );
+        if (sqlRow == null) {
+          yield 'Publisher "${p.publisherId}" has not been mirrored to SQL.';
+        } else if (!sqlRow.updatedAt.isAtSameMomentAs(p.updated!)) {
+          yield 'Publisher "${p.publisherId}" has different `updated` in SQL '
+              '(${sqlRow.updatedAt.toIso8601String()}) than in Datastore '
+              '(${p.updated!.toIso8601String()}).';
+        }
+      }
     });
   }
 
@@ -357,7 +474,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
       publisherAttributes.increaseMemberCount(pm.publisherId);
       if (!publisherAttributes.publisherIds.contains(pm.publisherId)) {
         // double check actual status to prevent misreports on cache race conditions
-        final p = await publisherBackend.lookupPublisher(pm.publisherId);
+        final p = await _db.lookupOrNull<Publisher>(pm.publisherKey);
         if (p == null) {
           yield 'PublisherMember "${pm.userId}" references a non-existing `publisherId`: "${pm.publisherId}".';
         }
@@ -607,9 +724,8 @@ class IntegrityChecker extends _BaseIntegrityChecker {
       // check if PackageVersionAsset is referenced in PackageVersionInfo
       if (!referencedAssetIds.contains(pva.assetId)) {
         // double check actual status to prevent misreports on cache race conditions
-        final info = await packageBackend.lookupPackageVersionInfo(
-          pva.package!,
-          pva.version!,
+        final info = await _db.lookupOrNull<PackageVersionInfo>(
+          _db.emptyKey.append(PackageVersionInfo, id: key.qualifiedVersion),
         );
         if (info == null || !info.assets.contains(pva.kind!)) {
           yield 'PackageVersionAsset "${pva.id}" is not referenced from PackageVersionInfo.';
@@ -717,7 +833,6 @@ class IntegrityChecker extends _BaseIntegrityChecker {
   Stream<String> _checkLikes() async* {
     _logger.info('Scanning Likes...');
 
-    final counts = <String, int>{};
     yield* _queryWithPool<Like>((like) async* {
       if (like.packageName == null) {
         yield 'Like entity for user "${like.userId}" and package "${like.package}" has a '
@@ -732,10 +847,42 @@ class IntegrityChecker extends _BaseIntegrityChecker {
       if (await _packageMissing(like.package)) {
         yield 'User "${like.userId}" likes missing package "${like.package}".';
       }
-
-      counts[like.package] = (counts[like.package] ?? 0) + 1;
     });
 
+    // The counts are based on the SQL rows, which are the source of truth.
+    final counts = {
+      for (final (package, count) in await primaryDatabase.withRetry(
+        (db) => db.packageLikes
+            .groupBy((l) => (l.package,))
+            .aggregate((agg) => agg.count())
+            .fetch(),
+      ))
+        package: count,
+    };
+
+    // The SQL `likes_count` must match the like rows.
+    final sqlLikes = await primaryDatabase.withRetry(
+      (db) => db.packages.select((p) => (p.name, p.likesCount)).fetch(),
+    );
+    for (final (package, originalStored) in sqlLikes) {
+      if (originalStored < 0) {
+        yield 'Package "$package" has a negative `likes_count` in SQL.';
+      }
+      final counted = counts[package] ?? 0;
+      if (counted == originalStored) {
+        continue;
+      }
+      final updatedStored = await packageBackend.lookupLikesCount(package);
+      if (updatedStored == null || counted == updatedStored) {
+        continue;
+      }
+      if (_isLikeDiffTolerable(counted, updatedStored)) {
+        continue;
+      }
+      yield 'Package "$package" has like count difference in SQL: observed: $counted != stored: $updatedStored.';
+    }
+
+    // The Datastore copy is a mirror of the SQL state.
     final allPackages = <String>{..._packageLikes.keys, ...counts.keys};
     for (final package in allPackages) {
       final counted = counts[package] ?? 0;
@@ -745,16 +892,14 @@ class IntegrityChecker extends _BaseIntegrityChecker {
       }
 
       final p = await packageBackend.lookupPackage(package);
-      final updatedStored = p!.likes;
+      if (p == null) {
+        continue;
+      }
+      final updatedStored = p.likes;
       if (counted == updatedStored) {
         continue;
       }
-
-      final diff = counted - updatedStored;
-
-      // Allowing some difference to attribute for the likes created or removed
-      // between the package reads and the current counts.
-      if (diff.abs() <= math.max(3, counted * 0.10)) {
+      if (_isLikeDiffTolerable(counted, updatedStored)) {
         continue;
       }
 
@@ -762,12 +907,20 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     }
   }
 
-  Stream<String> _checkModeratedPackages() async* {
-    _logger.info('Scanning ModeratedPackages...');
+  /// Allowing some difference to attribute for the likes created or removed
+  /// between the package reads and the current counts.
+  bool _isLikeDiffTolerable(int counted, int stored) =>
+      (counted - stored).abs() <= math.max(3, counted * 0.10);
 
-    yield* _queryWithPool<ModeratedPackage>((pkg) async* {
-      final packageName = pkg.name!;
-      _moderatedPackages.add(packageName);
+  Stream<String> _checkPackageTombstones() async* {
+    _logger.info('Scanning package tombstones...');
+
+    final rows = await primaryDatabase.withRetry(
+      (db) => db.packageTombstones.fetch(),
+    );
+    for (final row in rows) {
+      final packageName = row.name;
+      _tombstonedPackages.add(packageName);
       if (await _packageExists(packageName)) {
         // double check actual status to prevent misreports on cache race conditions
         final p = await packageBackend.lookupPackage(packageName);
@@ -775,7 +928,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
           yield 'Moderated package "$packageName" also present in active packages.';
         }
       }
-    });
+    }
   }
 
   Stream<String> _checkAuditLogs() async* {
@@ -810,7 +963,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     }
 
     for (final p in r.packages ?? const <String>[]) {
-      if (!_moderatedPackages.contains(p) && await _packageMissing(p)) {
+      if (!_tombstonedPackages.contains(p) && await _packageMissing(p)) {
         yield 'AuditLogRecord "${r.id}" has missing package "$p".';
       }
     }
@@ -822,10 +975,165 @@ class IntegrityChecker extends _BaseIntegrityChecker {
         continue;
       }
       final p = parts[0];
-      if (!_moderatedPackages.contains(p) && await _packageMissing(p)) {
+      if (!_tombstonedPackages.contains(p) && await _packageMissing(p)) {
         yield 'AuditLogRecord "${r.id}" has missing package "$p" in package version "$pv".';
       }
     }
+
+    // Only check once the record is old enough that the migration should have completed,
+    // to avoid false positives on freshly written records.
+    if (r.created != null && r.created!.isOlderThanSqlMirrorGracePeriod) {
+      final sqlRow = await primaryDatabase.withRetry(
+        (db) => db.auditLogRecords.byKey(r.id!).fetch(),
+      );
+      if (sqlRow == null) {
+        yield 'AuditLogRecord "${r.id}" has not been migrated to SQL.';
+      }
+    }
+  }
+
+  /// Checks the SQL mirror of [AuditLogRecord] (`auditLogRecords` +
+  /// `auditLogAssociation`).
+  Stream<String> _checkAuditLogsSql() async* {
+    _logger.info('Scanning SQL AuditLogRecords...');
+    await for (final (row, associations)
+        in fetchAllPaginated<
+          (AuditLogRecordRow, List<AuditLogAssociation>),
+          String
+        >(
+          initialCursor: '',
+          batchSize: 1000,
+          fetchPage: (db, after, batchSize) async {
+            final rows = await db.auditLogRecords
+                .where((r) => r.id.greaterThanValue(after))
+                .orderBy((r) => [(r.id, Order.ascending)])
+                .limit(batchSize)
+                .fetch();
+            if (rows.isEmpty) {
+              return const [];
+            }
+            final firstId = rows.first.id;
+            final lastRowId = rows.last.id;
+            final allAssociations = await db.auditLogAssociations
+                .where(
+                  (a) =>
+                      a.recordId.greaterThanOrEqualValue(firstId) &
+                      a.recordId.lessThanOrEqualValue(lastRowId),
+                )
+                .fetch();
+            final associationsByRecordId = allAssociations.groupListsBy(
+              (a) => a.recordId,
+            );
+            return [
+              for (final row in rows)
+                (
+                  row,
+                  associationsByRecordId[row.id] ??
+                      const <AuditLogAssociation>[],
+                ),
+            ];
+          },
+          cursorOf: (entry) => entry.$1.id,
+        )) {
+      yield* _checkAuditLogSqlRow(row, associations: associations);
+    }
+  }
+
+  Stream<String> _checkAuditLogSqlRow(
+    AuditLogRecordRow row, {
+    required List<AuditLogAssociation> associations,
+  }) async* {
+    final label = 'SQL AuditLogRecord "${row.id}"';
+    final isRetainedRecord = !row.expiresAt.isBefore(clock.now().toUtc());
+
+    yield* _checkAgentValid(
+      row.agent,
+      entityType: 'SQL AuditLogRecord',
+      entityId: row.id,
+      isRetainedRecord: isRetainedRecord,
+    );
+
+    final users = associations
+        .whereKind(AuditLogAssociationKind.user)
+        .map((a) => a.value)
+        .toList();
+    final packages = associations
+        .whereKind(AuditLogAssociationKind.package)
+        .map((a) => a.value)
+        .toList();
+    final packageVersions = associations
+        .whereKind(AuditLogAssociationKind.packageVersion)
+        .map((a) => a.value)
+        .toList();
+
+    if (users.isEmpty) {
+      if (!looksLikeServiceAgent(row.agent)) {
+        yield '$label has no users.';
+      }
+    } else {
+      for (final u in users) {
+        yield* _checkUserValid(
+          u,
+          entityType: 'SQL AuditLogRecord',
+          entityId: row.id,
+          isRetainedRecord: isRetainedRecord,
+        );
+      }
+    }
+
+    for (final p in packages) {
+      if (!_tombstonedPackages.contains(p) && await _packageMissing(p)) {
+        yield '$label has missing package "$p".';
+      }
+    }
+
+    for (final pv in packageVersions) {
+      final parts = pv.split('/');
+      if (parts.length != 2) {
+        yield '$label has invalid package version "$pv".';
+        continue;
+      }
+      final p = parts[0];
+      if (!_tombstonedPackages.contains(p) && await _packageMissing(p)) {
+        yield '$label has missing package "$p" in package version "$pv".';
+      }
+    }
+  }
+
+  /// Checks that [Consent] entities older than [_sqlMirrorGracePeriod] have
+  /// a matching SQL mirror row.
+  Stream<String> _checkConsents() async* {
+    _logger.info('Scanning Consents...');
+    yield* _queryWithPool<Consent>((consent) async* {
+      final created = consent.created;
+      if (created == null || !created.isOlderThanSqlMirrorGracePeriod) {
+        return;
+      }
+      final sqlRow = await primaryDatabase.withRetry(
+        (db) => db.consents.byKey(consent.consentId).fetch(),
+      );
+      if (sqlRow == null) {
+        yield 'Consent "${consent.consentId}" has no corresponding SQL mirror.';
+      }
+    });
+  }
+
+  /// Checks that [OutgoingEmail] entities older than [_sqlMirrorGracePeriod]
+  /// have a matching SQL mirror row.
+  Stream<String> _checkOutgoingEmails() async* {
+    _logger.info('Scanning OutgoingEmails...');
+    yield* _queryWithPool<OutgoingEmail>((email) async* {
+      final created = email.created;
+      if (created == null || !created.isOlderThanSqlMirrorGracePeriod) {
+        return;
+      }
+      final sqlRow = await primaryDatabase.withRetry(
+        (db) => db.outgoingEmails.byKey(email.uuid).fetch(),
+      );
+      if (sqlRow == null) {
+        yield 'OutgoingEmail "${email.uuid}" has no corresponding SQL mirror.';
+      }
+    });
   }
 
   Stream<String> _checkAgentValid(
@@ -914,17 +1222,23 @@ class IntegrityChecker extends _BaseIntegrityChecker {
 
   Stream<String> _checkModerationCases() async* {
     _logger.info('Scanning ModerationCases...');
-    yield* _queryWithPool<ModerationCase>(_checkModerationCase);
+    final rows = await adminBackend.fetchModerationCasesWithLogs();
+    for (final (mc, actionLogs) in rows) {
+      yield* _checkModerationCase(mc, actionLogs);
+    }
   }
 
-  Stream<String> _checkModerationCase(ModerationCase mc) async* {
+  Stream<String> _checkModerationCase(
+    ModerationCaseRow mc,
+    List<ModerationActionLog> actionLogs,
+  ) async* {
     if (!isValidEmail(mc.reporterEmail)) {
       yield 'ModerationCase "${mc.caseId}" has invalid `reporterEmail`.';
     }
-    if (mc.resolved != null && mc.status == ModerationStatus.pending) {
+    if (mc.resolvedAt != null && mc.status == ModerationStatus.pending) {
       yield 'ModerationCase "${mc.caseId}" is resolved but `status` is "pending".';
     }
-    if (mc.status != ModerationStatus.pending && mc.resolved == null) {
+    if (mc.status != ModerationStatus.pending && mc.resolvedAt == null) {
       yield 'ModerationCase "${mc.caseId}" has non-pending `status` but `resolved` is null.';
     }
     final subject = ModerationSubject.tryParse(mc.subject);
@@ -934,8 +1248,8 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     if (mc.url != null && Uri.tryParse(mc.url!) == null) {
       yield 'ModerationCase "${mc.caseId}" has invalid `url`.';
     }
-    for (final entry in mc.getActionLog().entries) {
-      if (entry.timestamp.isBefore(mc.opened)) {
+    for (final entry in actionLogs) {
+      if (entry.createdAt.isBefore(mc.openedAt)) {
         yield 'ModerationCase "${mc.caseId}" has action logged before it was opened.';
       }
       if (ModerationSubject.tryParse(entry.subject) == null) {
@@ -945,8 +1259,8 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     // TODO: verify fields once the other PR lands
 
     if (mc.appealedCaseId != null) {
-      final appealed = await _db.lookupOrNull<ModerationCase>(
-        _db.emptyKey.append(ModerationCase, id: mc.appealedCaseId!),
+      final appealed = await primaryDatabase.withRetry(
+        (db) => db.moderationCases.byKey(mc.appealedCaseId!).fetch(),
       );
       if (appealed == null) {
         yield 'ModerationCase "${mc.caseId}" references an appealed case that does not exists.';
@@ -1085,14 +1399,6 @@ class TarballIntegrityChecker extends _BaseIntegrityChecker {
     PackageVersion pv,
     http.Client httpClient,
   ) async* {
-    final archiveDownloadUri = Uri.parse(
-      urls.pkgArchiveDownloadUrl(
-        pv.package,
-        pv.version!,
-        baseUri: activeConfiguration.primaryApiUri,
-      ),
-    );
-
     final isPackageVisible = await packageBackend.isPackageVisible(pv.package);
     final shouldBeInPublicBucket = isPackageVisible && pv.isVisible;
 
@@ -1131,17 +1437,22 @@ class TarballIntegrityChecker extends _BaseIntegrityChecker {
       yield 'PackageVersion "${pv.qualifiedVersionKey}" has invalid sha256.';
     } else if (envConfig.isRunningLocally || _random.nextInt(1000) == 0) {
       // On prod do not check every archive all the time, but select a few of the archives randomly.
-      final bytes = (await httpClient.get(archiveDownloadUri)).bodyBytes;
-      final hash = sha256.convert(bytes).bytes;
-      if (!hash.byteToByteEquals(sha256Hash)) {
-        yield 'PackageVersion "${pv.qualifiedVersionKey}" has sha256 hash mismatch.';
+      final archiveDownloadUri = Uri.parse(
+        urls.pkgArchiveDownloadUrl(
+          pv.package,
+          pv.version!,
+          baseUri: activeConfiguration.primaryApiUri,
+        ),
+      );
+      final rs = await httpClient.get(archiveDownloadUri);
+      if (rs.statusCode != 200) {
+        yield 'PackageVersion "${pv.qualifiedVersionKey}" has no matching archive file (HTTP status ${rs.statusCode}).';
+      } else {
+        final hash = sha256.convert(rs.bodyBytes).bytes;
+        if (!hash.byteToByteEquals(sha256Hash)) {
+          yield 'PackageVersion "${pv.qualifiedVersionKey}" has sha256 hash mismatch.';
+        }
       }
-    }
-
-    // Also issue a HTTP request.
-    final rs = await httpClient.head(archiveDownloadUri);
-    if (rs.statusCode != 200) {
-      yield 'PackageVersion "${pv.qualifiedVersionKey}" has no matching archive file (HTTP status ${rs.statusCode}).';
     }
   }
 
@@ -1167,7 +1478,9 @@ class TarballIntegrityChecker extends _BaseIntegrityChecker {
       final bucketVersions = await packageBackend.listVersionsInCanonicalBucket(
         package,
       );
-      final dbVersions = await packageBackend.versionsOfPackage(package);
+      final dbVersions = await packageBackend.datastoreVersionsOfPackage(
+        package,
+      );
 
       for (final e in bucketVersions.entries) {
         final version = e.key;

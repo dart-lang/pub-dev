@@ -81,6 +81,8 @@
   --pub-spinner_frame-background-color: rgba(0, 0, 0, 0.2);
 
   --pub-button-primary-background: #1967d2;
+  --pub-button-primary-hover-background: #175dbd;
+  --pub-button-primary-active-background: #1553a8;
   --pub-button-cancel-background: #f0f0f0;
   --pub-button-cancel-text-color: #000000;
 
@@ -107,8 +109,7 @@
   --pub-license-editop-match: rgba(0, 255, 0, 0.2);
 }
 
-/// Variables that are specific to the light theme.
-:root {
+@mixin _light-theme-variables {
   @include dash_variables.light-theme;
 
   --pub-color-snowWhite:     #fafafa; // slight deviation from official snow-white (fffafa)
@@ -159,15 +160,24 @@
   --pub-downloads-chart-tooltip-background: rgba(255, 255, 255, 0.9);
 }
 
+/// Variables that are specific to the light theme.
+:root {
+  @include _light-theme-variables;
+  color-scheme: light dark;
+}
+
 .light-theme {
+  @include _light-theme-variables;
+  color-scheme: light;
+
   .displayed-in-dark-theme {
     display: none !important;
   }
 }
 
-/// Variables that are specific to the dark theme.
-.dark-theme {
+@mixin _dark-theme-variables {
   @include dash_variables.dark-theme;
+  color-scheme: dark;
 
   --pub-color-darkBlack:       #121317;
   --pub-color-darkGunmetal:    #242b32;
@@ -216,6 +226,17 @@
 
   --pub-downloads-chart-frame-color: #55585a;
   --pub-downloads-chart-tooltip-background: rgba(18, 19, 23, 0.9);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light-theme) {
+    @include _dark-theme-variables;
+  }
+}
+
+/// Variables that are specific to the dark theme.
+.dark-theme {
+  @include _dark-theme-variables;
 
   // Most of our SVG images are black on transparent background and they
   // are almost invisible in dark mode. Ideally we would have different

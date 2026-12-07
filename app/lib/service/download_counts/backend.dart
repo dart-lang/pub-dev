@@ -4,18 +4,20 @@
 
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:gcloud/service_scope.dart' as ss;
 import 'package:gcloud/storage.dart';
 import 'package:googleapis/storage/v1.dart';
+import 'package:pub_dev/database/database.dart';
+import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/service/download_counts/computations.dart';
 import 'package:pub_dev/service/download_counts/download_counts.dart';
-import 'package:pub_dev/service/download_counts/models.dart';
 import 'package:pub_dev/service/entrypoint/analyzer.dart';
 import 'package:pub_dev/shared/cached_value.dart';
 import 'package:pub_dev/shared/configuration.dart';
-import 'package:pub_dev/shared/datastore.dart';
 import 'package:pub_dev/shared/redis_cache.dart';
 import 'package:pub_dev/shared/storage.dart';
+import 'package:typed_sql/typed_sql.dart';
 
 /// Sets the download counts backend service.
 void registerDownloadCountsBackend(DownloadCountsBackend backend) =>
@@ -26,15 +28,13 @@ DownloadCountsBackend get downloadCountsBackend =>
     ss.lookup(#_downloadCountsBackend) as DownloadCountsBackend;
 
 class DownloadCountsBackend {
-  final DatastoreDB _db;
-
   late CachedValue<Map<String, int>> _thirtyDaysTotals;
   var _lastDownloadsData = (data: <String, int>{}, etag: '');
 
   late CachedValue<Map<String, double>> _trendScores;
   var _lastTrendData = (data: <String, double>{}, etag: '');
 
-  DownloadCountsBackend(this._db) {
+  DownloadCountsBackend() {
     _thirtyDaysTotals = CachedValue<Map<String, int>>(
       name: 'thirtyDaysTotalDownloadCounts',
       interval: Duration(minutes: 30),
@@ -159,37 +159,46 @@ class DownloadCountsBackend {
 
   Future<CountData?> lookupDownloadCountData(String pkg) async {
     return (await cache.downloadCounts(pkg).get(() async {
-      final key = _db.emptyKey.append(DownloadCounts, id: pkg);
-      final downloadCounts = await _db.lookupOrNull<DownloadCounts>(key);
-      return downloadCounts?.countData;
+      final row = await primaryDatabase.withRetry(
+        (db) => db.downloadCounts.byKey(pkg).fetch(),
+      );
+      return row?.countData;
     }));
   }
 
-  Future<Stream<DownloadCounts>> listAllDownloadCounts() async {
-    final query = _db.query<DownloadCounts>();
-    return query.run();
+  /// Streams the download counts of all packages from SQL.
+  Stream<({String package, CountData countData})> listAllDownloadCounts() {
+    return fetchAllPaginated<DownloadCount, String>(
+      initialCursor: '',
+      batchSize: 1000,
+      fetchPage: (db, after, batchSize) => db.downloadCounts
+          .where((c) => c.package.greaterThanValue(after))
+          .orderBy((c) => [(c.package, Order.ascending)])
+          .limit(batchSize)
+          .fetch(),
+      cursorOf: (row) => row.package,
+    ).map((row) => (package: row.package, countData: row.countData));
   }
 
-  Future<DownloadCounts> updateDownloadCounts(
+  Future<({String package, CountData countData})> updateDownloadCounts(
     String pkg,
     Map<String, int> dayCounts,
     DateTime dateTime,
   ) async {
-    final downloadCounts = await withRetryTransaction(_db, (tx) async {
-      final key = _db.emptyKey.append(DownloadCounts, id: pkg);
-      final oldDownloadCounts = await tx.lookupOrNull<DownloadCounts>(key);
-      final countData = oldDownloadCounts?.countData ?? CountData.empty();
-
+    final countData = await primaryDatabase.transactWithRetry((db) async {
+      final row = await db.downloadCounts.byKey(pkg).fetch();
+      final countData = row?.countData ?? CountData.empty();
       countData.addDownloadCounts(dayCounts, dateTime);
-
-      final newDownloadCounts = DownloadCounts()
-        ..id = pkg
-        ..countData = countData;
-
-      tx.queueMutations(inserts: [newDownloadCounts]);
-      return newDownloadCounts;
+      await db.downloadCounts
+          .upsertValue(
+            package: pkg,
+            updatedAt: clock.now().toUtc(),
+            countDataJson: JsonValue(countData.toJson()),
+          )
+          .execute();
+      return countData;
     });
     await cache.downloadCounts(pkg).purge();
-    return downloadCounts;
+    return (package: pkg, countData: countData);
   }
 }

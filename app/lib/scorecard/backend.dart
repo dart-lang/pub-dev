@@ -16,10 +16,10 @@ import 'package:pub_dev/shared/exceptions.dart';
 import 'package:pub_dev/task/backend.dart';
 import 'package:pub_dev/task/models.dart';
 
+import '../database/schema.dart';
 import '../package/backend.dart';
-import '../package/models.dart' show Package, PackageVersion, PackageView;
+import '../package/models.dart' show PackageView;
 import '../package/overrides.dart';
-import '../shared/datastore.dart' as db;
 import '../shared/redis_cache.dart' show cache;
 import '../shared/utils.dart';
 
@@ -37,15 +37,13 @@ ScoreCardBackend get scoreCardBackend =>
 
 /// Handles the data store and lookup for ScoreCard.
 class ScoreCardBackend {
-  final db.DatastoreDB _db;
-
   /// Concurrency control to get [PackageView] entities from the cache or Datastore.
   final _packageViewGetterPool = Pool(10);
 
   /// Concurrency control to get [ScoreCardData] from the Datastore.
   final _scoreCardDataPool = Pool(10);
 
-  ScoreCardBackend(this._db);
+  ScoreCardBackend();
 
   Future<void> close() async {
     await _packageViewGetterPool.close();
@@ -77,7 +75,7 @@ class ScoreCardBackend {
       if (!await packageBackend.isPackageVisible(package)) {
         return null;
       }
-      final p = await packageBackend.lookupPackage(package);
+      final p = await packageBackend.lookupPackageRow(package);
       if (p == null) {
         _logger.warning('Package lookup failed for "$package".');
         return null;
@@ -85,24 +83,28 @@ class ScoreCardBackend {
 
       final version =
           await taskBackend.latestFinishedVersion(package) ?? p.latestVersion;
-      if (version == null) {
-        return null;
-      }
 
       try {
-        final releases = await packageBackend.latestReleases(p);
+        final releases = p.latestReleases;
         final pvFuture = packageBackend.lookupPackageVersion(package, version);
-        final cardFuture = scoreCardBackend.getScoreCardData(package, version);
-        await Future.wait([pvFuture, cardFuture]);
+        final cardFuture = scoreCardBackend.getScoreCardData(
+          package,
+          version,
+          package: p,
+        );
+        final likesFuture = packageBackend.lookupLikesCount(package);
+        await Future.wait([pvFuture, cardFuture, likesFuture]);
 
         final pv = await pvFuture;
         final card = await cardFuture;
+        final likes = await likesFuture;
 
         return PackageView.fromModel(
           package: p,
           releases: releases,
           version: pv,
           scoreCard: card,
+          likes: likes ?? 0,
         );
       } on NotFoundException catch (_) {
         return null;
@@ -128,7 +130,7 @@ class ScoreCardBackend {
   Future<ScoreCardData> getScoreCardData(
     String packageName,
     String packageVersion, {
-    Package? package,
+    PackageRow? package,
   }) async {
     InvalidInputException.check(
       packageVersion != 'latest',
@@ -140,7 +142,7 @@ class ScoreCardBackend {
       return cached;
     }
 
-    package ??= await packageBackend.lookupPackage(packageName);
+    package ??= await packageBackend.lookupPackageRow(packageName);
     if (package == null) {
       throw NotFoundException('Package "$packageName" does not exist.');
     }
@@ -180,7 +182,7 @@ class ScoreCardBackend {
       packageName: packageName,
       packageVersion: packageVersion,
       runtimeVersion: stateInfo.runtimeVersion,
-      updated: summary?.createdAt ?? version.created,
+      updated: summary?.createdAt ?? version.createdAt,
       dartdocReport: DartdocReport(
         reportStatus: hasDartdocFile
             ? ReportStatus.success
@@ -196,13 +198,10 @@ class ScoreCardBackend {
 
   /// Returns the status of a package and version.
   Future<PackageStatus> getPackageStatus(String package, String version) async {
-    final packageKey = _db.emptyKey.append(Package, id: package);
-    final list = await _db.lookup([
-      packageKey,
-      packageKey.append(PackageVersion, id: version),
-    ]);
-    final p = list[0] as Package?;
-    final pv = list[1] as PackageVersion?;
+    final (p, pv) = await (
+      packageBackend.lookupPackageRow(package),
+      packageBackend.lookupPackageVersion(package, version),
+    ).wait;
     return PackageStatus.fromModels(p, pv);
   }
 
@@ -211,19 +210,23 @@ class ScoreCardBackend {
     String package, {
     String? version,
   }) async {
-    final pkg = await packageBackend.lookupPackage(package);
+    final pkg = await packageBackend.lookupPackageRow(package);
     if (pkg == null) {
       throw NotFoundException.resource('package "$package"');
     }
     final v = (version == null || version == 'latest')
-        ? pkg.latestVersion!
+        ? pkg.latestVersion
         : version;
     final pv = await packageBackend.lookupPackageVersion(package, v);
     if (pv == null) {
       throw NotFoundException.resource('package "$package" version "$version"');
     }
 
-    final card = await scoreCardBackend.getScoreCardData(package, v);
+    final card = await scoreCardBackend.getScoreCardData(
+      package,
+      v,
+      package: pkg,
+    );
     final tags = <String>{
       ...pkg.getTags(),
       ...pv.getTags(),
@@ -233,7 +236,7 @@ class ScoreCardBackend {
     return VersionScore(
       grantedPoints: card.grantedPubPoints,
       maxPoints: card.maxPubPoints,
-      likeCount: pkg.likes,
+      likeCount: await packageBackend.lookupLikesCount(package) ?? 0,
       downloadCount30Days: downloadCountsBackend.lookup30DaysTotalCounts(
         package,
       ),
@@ -282,11 +285,11 @@ class PackageStatus {
     this.isPublishedByDartDev = false,
   });
 
-  factory PackageStatus.fromModels(Package? p, PackageVersion? pv) {
+  factory PackageStatus.fromModels(PackageRow? p, PackageVersionRow? pv) {
     if (p == null || pv == null || p.isNotVisible) {
       return PackageStatus._(exists: false);
     }
-    final publishDate = pv.created!;
+    final publishDate = pv.createdAt;
     final isLatestStable = p.latestVersion == pv.version;
     final now = clock.now().toUtc();
     final age = now.difference(publishDate).abs();
@@ -298,10 +301,10 @@ class PackageStatus {
       isLatestStable: isLatestStable,
       isDiscontinued: p.isDiscontinued,
       isObsolete: isObsolete,
-      isLegacy: pv.pubspec!.supportsOnlyLegacySdk,
-      isDart3Incompatible: pv.pubspec!.isDart3Incompatible,
-      usesFlutter: pv.pubspec!.usesFlutter,
-      usesPreviewAnalysisSdk: pv.pubspec!.usesPreviewAnalysisSdk(),
+      isLegacy: pv.pubspec.supportsOnlyLegacySdk,
+      isDart3Incompatible: pv.pubspec.isDart3Incompatible,
+      usesFlutter: pv.pubspec.usesFlutter,
+      usesPreviewAnalysisSdk: pv.pubspec.usesPreviewAnalysisSdk(),
       isPublishedByDartDev:
           p.publisherId != null && isDartDevPublisher(p.publisherId),
     );

@@ -40,8 +40,9 @@ class FakeSearchService {
   );
 
   Future<void> run({
-    int port = 8082,
+    required IOServer server,
     required Configuration configuration,
+    void Function()? onReady,
   }) async {
     await withFakeServices(
       configuration: configuration,
@@ -52,7 +53,6 @@ class FakeSearchService {
       fn: () async {
         registerSdkIndex(await createSdkMemIndex());
         final handler = wrapHandler(_logger, searchServiceHandler);
-        final server = await IOServer.bind('localhost', port);
         serveRequests(server.server, (request) async {
           return (await ss.fork(() async {
                 if (request.requestedUri.path == '/fake-update-all') {
@@ -66,11 +66,12 @@ class FakeSearchService {
               })
               as shelf.Response?)!;
         });
-        _logger.info('running on port $port');
+        _logger.info('running on port ${server.server.port}');
 
-        await generateFakeDownloadCountsInDatastore();
+        await generateFakeDownloadCounts();
         // ignore: invalid_use_of_visible_for_testing_member
         await indexUpdater.updateAllPackages();
+        onReady?.call();
 
         await ProcessSignal.sigint.watch().first;
 
@@ -87,7 +88,7 @@ class FakeSearchService {
 Future<IOServer> setupLocalSnapshotServer() async {
   final snapshotServer = await IOServer.bind('localhost', 0);
   serveRequests(snapshotServer.server, (request) async {
-    await generateFakeDownloadCountsInDatastore();
+    await generateFakeDownloadCounts();
     final snapshot = SearchSnapshot.fromDocuments(
       // ignore: invalid_use_of_visible_for_testing_member
       await indexUpdater.loadAllPackageDocuments(),

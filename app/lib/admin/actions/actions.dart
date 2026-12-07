@@ -8,7 +8,8 @@ import 'download_counts_backfill.dart';
 import 'download_counts_delete.dart';
 import 'email_send.dart';
 import 'exported_api_sync.dart';
-import 'merge_moderated_package_into_existing.dart';
+import 'merge_package_tombstone_into_existing.dart';
+import 'migrate_dry_run.dart';
 import 'moderate_package.dart';
 import 'moderate_package_versions.dart';
 import 'moderate_publisher.dart';
@@ -38,6 +39,7 @@ import 'publisher_info.dart';
 import 'publisher_member_invite.dart';
 import 'publisher_members_list.dart';
 import 'publisher_package_remove.dart';
+import 'sql_table_sizes.dart';
 import 'task_bump_priority.dart';
 import 'tool_execute.dart';
 import 'tool_list.dart';
@@ -100,7 +102,8 @@ final class AdminAction {
     downloadCountsDelete,
     emailSend,
     exportedApiSync,
-    mergeModeratedPackageIntoExisting,
+    mergePackageTombstoneIntoExisting,
+    migrateDryRun,
     moderatePackage,
     moderatePackageVersion,
     moderatePublisher,
@@ -130,6 +133,7 @@ final class AdminAction {
     publisherMemberInvite,
     publisherMembersList,
     publisherPackageRemove,
+    sqlTableSizes,
     taskBumpPriority,
     toolExecute,
     toolList,

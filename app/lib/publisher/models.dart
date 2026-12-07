@@ -2,7 +2,6 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'package:clock/clock.dart';
 import 'package:json_annotation/json_annotation.dart';
 
 import '../shared/datastore.dart' as db;
@@ -61,22 +60,6 @@ class Publisher extends db.ExpandoModel<String> {
 
   Publisher();
 
-  Publisher.init({
-    required db.Key parentKey,
-    required String publisherId,
-    required this.contactEmail,
-  }) {
-    final now = clock.now().toUtc();
-    this.parentKey = parentKey;
-    id = publisherId;
-    created = now;
-    updated = now;
-    description = '';
-    websiteUrl = defaultPublisherWebsite(publisherId);
-    isAbandoned = false;
-    isModerated = false;
-  }
-
   /// Whether the publisher has a displayable description.
   bool get hasDescription => description != null && description!.isNotEmpty;
 
@@ -87,12 +70,6 @@ class Publisher extends db.ExpandoModel<String> {
   bool get isUnlisted => isAbandoned || isModerated;
   bool get isVisible => !isUnlisted;
 
-  void updateIsModerated({required bool isModerated}) {
-    this.isModerated = isModerated;
-    moderatedAt = isModerated ? clock.now().toUtc() : null;
-    updated = clock.now().toUtc();
-  }
-
   PublisherStatus get status {
     if (isModerated) {
       return PublisherStatus.moderated;
@@ -102,30 +79,6 @@ class Publisher extends db.ExpandoModel<String> {
       return PublisherStatus.active;
     }
   }
-}
-
-/// Derived publisher data.
-@db.Kind(name: 'PublisherInfo', idType: db.IdType.String)
-class PublisherInfo extends db.ExpandoModel<String> {
-  /// The associated domain name of the publisher.
-  String get publisherId => id!;
-
-  @db.DateTimeProperty()
-  DateTime? updated;
-
-  /// List of packages that are associated with this publisher.
-  @db.StringListProperty()
-  List<String>? packages;
-
-  /// List of userIds that are administrators of this publisher.
-  /// (their email address is public information)
-  @db.StringListProperty()
-  List<String>? admins;
-
-  /// List of userIds that are public members of this publisher.
-  /// (their email address is public information)
-  @db.StringListProperty()
-  List<String>? publicMembers;
 }
 
 /// Values for [PublisherMember.role]
@@ -159,18 +112,6 @@ class PublisherMember extends db.ExpandoModel<String> {
   /// One of [PublisherMemberRole].
   @db.StringProperty(required: true)
   String? role;
-
-  /// Returns a new [PublisherMember] object with a new parent.
-  /// Should be used only for merging users.
-  PublisherMember changeParentUserId(String? userId) {
-    return PublisherMember()
-      ..parentKey = parentKey
-      ..id = userId
-      ..userId = userId
-      ..created = created
-      ..updated = updated
-      ..role = role;
-  }
 }
 
 @JsonSerializable()

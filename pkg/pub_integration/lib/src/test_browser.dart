@@ -202,15 +202,17 @@ class TestBrowserSession {
           rq.url.startsWith('https://www.googletagmanager.com/') ||
           rq.url.startsWith('https://www.google.com/insights') ||
           rq.url.startsWith(
-            'https://www.gstatic.com/brandstudio/kato/cookie_choice_component/',
+            'https://www.gstatic.com/glue/cookienotificationbar/',
           )) {
-        // reduce log error by replying with empty JS content
+        // reduce log error by replying with empty JS/CSS content
         if (rq.url.endsWith('.js') || rq.url.contains('.js?')) {
           await rq.respond(
             status: 200,
             body: '{}',
             contentType: 'application/javascript',
           );
+        } else if (rq.url.endsWith('.css') || rq.url.contains('.css?')) {
+          await rq.respond(status: 200, body: '', contentType: 'text/css');
         } else {
           await rq.abort(error: ErrorReason.failed);
         }
@@ -231,6 +233,11 @@ class TestBrowserSession {
     });
 
     page.onResponse.listen((rs) async {
+      // Filters out data: and other-domain URLs (e.g. fonts.gstatic.com or
+      // external assets referenced from package READMEs).
+      if (!rs.url.startsWith(_browser._origin)) {
+        return;
+      }
       if (rs.status >= 500) {
         serverErrors.add(
           '${rs.status} ${rs.statusText} received on ${rs.request.url}',
@@ -261,10 +268,7 @@ class TestBrowserSession {
         }
       }
 
-      if (rs.status == 200 &&
-          rs.request.method.toUpperCase() == 'GET' &&
-          // filters out data: and other-domain URLs
-          rs.url.startsWith(_browser._origin)) {
+      if (rs.status == 200 && rs.request.method.toUpperCase() == 'GET') {
         final uri = Uri.parse(rs.url);
         final firstPathSegment = uri.pathSegments.firstOrNull;
 

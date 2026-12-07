@@ -8,6 +8,10 @@
 
 @use 'variables';
 
+html {
+  background-color: var(--pub-neutral-bgColor);
+}
+
 body {
   background-color: var(--pub-neutral-bgColor);
   color: var(--pub-neutral-textColor);
@@ -192,7 +196,7 @@ pre {
 
   &:hover {
     .-pub-pre-copy-button {
-      opacity: 0.35;
+      opacity: 0.6;
     }
   }
 
@@ -209,11 +213,16 @@ pre {
 
     cursor: pointer;
 
-    opacity: 0.15;
+    opacity: 0.45;
     transition: opacity 0.5s;
 
     &:focus,
     &:hover {
+      opacity: 1;
+    }
+
+    &:active {
+      transform: scale(0.88);
       opacity: 1;
     }
   }
@@ -252,7 +261,7 @@ pre {
   table {
 
     td, th {
-      padding: 12px 12px 12px 0; /* overrides github-markdown.css */
+      padding: 12px; /* overrides github-markdown.css */
       border: none; /* overrides github-markdown.css */
     }
 

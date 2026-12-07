@@ -2,8 +2,7 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'package:pub_dev/admin/models.dart';
-import 'package:pub_dev/shared/datastore.dart';
+import 'package:pub_dev/admin/backend.dart';
 
 import 'actions.dart';
 
@@ -21,16 +20,7 @@ Deletes a moderation case.
       'case must be given',
     );
 
-    await withRetryTransaction(dbService, (tx) async {
-      final mc = await tx.lookupOrNull<ModerationCase>(
-        dbService.emptyKey.append(ModerationCase, id: caseId),
-      );
-      if (mc != null) {
-        tx.delete(mc.key);
-      } else {
-        throw NotFoundException.resource(caseId!);
-      }
-    });
+    await adminBackend.deleteModerationCase(caseId!);
 
     return {'deleted': true};
   },

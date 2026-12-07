@@ -221,6 +221,46 @@ void main() {
       containsAll(['README.md', 'hello.txt', 'file-0.txt', 'file-9999.txt']),
     );
     expect(allPaths.toSet().length, allPaths.length, reason: 'no duplicates');
+
+    // A caching `readSubindex` callback avoids repeated blob reads for
+    // lookups hitting the same subindex block.
+    final subindexCache = <int, HashIndex>{};
+    var subindexBlobLoads = 0;
+    var contentBlobLoads = 0;
+    final cachedReader = BlobIndexReader.fromBytes(
+      pair.index.asBytes(),
+      (start, end) async {
+        contentBlobLoads++;
+        return blobBytes.sublist(start, end);
+      },
+      readSubindex: (subindex, start, end) async {
+        if (subindexCache[subindex] case final cached?) {
+          return cached;
+        }
+        subindexBlobLoads++;
+        return subindexCache[subindex] = HashIndex(
+          blobBytes.sublist(start, end),
+        );
+      },
+    );
+
+    expect(await cachedReader.fetch('hello.txt'), equals([1, 2, 3, 4, 5]));
+    expect(subindexBlobLoads, 1);
+    expect(contentBlobLoads, 1);
+
+    // Repeating the lookup hits `subindexCache` without calling `readBlob` for
+    // the subindex block.
+    expect(await cachedReader.lookup('hello.txt'), isNotNull);
+    expect(subindexBlobLoads, 1);
+    expect(contentBlobLoads, 1);
+
+    // Listing all files warms remaining subindices once, then reuses them.
+    final listedPaths = await cachedReader.listFiles().toList();
+    expect(listedPaths.length, 100002);
+    final warmSubindexLoads = subindexBlobLoads;
+    expect(warmSubindexLoads, greaterThan(1));
+    await cachedReader.listFiles().drain<void>();
+    expect(subindexBlobLoads, warmSubindexLoads);
   });
 
   test('duplicate path throws', () async {
@@ -263,5 +303,76 @@ void main() {
     expect(restored.blobId, equals('empty-blob-id'));
     expect(await restored.lookup('missing.txt'), isNull);
     expect(await restored.listFiles().toList(), isEmpty);
+  });
+
+  test('truncated index throws FormatException', () async {
+    // 17-byte header claiming entryCount = 1 with 0 record bytes.
+    final truncated = Uint8List.fromList([
+      0x49, 0x42, // 'IB'
+      0x00, 0x01, // version 1
+      0x04, 0x04, 0x04, // hashPrefixBytes, offsetBytes, contentLengthBytes
+      0x00, 0x00, 0x00, 0x01, // entryCount = 1
+      0x00, 0x00, 0x00, 0x00, // subindexCount = 0
+      0x00, 0x00, // blobIdLength = 0
+    ]);
+    final reader = BlobIndexReader.fromBytes(
+      truncated,
+      (_, __) async => Uint8List(0),
+    );
+    await expectLater(reader.lookup('a.txt'), throwsFormatException);
+    await expectLater(reader.listFiles().toList(), throwsFormatException);
+  });
+
+  test('hashPrefixBytes > 32 throws FormatException', () {
+    final headerWith33HashBytes = Uint8List.fromList([
+      0x49, 0x42, // 'IB'
+      0x00, 0x01, // version 1
+      33, 0x04, 0x04, // hashPrefixBytes = 33 (> 32), offsetBytes, contentLength
+      0x00, 0x00, 0x00, 0x00, // entryCount = 0
+      0x00, 0x00, 0x00, 0x00, // subindexCount = 0
+      0x00, 0x00, // blobIdLength = 0
+    ]);
+    expect(
+      () => HashIndexHeader.parse(headerWith33HashBytes),
+      throwsFormatException,
+    );
+  });
+
+  test('listFiles with truncated blob entry block throws FormatException', () async {
+    // Valid 1-entry index (17-byte header + 12-byte entry record).
+    final indexWithOneEntry = Uint8List.fromList([
+      0x49, 0x42, // 'IB'
+      0x00, 0x01, // version 1
+      0x04,
+      0x04,
+      0x04, // hashPrefixBytes=4, offsetBytes=4, contentLengthBytes=4
+      0x00, 0x00, 0x00, 0x01, // entryCount = 1
+      0x00, 0x00, 0x00, 0x00, // subindexCount = 0
+      0x00, 0x00, // blobIdLength = 0
+      // 12-byte entry record: 4-byte hash prefix, 4-byte offset (0), 4-byte length (10)
+      0x00, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x0a,
+    ]);
+
+    // Case 1: _readBlob returns < 2 bytes (cannot read 2-byte path length prefix).
+    final emptySliceReader = BlobIndexReader.fromBytes(
+      indexWithOneEntry,
+      (_, __) async => Uint8List(0),
+    );
+    await expectLater(
+      emptySliceReader.listFiles().toList(),
+      throwsFormatException,
+    );
+
+    // Case 2: _readBlob returns 2-byte prefix claiming pathLength = 10, but 0 path bytes.
+    final truncatedPathReader = BlobIndexReader.fromBytes(
+      indexWithOneEntry,
+      (_, __) async => Uint8List.fromList([0x00, 0x0a]),
+    );
+    await expectLater(
+      truncatedPathReader.listFiles().toList(),
+      throwsFormatException,
+    );
   });
 }

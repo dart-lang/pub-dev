@@ -7,10 +7,10 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:fake_gcloud/mem_datastore.dart';
 import 'package:fake_gcloud/mem_storage.dart';
-import 'package:gcloud/db.dart';
 import 'package:gcloud/service_scope.dart';
 import 'package:meta/meta.dart';
-import 'package:pub_dev/account/models.dart';
+import 'package:pub_dev/account/backend.dart';
+import 'package:pub_dev/admin/actions/migrate_dry_run.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/fake/backend/fake_download_counts.dart';
@@ -136,7 +136,7 @@ final class FakeAppengineEnv {
                   );
                 }
                 if (processJobsWithFakeRunners) {
-                  await generateFakeDownloadCountsInDatastore();
+                  await generateFakeDownloadCounts();
                   await processTasksWithFakePanaAndDartdoc();
                 }
                 await nameTracker.reloadFromDatastore();
@@ -180,6 +180,16 @@ Future<void> _postTestVerification({required Pattern? integrityProblem}) async {
   // re-run integrity checks on the updated state
   final laterProblems = await findAllIntegrityProblems().toList();
   expect(laterProblems, problems);
+
+  // the predefined DDL scripts must stay feasible on the resulting data
+  for (final name in migrateDryRunScripts.keys) {
+    final error = await primaryDatabase.migrateDryRun(
+      migrateDryRunScripts[name]!,
+    );
+    if (error != null) {
+      throw Exception('DDL dry-run script `$name` failed: $error');
+    }
+  }
 }
 
 /// Registers test with [name] and runs it in pkg/fake_gcloud's scope, populated
@@ -244,17 +254,16 @@ void setupTestsWithCallerAuthorizationIssues(
   testWithProfile(
     'Active user is moderated',
     fn: () async {
-      final users = await dbService.query<User>().run().toList();
-      final user = users.firstWhere((u) => u.email == 'admin@pub.dev');
+      final user = await accountBackend.lookupUserByEmail('admin@pub.dev');
       final client = await createFakeAuthPubApiClient(
         email: adminAtPubDevEmail,
       );
-      await dbService.commit(
-        inserts: [
-          user
-            ..isModerated = true
-            ..moderatedAt = clock.now(),
-        ],
+      await accountBackend.updateModeratedFlag(
+        user.userId,
+        true,
+        refCaseId: null,
+        moderatedReason: 'spam',
+        note: null,
       );
       final rs = fn(client);
       await expectApiException(

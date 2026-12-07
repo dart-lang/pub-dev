@@ -21,6 +21,9 @@ Configuration _$ConfigurationFromJson(
       'searchServicePrefix',
       'fallbackSearchServicePrefix',
       'defaultServiceBaseUrl',
+      'cloudRunSearchServicePrefix',
+      'cloudRunFallbackSearchServicePrefix',
+      'cloudRunDefaultServiceBaseUrl',
       'searchSnapshotBucketName',
       'maxTaskInstances',
       'maxTaskRunHours',
@@ -37,7 +40,6 @@ Configuration _$ConfigurationFromJson(
       'gmailRelayServiceAccount',
       'uploadSignerServiceAccount',
       'blockRobots',
-      'productionHosts',
       'primaryApiUri',
       'primarySiteUri',
       'admins',
@@ -107,6 +109,18 @@ Configuration _$ConfigurationFromJson(
       'fallbackSearchServicePrefix',
       (v) => v as String?,
     ),
+    cloudRunSearchServicePrefix: $checkedConvert(
+      'cloudRunSearchServicePrefix',
+      (v) => v as String?,
+    ),
+    cloudRunFallbackSearchServicePrefix: $checkedConvert(
+      'cloudRunFallbackSearchServicePrefix',
+      (v) => v as String?,
+    ),
+    cloudRunDefaultServiceBaseUrl: $checkedConvert(
+      'cloudRunDefaultServiceBaseUrl',
+      (v) => v as String?,
+    ),
     storageBaseUrl: $checkedConvert('storageBaseUrl', (v) => v as String?),
     pubClientAudience: $checkedConvert(
       'pubClientAudience',
@@ -129,10 +143,6 @@ Configuration _$ConfigurationFromJson(
       (v) => v as String?,
     ),
     blockRobots: $checkedConvert('blockRobots', (v) => v as bool),
-    productionHosts: $checkedConvert(
-      'productionHosts',
-      (v) => (v as List<dynamic>?)?.map((e) => e as String).toList(),
-    ),
     primaryApiUri: $checkedConvert(
       'primaryApiUri',
       (v) => v == null ? null : Uri.parse(v as String),
@@ -186,6 +196,10 @@ Map<String, dynamic> _$ConfigurationToJson(Configuration instance) =>
       'searchServicePrefix': instance.searchServicePrefix,
       'fallbackSearchServicePrefix': instance.fallbackSearchServicePrefix,
       'defaultServiceBaseUrl': instance.defaultServiceBaseUrl,
+      'cloudRunSearchServicePrefix': instance.cloudRunSearchServicePrefix,
+      'cloudRunFallbackSearchServicePrefix':
+          instance.cloudRunFallbackSearchServicePrefix,
+      'cloudRunDefaultServiceBaseUrl': instance.cloudRunDefaultServiceBaseUrl,
       'searchSnapshotBucketName': instance.searchSnapshotBucketName,
       'maxTaskInstances': instance.maxTaskInstances,
       'maxTaskRunHours': instance.maxTaskRunHours,
@@ -202,7 +216,6 @@ Map<String, dynamic> _$ConfigurationToJson(Configuration instance) =>
       'gmailRelayServiceAccount': instance.gmailRelayServiceAccount,
       'uploadSignerServiceAccount': instance.uploadSignerServiceAccount,
       'blockRobots': instance.blockRobots,
-      'productionHosts': instance.productionHosts,
       'primaryApiUri': instance.primaryApiUri?.toString(),
       'primarySiteUri': instance.primarySiteUri.toString(),
       'admins': instance.admins?.map((e) => e.toJson()).toList(),

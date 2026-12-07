@@ -19,6 +19,7 @@ import 'package:shelf/shelf.dart' as shelf;
 import '../../account/backend.dart';
 import '../../account/like_backend.dart';
 import '../../audit/backend.dart';
+import '../../database/schema.dart';
 import '../../package/backend.dart';
 import '../../package/models.dart';
 import '../../package/overrides.dart';
@@ -57,7 +58,7 @@ Future<shelf.Response> packageShowHandlerJson(
   String packageName,
 ) async {
   checkPackageVersionParams(packageName);
-  final package = await packageBackend.lookupPackage(packageName);
+  final package = await packageBackend.lookupPackageRow(packageName);
   if (package == null || package.isNotVisible) {
     return formattedNotFoundHandler(request);
   }
@@ -320,7 +321,7 @@ Future<shelf.Response> _handlePackagePage({
     }
   }
 
-  final package = await packageBackend.lookupPackage(packageName);
+  final package = await packageBackend.lookupPackageRow(packageName);
   if (package == null) {
     return formattedNotFoundHandler(request);
   }
@@ -405,8 +406,8 @@ Future<shelf.Response> packageAdminHandler(
       final page = await publisherBackend.listPublishersForUser(
         requestContext.authenticatedUserId!,
       );
-      final uploaderEmails = await accountBackend.lookupUsersById(
-        data.package.uploaders ?? <String>[],
+      final uploaderEmails = await accountBackend.getEmailsOfUserIds(
+        await packageBackend.lookupPackageUploaders(packageName),
       );
       final retractableVersions = await packageBackend.listRetractableVersions(
         packageName,
@@ -416,9 +417,9 @@ Future<shelf.Response> packageAdminHandler(
       return renderPkgAdminPage(
         data,
         page.publishers!.map((p) => p.publisherId).toList(),
-        uploaderEmails.cast(),
-        retractableVersions.map((v) => v.id!).toList(),
-        retractedVersions.map((v) => v.id!).toList(),
+        uploaderEmails.map((e) => e!).toList(),
+        retractableVersions.map((v) => v.version).toList(),
+        retractedVersions.map((v) => v.version).toList(),
       );
     },
   );
@@ -451,14 +452,12 @@ Future<shelf.Response> packageActivityLogHandler(
 
 @visibleForTesting
 Future<PackagePageData> loadPackagePageData(
-  Package package,
+  PackageRow package,
   String? versionName,
   String? assetKind,
 ) async {
-  final packageName = package.name!;
+  final packageName = package.name;
   versionName ??= package.latestVersion;
-
-  final latestReleasesFuture = packageBackend.latestReleases(package);
 
   final isLikedFuture = Future(() async {
     if (requestContext.isNotAuthenticated) {
@@ -466,19 +465,16 @@ Future<PackagePageData> loadPackagePageData(
     }
     final likeStatus = await likeBackend.getPackageLikeStatus(
       requestContext.authenticatedUserId!,
-      package.name!,
+      package.name,
     );
     return likeStatus != null;
   });
 
   final selectedVersionFuture = packageBackend.lookupPackageVersion(
     packageName,
-    versionName!,
-  );
-  final versionInfoFuture = packageBackend.lookupPackageVersionInfo(
-    packageName,
     versionName,
   );
+  final assetsFuture = packageBackend.getAssets(packageName, versionName);
 
   final assetFuture = assetKind == null
       ? Future.value(null)
@@ -490,7 +486,7 @@ Future<PackagePageData> loadPackagePageData(
 
   final isAdminFuture = requestContext.isNotAuthenticated
       ? Future.value(false)
-      : packageBackend.isPackageAdmin(
+      : packageBackend.isPackageRowAdmin(
           package,
           requestContext.authenticatedUserId!,
         );
@@ -501,13 +497,14 @@ Future<PackagePageData> loadPackagePageData(
     package: package,
   );
 
-  final weeklyDownloadCountsFuture = getWeeklyTotalDownloads(package.name!);
+  final weeklyDownloadCountsFuture = getWeeklyTotalDownloads(package.name);
+  final likesCountFuture = packageBackend.lookupLikesCount(packageName);
 
   await Future.wait([
-    latestReleasesFuture,
+    likesCountFuture,
     isLikedFuture,
     selectedVersionFuture,
-    versionInfoFuture,
+    assetsFuture,
     assetFuture,
     isAdminFuture,
     scoreCardFuture,
@@ -515,14 +512,8 @@ Future<PackagePageData> loadPackagePageData(
   ]);
 
   final selectedVersion = await selectedVersionFuture;
-  if (selectedVersion == null) {
-    throw NotFoundException.resource(
-      'package "$packageName" version "$versionName"',
-    );
-  }
-
-  final versionInfo = await versionInfoFuture;
-  if (versionInfo == null) {
+  final assets = await assetsFuture;
+  if (selectedVersion == null || assets == null) {
     throw NotFoundException.resource(
       'package "$packageName" version "$versionName"',
     );
@@ -530,13 +521,13 @@ Future<PackagePageData> loadPackagePageData(
 
   return PackagePageData(
     package: package,
-    latestReleases: await latestReleasesFuture,
     version: selectedVersion,
-    versionInfo: versionInfo,
+    assets: assets,
     asset: await assetFuture,
     scoreCard: await scoreCardFuture,
     isAdmin: await isAdminFuture,
     isLiked: await isLikedFuture,
+    likesCount: await likesCountFuture ?? 0,
     weeklyDownloadCounts: await weeklyDownloadCountsFuture,
   );
 }
@@ -586,7 +577,7 @@ Future<ListAdvisoriesResponse> listAdvisoriesForPackage(
   String packageName,
 ) async {
   InvalidInputException.checkPackageName(packageName);
-  final package = await packageBackend.lookupPackage(packageName);
+  final package = await packageBackend.lookupPackageRow(packageName);
   if (package == null) {
     throw NotFoundException.resource(packageName);
   }
