@@ -332,44 +332,26 @@ final class ApiExporter {
       paths.add(pkgApi.versions.path);
     }
 
-    final invalidateAllPackageSubpaths =
-        changedSubpaths.length > 1 || deletedVersions.length > 3;
-    if (invalidateAllPackageSubpaths) {
+    if (changedSubpaths.length > 1 || deletedVersions.isNotEmpty) {
       paths.add('/api/packages/$package/*');
     } else if (changedSubpaths.length == 1) {
       paths.add(changedSubpaths.single);
     }
 
-    final invalidateAllArchives =
-        deletedVersions.length > 3 || uploadedVersions.length > 1;
-    if (invalidateAllArchives) {
+    final changedArchiveVersions = {...uploadedVersions, ...deletedVersions};
+    if (changedArchiveVersions.length > 1) {
       paths.add('/api/archives/$package-*');
-    } else {
+    } else if (changedArchiveVersions.length == 1) {
       // [pkgArchiveDownloadUrl] percent-encodes `+` in build metadata as `%2B`,
       // matching the `archive_url` requested by `dart pub`. Cloud CDN
       // normalizes percent-encoding on invalidation rules, so this covers both
       // encoded and unencoded request paths.
-      for (final version in deletedVersions) {
-        paths.add(pkgArchiveDownloadUrl(package, version));
-      }
-      if (uploadedVersions.length == 1) {
-        paths.add(pkgArchiveDownloadUrl(package, uploadedVersions.single));
-      }
+      paths.add(pkgArchiveDownloadUrl(package, changedArchiveVersions.single));
     }
 
-    if (deletedVersions.length > 3) {
+    if (deletedVersions.isNotEmpty) {
       paths.add('/documentation/$package/*');
       paths.add('/packages/$package/*');
-    } else if (deletedVersions.isNotEmpty) {
-      for (final version in deletedVersions) {
-        if (!invalidateAllPackageSubpaths) {
-          paths.add('/api/packages/$package/versions/$version/archive.tar.gz');
-        }
-        paths.add('/packages/$package/versions/$version.tar.gz');
-        paths.add('/packages/$package/versions/$version/*');
-        paths.add('/documentation/$package/$version/*');
-      }
-      paths.add('/documentation/$package/latest/*');
     }
 
     return paths;

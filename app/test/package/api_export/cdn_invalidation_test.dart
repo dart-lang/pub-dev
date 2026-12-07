@@ -213,14 +213,12 @@ void main() {
       expect(archiveMissingAtInvalidation, isTrue);
       expect(
         fakeCdnInvalidator.invalidatedPaths,
-        containsAll([
+        unorderedEquals([
           '/api/packages/foo',
+          '/api/packages/foo/*',
           '/api/archives/foo-1.0.0.tar.gz',
-          '/api/packages/foo/versions/1.0.0/archive.tar.gz',
-          '/packages/foo/versions/1.0.0.tar.gz',
-          '/packages/foo/versions/1.0.0/*',
-          '/documentation/foo/1.0.0/*',
-          '/documentation/foo/latest/*',
+          '/documentation/foo/*',
+          '/packages/foo/*',
         ]),
       );
 
@@ -407,21 +405,19 @@ void main() {
       expect(archiveMissingAtInvalidation, isTrue);
       expect(
         fakeCdnInvalidator.invalidatedPaths,
-        containsAll([
+        unorderedEquals([
           '/api/packages/fresh_pkg',
+          '/api/packages/fresh_pkg/*',
           '/api/archives/fresh_pkg-1.1.0%2B1.tar.gz',
-          '/api/packages/fresh_pkg/versions/1.1.0+1/archive.tar.gz',
-          '/packages/fresh_pkg/versions/1.1.0+1.tar.gz',
-          '/packages/fresh_pkg/versions/1.1.0+1/*',
-          '/documentation/fresh_pkg/1.1.0+1/*',
-          '/documentation/fresh_pkg/latest/*',
+          '/documentation/fresh_pkg/*',
+          '/packages/fresh_pkg/*',
         ]),
       );
     },
   );
 
   testWithProfile(
-    'deleting more than three versions collapses subpaths and archives without redundant rules',
+    'deleting multiple versions collapses archives to prefix wildcard without redundant subpath rules',
     testProfile: _testProfile,
     expectedLogMessages: [
       RegExp(
@@ -430,21 +426,15 @@ void main() {
       RegExp(
         r'SHOUT Deleting object from public bucket: ".*/api/archives/foo-0\.2\.0\.tar\.gz".',
       ),
-      RegExp(
-        r'SHOUT Deleting object from public bucket: ".*/api/archives/foo-0\.3\.0\.tar\.gz".',
-      ),
-      RegExp(
-        r'SHOUT Deleting object from public bucket: ".*/api/archives/foo-0\.4\.0\.tar\.gz".',
-      ),
     ],
     fn: () async {
       final bucket = storageService.bucket(
         activeConfiguration.exportedApiBucketName!,
       );
       await apiExporter.synchronizeExportedApi();
-      // Plant 4 stray archives and delete one subpath so changedSubpaths has
-      // length 1 while deletedVersions has length 4.
-      for (final v in ['0.1.0', '0.2.0', '0.3.0', '0.4.0']) {
+      // Plant 2 stray archives and delete one subpath so changedSubpaths has
+      // length 1 while deletedVersions has length 2.
+      for (final v in ['0.1.0', '0.2.0']) {
         await bucket.writeBytes('latest/api/archives/foo-$v.tar.gz', [1, 2, 3]);
       }
       await bucket.delete('latest/api/packages/foo/feed.atom');
