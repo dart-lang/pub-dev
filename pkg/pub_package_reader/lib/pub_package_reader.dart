@@ -930,6 +930,7 @@ Iterable<ArchiveIssue> checkTopics(String pubspecContent) sync* {
 // Map from allowed hook-files to minimum SDK lower bound constraint
 final _allowedHookFiles = <String, Version>{
   'hook/build.dart': Version.parse('3.6.0-0'),
+  'hook/doctor.dart': Version.parse('3.15.0-0'),
   'hook/link.dart': Version.parse('3.6.0-0'),
 };
 
