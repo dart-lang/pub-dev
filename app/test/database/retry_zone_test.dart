@@ -2,9 +2,11 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'package:clock/clock.dart';
 import 'package:pub_dev/admin/actions/actions.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
+import 'package:pub_dev/shared/versions.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
 
@@ -173,6 +175,137 @@ void main() {
           throwsA(isA<DatabaseException>()),
         );
         expect(count, 3);
+      },
+    );
+  });
+
+  group('Retry zone - transaction isolation level', () {
+    Future<String> isolationLevel(DatabaseAdapter adapter) async {
+      return await adapter.transact((tx) async {
+        final rows = await tx
+            .query('SHOW transaction_isolation', [])
+            .map((r) => r.readString()!)
+            .toList();
+        return rows.single;
+      });
+    }
+
+    testWithProfile(
+      'default adapter uses the default isolation level',
+      fn: () async {
+        expect(
+          await isolationLevel(primaryDatabase.adapterForTesting),
+          'read committed',
+        );
+      },
+    );
+
+    testWithProfile(
+      'serializable adapter uses serializable isolation level',
+      fn: () async {
+        expect(
+          await isolationLevel(primaryDatabase.serializableAdapterForTesting),
+          'serializable',
+        );
+      },
+    );
+
+    testWithProfile(
+      'transactions of the same connection pool remain independent',
+      fn: () async {
+        // a serializable transaction must not leak its level to the next one
+        await isolationLevel(primaryDatabase.serializableAdapterForTesting);
+        expect(
+          await isolationLevel(primaryDatabase.adapterForTesting),
+          'read committed',
+        );
+      },
+    );
+  });
+
+  group('Retry zone - embedded calls share the transaction', () {
+    Future<void> insertTask(Database<PrimarySchema> db, String package) => db
+        .tasks
+        .insert(
+          runtimeVersion: runtimeVersion.asExpr,
+          package: package.asExpr,
+          pendingAt: clock.now().asExpr,
+          lastDependencyChanged: clock.now().asExpr,
+          finished: clock.now().asExpr,
+        )
+        .execute();
+
+    Future<int> countTasks(Database<PrimarySchema> db, String package) async {
+      final rows = await db.tasks
+          .where((t) => t.package.equalsValue(package))
+          .select((t) => (t.package,))
+          .fetch();
+      return rows.length;
+    }
+
+    testWithProfile(
+      'withRetry inside transactWithRetry sees uncommitted writes',
+      fn: () async {
+        await primaryDatabase.transactWithRetry((db) async {
+          await insertTask(db, 'foo');
+          final count = await primaryDatabase.withRetry(
+            (db2) => countTasks(db2, 'foo'),
+          );
+          expect(count, 1);
+        });
+        expect(
+          await primaryDatabase.withRetry((db) => countTasks(db, 'foo')),
+          1,
+        );
+      },
+    );
+
+    testWithProfile(
+      'transactWithRetry inside transactWithRetry sees uncommitted writes',
+      fn: () async {
+        await primaryDatabase.transactWithRetry((db) async {
+          await insertTask(db, 'foo');
+          final count = await primaryDatabase.transactWithRetry(
+            (db2) => countTasks(db2, 'foo'),
+          );
+          expect(count, 1);
+        });
+      },
+    );
+
+    testWithProfile(
+      'write in embedded withRetry is rolled back with the outer transaction',
+      fn: () async {
+        await expectLater(
+          () async => await primaryDatabase.transactWithRetry((db) async {
+            await primaryDatabase.withRetry((db2) => insertTask(db2, 'foo'));
+            throw NotFoundException('rollback');
+          }),
+          throwsA(isA<NotFoundException>()),
+        );
+        expect(
+          await primaryDatabase.withRetry((db) => countTasks(db, 'foo')),
+          0,
+        );
+      },
+    );
+
+    testWithProfile(
+      'write in embedded transactWithRetry is rolled back with the outer one',
+      fn: () async {
+        await expectLater(
+          () async => await primaryDatabase.transactWithRetry((db) async {
+            await primaryDatabase.transactWithRetry(
+              (db2) => insertTask(db2, 'foo'),
+            );
+            throw NotFoundException('rollback');
+          }),
+          throwsA(isA<NotFoundException>()),
+        );
+        expect(
+          await primaryDatabase.withRetry((db) => countTasks(db, 'foo')),
+          0,
+        );
       },
     );
   });

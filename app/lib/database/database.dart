@@ -45,14 +45,19 @@ class PrimaryDatabase {
   PrimaryDatabase._(this._pg, this._closeFn);
 
   late final _adapter = DatabaseAdapter.postgres(_pg);
-  late final _serializableAdapter = _SerializableTxAdapter(_adapter);
+  late final _serializableAdapter = _IsolationAdapter(_adapter, always: true);
+  late final _zoneAdapter = _IsolationAdapter(_adapter, always: false);
   late final _dialect = SqlDialect.postgres();
-  late final _regularDb = Database<PrimarySchema>(_adapter, _dialect);
-  late final _txDb = Database<PrimarySchema>(_serializableAdapter, _dialect);
+  late final _db = Database<PrimarySchema>(_zoneAdapter, _dialect);
 
   /// The underlying database adapter for testing.
   @visibleForTesting
   DatabaseAdapter get adapterForTesting => _adapter;
+
+  /// The adapter that opens transactions with SERIALIZABLE isolation level,
+  /// for testing.
+  @visibleForTesting
+  DatabaseAdapter get serializableAdapterForTesting => _serializableAdapter;
 
   /// Gets the connection string either from the environment variable or from
   /// the secret backend, connects to it and registers the primary database
@@ -288,14 +293,27 @@ class PrimaryDatabase {
   }
 }
 
-final class _SerializableTxAdapter extends DatabaseAdapter {
+/// Opens SERIALIZABLE transactions, leaving everything else at the default level.
+///
+/// With `always` each transaction is serializable. Otherwise only the ones
+/// opened inside a zone marked by [_serializableTxKey] (see
+/// `PrimaryDatabaseExt.transactWithRetry`).
+///
+/// Nested transactions (savepoints) are opened on the [Executor] and do not
+/// reach this adapter, as `SET TRANSACTION` is only valid as the first
+/// statement of a transaction.
+final class _IsolationAdapter extends DatabaseAdapter {
   final DatabaseAdapter _inner;
-  _SerializableTxAdapter(this._inner);
+  final bool _always;
+  _IsolationAdapter(this._inner, {required bool always}) : _always = always;
 
   @override
   Future<T> transact<T>(Future<T> Function(Executor tx) fn) async {
+    final serializable = _always || Zone.current[_serializableTxKey] == true;
     return _inner.transact((tx) async {
-      await tx.script('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
+      if (serializable) {
+        await tx.script('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
+      }
       return fn(tx);
     });
   }
@@ -313,6 +331,11 @@ final class _SerializableTxAdapter extends DatabaseAdapter {
   @override
   Stream<RowReader> query(String sql, List<Object?> params) {
     return _inner.query(sql, params);
+  }
+
+  @override
+  Stream<RowReader> queryMany(String sql, Iterable<List<Object?>> paramsList) {
+    return _inner.queryMany(sql, paramsList);
   }
 
   @override
@@ -434,6 +457,9 @@ Future<void> _dropCustomDatabase(String url, String dbName) async {
 
 final _retryKey = #dbRetryKey;
 
+/// Marks the zone where new top-level transactions should be serializable.
+final _serializableTxKey = #dbSerializableTx;
+
 extension PrimaryDatabaseExt on PrimaryDatabase {
   /// Runs [fn] in a retry block (without wrapping it in a transaction).
   ///
@@ -448,7 +474,7 @@ extension PrimaryDatabaseExt on PrimaryDatabase {
   Future<K> withRetry<K>(
     Future<K> Function(Database<PrimarySchema> db) fn,
   ) async {
-    return await _withRetryZone(fn, _regularDb);
+    return await _withRetryZone(fn);
   }
 
   /// Runs [fn] in a transaction with retry block.
@@ -464,7 +490,12 @@ extension PrimaryDatabaseExt on PrimaryDatabase {
   Future<K> transactWithRetry<K>(
     Future<K> Function(Database<PrimarySchema> db) fn,
   ) async {
-    return await _withRetryZone((db) => db.transact(() => fn(db)), _txDb);
+    return await _withRetryZone(
+      (db) => runZoned(
+        () => db.transact(() => fn(db)),
+        zoneValues: {_serializableTxKey: true},
+      ),
+    );
   }
 
   /// Executes the DDL [sql] in a transaction that is **always** rolled back.
@@ -499,7 +530,6 @@ extension PrimaryDatabaseExt on PrimaryDatabase {
 
   Future<K> _withRetryZone<K>(
     Future<K> Function(Database<PrimarySchema> db) fn,
-    Database<PrimarySchema> db,
   ) async {
     if (Zone.current[_retryKey] == null) {
       return await Zone.current.fork(zoneValues: {_retryKey: true}).run(
@@ -507,7 +537,7 @@ extension PrimaryDatabaseExt on PrimaryDatabase {
           return await retry(
             () async {
               try {
-                return await fn(db);
+                return await fn(_db);
               } on TransactionAbortedException catch (e, st) {
                 final inner = e.reason;
                 if (inner is Error || inner is ResponseException) {
@@ -522,7 +552,7 @@ extension PrimaryDatabaseExt on PrimaryDatabase {
         },
       );
     } else {
-      return await fn(db);
+      return await fn(_db);
     }
   }
 }
