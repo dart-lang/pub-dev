@@ -262,6 +262,30 @@ class PrimaryDatabase {
       }
     }
   }
+
+  // TODO: remove this debug once we have deployed this feature.
+  Future<Map> debug() async {
+    try {
+      final migrationDb = Database<SchemaMigrationSchema>(
+        _adapter,
+        SqlDialect.postgres(),
+      );
+      return {
+        'schema_migrations': (await migrationDb.schemaMigrations.fetch())
+            .map(
+              (e) => [
+                e.schemaName,
+                e.scriptName,
+                e.scriptSha256,
+                e.executedAt.toIso8601String(),
+              ],
+            )
+            .toList(),
+      };
+    } catch (e, st) {
+      return {'error': e.toString(), 'st': st.toString()};
+    }
+  }
 }
 
 final class _SerializableTxAdapter extends DatabaseAdapter {
