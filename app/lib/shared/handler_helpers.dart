@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:gcloud/service_scope.dart';
 import 'package:logging/logging.dart';
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 import 'package:pub_dev/frontend/handlers/cache_control.dart';
 import 'package:pub_dev/frontend/templates/misc.dart';
@@ -67,7 +68,7 @@ shelf.Handler wrapHandler(
   // Handlers wrap other handlers, and they are called in the revers order of
   // their wrapping. Read this list from the bottom and go up to get the real
   // execution order.
-  handler = _redirectLoopDetectorWrapper(logger, handler);
+  handler = redirectLoopDetectorWrapper(logger, handler);
   handler = _cspHeaderWrapper(handler);
   handler = _userAuthWrapper(handler);
   handler = _requestContextWrapper(handler);
@@ -79,8 +80,9 @@ shelf.Handler wrapHandler(
   return handler;
 }
 
-/// Detects simple redirect loop and emits a log message on it.
-shelf.Handler _redirectLoopDetectorWrapper(
+/// Detects simple redirect loops and emits a log message on them.
+@visibleForTesting
+shelf.Handler redirectLoopDetectorWrapper(
   Logger logger,
   shelf.Handler handler,
 ) {
@@ -105,27 +107,30 @@ shelf.Handler _redirectLoopDetectorWrapper(
         );
       }
 
-      // exact match
-      if (request.requestedUri == uri) {
+      final requestUri = _normalizeRedirectUri(request.requestedUri);
+      final targetUri = _normalizeRedirectUri(
+        request.requestedUri.resolveUri(uri),
+      );
+      if (requestUri == targetUri) {
         logger.shout(
           'Redirect loop detected.',
-          Exception('Redirect loop detected (rq: ${request.requestedUri}).'),
-        );
-        return rs;
-      }
-
-      // path + querystring match
-      if (uri.toString().startsWith(uri.path) &&
-          request.requestedUri.toString().endsWith(uri.toString())) {
-        logger.shout(
-          'Redirect loop detected.',
-          Exception('Redirect loop detected (rq: ${request.requestedUri}).'),
+          Exception(
+            'Redirect loop detected (rq: ${request.requestedUri}, location: $location).',
+          ),
         );
         return rs;
       }
     }
     return rs;
   };
+}
+
+Uri _normalizeRedirectUri(Uri uri) {
+  final normalized = uri.removeFragment();
+  if (normalized.hasAuthority && normalized.path.isEmpty) {
+    return normalized.replace(path: '/');
+  }
+  return normalized;
 }
 
 /// Populates [requestContext] with the extracted request attributes.
