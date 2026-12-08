@@ -39,9 +39,23 @@ Future<void> expectPackageInSqlMatchesDatastore(String package) async {
     return;
   }
   expect(row, isNotNull, reason: 'package $package');
+
+  // The version counts must match the visible versions in each store
+  // separately, not only each other.
+  expect(
+    p.versionCount,
+    versions.where((v) => v.isVisible).length,
+    reason: 'Datastore versionCount of $package',
+  );
+  expect(
+    row!.versionsCount,
+    versionRows.where((v) => !v.isModerated && !v.isAdminDeleted).length,
+    reason: 'SQL versionsCount of $package',
+  );
+
   expect(
     {
-      'createdAt': _micros(row!.createdAt),
+      'createdAt': _micros(row.createdAt),
       'updatedAt': _micros(row.updatedAt),
       'lastVersionPublishedAt': _micros(row.lastVersionPublishedAt),
       'latestVersion': row.latestVersion,

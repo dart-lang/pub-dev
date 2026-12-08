@@ -1047,6 +1047,7 @@ void main() {
       final newer = (await packageBackend.lookupPackage('oxygen'))!
         ..updated = clock.now().toUtc().add(const Duration(minutes: 1))
         ..isDiscontinued = true;
+      await dbService.commit(inserts: [newer]);
       await packageBackend.mirrorPackageToSql(newer);
       await packageBackend.mirrorPackageToSql(stale);
 

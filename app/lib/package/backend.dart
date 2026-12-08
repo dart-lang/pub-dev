@@ -607,12 +607,46 @@ class PackageBackend {
         for (final v in versions) v.version!: v,
       }.values.where((v) => !deleted.contains(v.version));
     }
+    final provided = {for (final v in versions) v.version!};
     await primaryDatabase.transactWithRetry((db) async {
-      await _upsertPackage(db, package);
+      // Concurrent uploads mirror after their Datastore commit, and the
+      // snapshot of any of them may be stale. Reading the row first makes the
+      // concurrent mirrors conflict (and retry), and the current Datastore
+      // state is read after it, so the last writer never carries an older
+      // state.
+      await db.packages.byKey(package.name!).fetch();
+      final stored = await lookupPackage(package.name!);
+      // The snapshot is used only when the package is gone from Datastore.
+      final current = stored ?? package;
+
+      // The package row must not point to a version row that is missing,
+      // restore the referenced versions that are not provided.
+      final referenced = {
+        current.latestVersion,
+        current.latestPrereleaseVersion,
+        current.latestPreviewVersion,
+      }.nonNulls.where((v) => !provided.contains(v)).toSet();
+      final missing = <PackageVersion>[];
+      if (referenced.isNotEmpty) {
+        final present =
+            (await db.packageVersions
+                    .where((v) => v.package.equalsValue(current.name!))
+                    .select((v) => (v.version,))
+                    .fetch())
+                .toSet();
+        for (final version in referenced.difference(present)) {
+          final pv = await this.db.lookupOrNull<PackageVersion>(
+            current.key.append(PackageVersion, id: version),
+          );
+          if (pv != null) missing.add(pv);
+        }
+      }
+
+      await _upsertPackage(db, current);
       for (final version in deletedVersions) {
         await db.packageVersions.delete(package.name!, version).execute();
       }
-      for (final v in versions) {
+      for (final v in [...versions, ...missing]) {
         await _upsertPackageVersion(db, v);
       }
       for (final a in assets) {
@@ -2115,11 +2149,6 @@ class PackageBackend {
       isNew: isNew,
     );
     Package? package;
-    final existingVersions = await db
-        .query<PackageVersion>(ancestorKey: newVersion.packageKey!)
-        .run()
-        .toList();
-
     final changelogExcerpt = _createChangelogExcerpt(
       versionKey: newVersion.qualifiedVersionKey,
       changelogContent: entities.changelogAsset?.textContent,
@@ -2191,6 +2220,13 @@ class PackageBackend {
 
       // Store the publisher of the package at the time of the upload.
       newVersion.publisherId = package!.publisherId;
+
+      // Read the versions inside the transaction, otherwise concurrent
+      // uploads would not see each other's versions.
+      final existingVersions = await tx
+          .query<PackageVersion>(newVersion.packageKey!)
+          .run()
+          .toList();
 
       // Keep the latest version in the package object up-to-date.
       package!.updateVersions(
