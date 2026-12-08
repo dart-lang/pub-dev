@@ -15,6 +15,7 @@ import 'package:pub_dev/account/backend.dart';
 import 'package:pub_dev/frontend/request_context.dart';
 import 'package:pub_dev/shared/exceptions.dart';
 import 'package:pub_dev/tool/utils/pub_api_client.dart';
+import 'package:retry/retry.dart';
 import '../../account/auth_provider.dart';
 import '../../account/default_auth_provider.dart';
 import '../../account/session_cookie.dart';
@@ -318,7 +319,26 @@ Map<String, dynamic> _jwtPayloadTimestamps() {
 }
 
 /// Creates a new session and returns the sessionId from the cookies.
+///
+/// The sign-in flow may fail on transient server-side errors (e.g. database
+/// conflicts), in which case the whole flow is restarted with a new session.
 Future<String> _acquireFakeSessionId({
+  required String email,
+  String? pubHostedUrl,
+  List<String>? scopes,
+}) async {
+  return await retry(
+    () => _acquireFakeSessionIdOnce(
+      email: email,
+      pubHostedUrl: pubHostedUrl,
+      scopes: scopes,
+    ),
+    maxAttempts: 3,
+    delayFactor: Duration(milliseconds: 100),
+  );
+}
+
+Future<String> _acquireFakeSessionIdOnce({
   required String email,
   String? pubHostedUrl,
   List<String>? scopes,
@@ -344,6 +364,7 @@ Future<String> _acquireFakeSessionId({
         ),
       )..followRedirects = false,
     );
+    await rs.stream.drain<void>();
     if (rs.statusCode != 303) {
       throw Exception('Unexpected status code: ${rs.statusCode}');
     }
@@ -362,6 +383,7 @@ Future<String> _acquireFakeSessionId({
     );
     completeRequest.headers['cookie'] = cookies.join('; ');
     final rs2 = await client.send(completeRequest);
+    await rs2.stream.drain<void>();
     if (rs2.statusCode != 200) {
       throw AuthenticationException.failed();
     }
