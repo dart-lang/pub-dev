@@ -421,21 +421,39 @@ extension UriExt on Uri {
   bool get shouldIndicateUgc => host.isNotEmpty && !isTrustedHost;
 }
 
+final _printableAsciiNoWhitespace = RegExp(r'^[\x21-\x7e]+$');
+final _asciiControlChars = RegExp(r'[\x00-\x1f\x7f]');
+
 /// Whether the [value] is accepted as a valid local redirection URL.
 bool isValidLocalRedirectUrl(String value) {
-  value = value.trim();
-  if (value.isEmpty) {
+  if (!_printableAsciiNoWhitespace.hasMatch(value)) {
     return false;
   }
-  if (!value.startsWith('/')) {
+  if (!value.startsWith('/') ||
+      value.startsWith('//') ||
+      value.contains(r'\')) {
     return false;
   }
   final uri = Uri.tryParse(value);
   if (uri == null || uri.hasScheme || uri.hasAuthority || uri.hasFragment) {
     return false;
   }
-  final normalized = p.normalize(value);
-  if (normalized != value) {
+  final queryStart = value.indexOf('?');
+  final rawPath = queryStart == -1 ? value : value.substring(0, queryStart);
+  if (p.posix.normalize(rawPath) != rawPath) {
+    return false;
+  }
+  final String decodedPath;
+  try {
+    decodedPath = Uri.decodeFull(rawPath);
+  } on ArgumentError {
+    return false;
+  } on FormatException {
+    return false;
+  }
+  if (_asciiControlChars.hasMatch(decodedPath) ||
+      decodedPath.contains(r'\') ||
+      p.posix.normalize(decodedPath) != decodedPath) {
     return false;
   }
   return true;

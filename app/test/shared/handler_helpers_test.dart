@@ -116,4 +116,36 @@ void main() {
       );
     });
   });
+
+  group('sanitizeRequestWrapper', () {
+    Future<Uri> runSanitize(String requestUrl) async {
+      late Uri seenUri;
+      final handler = sanitizeRequestWrapper((request) {
+        seenUri = request.requestedUri;
+        return shelf.Response.ok('ok');
+      });
+      final rs = await handler(shelf.Request('GET', Uri.parse(requestUrl)));
+      expect(rs.statusCode, 200);
+      return seenUri;
+    }
+
+    final cases = <(String, String)>[
+      ('https://pub.dev/packages/http', 'https://pub.dev/packages/http'),
+      ('https://pub.dev//api/packages/foo', 'https://pub.dev/api/packages/foo'),
+      ('https://pub.dev/%2Fexample.com/', 'https://pub.dev/example.com/'),
+      ('https://pub.dev/%5Cexample.com/', 'https://pub.dev/example.com/'),
+      ('https://pub.dev/%5C%5Cexample.com/', 'https://pub.dev/example.com/'),
+      ('https://pub.dev/%5C', 'https://pub.dev/'),
+      ('https://pub.dev/packages/http%5C', 'https://pub.dev/packages/http/'),
+      ('https://pub.dev/a/../b/', 'https://pub.dev/b/'),
+      ('https://pub.dev/a%20b/', 'https://pub.dev/a%20b/'),
+    ];
+
+    for (final (input, expected) in cases) {
+      test('$input -> $expected', () async {
+        final seen = await runSanitize(input);
+        expect(seen.toString(), expected);
+      });
+    }
+  });
 }

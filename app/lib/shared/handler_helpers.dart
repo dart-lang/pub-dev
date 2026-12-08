@@ -74,7 +74,7 @@ shelf.Handler wrapHandler(
   handler = _requestContextWrapper(handler);
   handler = _httpsWrapper(handler);
   if (sanitize) {
-    handler = _sanitizeRequestWrapper(handler);
+    handler = sanitizeRequestWrapper(handler);
   }
   handler = _logRequestWrapper(logger, handler);
   return handler;
@@ -233,7 +233,8 @@ shelf.Handler _logRequestWrapper(Logger logger, shelf.Handler handler) {
   };
 }
 
-shelf.Handler _sanitizeRequestWrapper(shelf.Handler handler) {
+@visibleForTesting
+shelf.Handler sanitizeRequestWrapper(shelf.Handler handler) {
   return (shelf.Request request) async {
     shelf.Request sanitizedRequest;
     try {
@@ -296,8 +297,10 @@ shelf.Request _sanitizeRequestedUri(shelf.Request request) {
 
   final uri = request.requestedUri;
   triggerUriParsingMethods(uri);
-  final resource = Uri.decodeFull(uri.path);
-  final normalizedPath = path.normalize(resource);
+  // Convert backslashes before POSIX normalization so encoded backslashes
+  // match Uri.replace's slash normalization and cannot produce leading `//`.
+  final resource = Uri.decodeFull(uri.path).replaceAll(r'\', '/');
+  final normalizedPath = path.posix.normalize(resource);
   // path.normalize removes trailing `/`, but in URLs we need to keep them
   final normalizedResource =
       (resource.length > 1 &&
