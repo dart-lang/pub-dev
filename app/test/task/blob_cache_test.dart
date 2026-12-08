@@ -112,6 +112,12 @@ void main() {
       final thirdWarmPage = pageBySubindex[warmSubindex]![2];
       final coldSubPage = pageBySubindex[coldSubindex]![0];
 
+      // Clear any subindex entries populated when `taskUploadFinished`
+      // inspected `summary.json` and `doc/index.html`.
+      for (final subindex in subindices) {
+        await cache.taskResultSubindex(blobId, subindex).purge();
+      }
+
       // Reading `firstWarmPage` populates `taskResultIndex` and
       // `taskResultSubindex(blobId, warmSubindex)` in Redis, while leaving
       // `coldSubindex` uncached.
