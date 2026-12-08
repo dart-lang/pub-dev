@@ -101,14 +101,12 @@ void main() {
     testWithProfile(
       'same version of the same package',
       fn: () async {
-        final results = await Future.wait(
-          [
-            upload(adminClientToken, 'oxygen', '5.0.0'),
-            upload(adminClientToken, 'oxygen', '5.0.0'),
-          ].map((f) => f.then((v) => 'ok', onError: (e) => 'failed')),
-        );
+        final results = await Future.wait([
+          for (var i = 0; i < 2; i++)
+            _attempt(() => upload(adminClientToken, 'oxygen', '5.0.0')),
+        ]);
         expect(results.where((r) => r == 'ok'), hasLength(1));
-        expect(results.where((r) => r == 'failed'), hasLength(1));
+        expect(results.singleWhere((r) => r != 'ok'), '400:PackageRejected');
         final p = (await packageBackend.lookupPackage('oxygen'))!;
         expect(p.versionCount, 4);
         await expectPackageInSqlMatchesDatastore('oxygen');
@@ -117,30 +115,34 @@ void main() {
 
     // The loser must be rejected by the ownership check (different versions),
     // or by the version check (same version), never accepted.
-    for (final (name, adminVersion, userVersion, code, status) in [
-      ('same version', '1.0.0', '1.0.0', 'PackageRejected', 400),
-      ('different versions', '1.0.0', '1.0.1', 'InsufficientPermissions', 403),
+    //
+    // With the same version, the loser may also see the package created by the
+    // winner before its own authorization check, and fail as a non-owner.
+    for (final (name, adminVersion, userVersion, expectedFailure) in [
+      (
+        'same version',
+        '1.0.0',
+        '1.0.0',
+        anyOf('400:PackageRejected', '403:InsufficientPermissions'),
+      ),
+      (
+        'different versions',
+        '1.0.0',
+        '1.0.1',
+        equals('403:InsufficientPermissions'),
+      ),
     ]) {
       testWithProfile(
         'different users creating the same new package, $name',
         fn: () async {
-          Future<String> attempt(String token, String version) async {
-            try {
-              await upload(token, 'contested', version);
-              return 'ok';
-            } on RequestException catch (e) {
-              return '${e.status}:${e.bodyAsJson()['error']['code']}';
-            }
-          }
-
           final results = await Future.wait([
-            attempt(adminClientToken, adminVersion),
-            attempt(userClientToken, userVersion),
+            _attempt(() => upload(adminClientToken, 'contested', adminVersion)),
+            _attempt(() => upload(userClientToken, 'contested', userVersion)),
           ]);
           // Only the creator may own the package, the other must be rejected.
           expect(results.where((r) => r == 'ok'), hasLength(1));
           final failure = results.singleWhere((r) => r != 'ok');
-          expect(failure, '$status:$code');
+          expect(failure, expectedFailure);
           final p = (await packageBackend.lookupPackage('contested'))!;
           expect(p.uploaders, hasLength(1));
           expect(p.versionCount, 1);
@@ -156,4 +158,15 @@ void main() {
       );
     }
   });
+}
+
+/// Returns `'ok'` if [fn] succeeds, otherwise `'<status>:<code>'` of the
+/// rejection.
+Future<String> _attempt(Future<void> Function() fn) async {
+  try {
+    await fn();
+    return 'ok';
+  } on RequestException catch (e) {
+    return '${e.status}:${e.bodyAsJson()['error']['code']}';
+  }
 }

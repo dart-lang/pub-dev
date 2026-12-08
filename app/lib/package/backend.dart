@@ -633,10 +633,15 @@ class PackageBackend {
       if (referenced.isNotEmpty) {
         final present = <String>{};
         for (final version in referenced) {
-          final row = await db.packageVersions
-              .byKey(current.name!, version)
+          final rows = await db.packageVersions
+              .where(
+                (v) =>
+                    v.package.equalsValue(current.name!) &
+                    v.version.equalsValue(version),
+              )
+              .select((v) => (v.version,))
               .fetch();
-          if (row != null) present.add(version);
+          if (rows.isNotEmpty) present.add(version);
         }
         final absent = referenced.difference(present);
         if (absent.isNotEmpty) {
