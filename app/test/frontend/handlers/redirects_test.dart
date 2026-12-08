@@ -377,5 +377,50 @@ void main() {
         });
       },
     );
+
+    testWithProfile(
+      'trailing slash normalization stays on same host',
+      fn: () async {
+        await expectRedirectResponse(
+          await issueGet('/packages/oxygen/'),
+          'https://pub.dev/packages/oxygen',
+        );
+        await expectRedirectResponse(
+          await issueGet('/unknown-path/?q=1'),
+          'https://pub.dev/unknown-path?q=1',
+        );
+        await expectRedirectResponse(
+          await issueGet('/foo%20bar/'),
+          'https://pub.dev/foo%20bar',
+        );
+        await expectRedirectResponse(
+          await issueGet('/%5Cexample.com/'),
+          'https://pub.dev/example.com',
+        );
+        await expectRedirectResponse(
+          await issueGet('/%5C@example.com/'),
+          'https://pub.dev/@example.com',
+        );
+        await expectRedirectResponse(
+          await issueGet('/%5Cfoo:bar/'),
+          'https://pub.dev/foo:bar',
+        );
+      },
+    );
+
+    testWithProfile(
+      '/sign-in rejects invalid go parameter',
+      fn: () async {
+        await expectNotFoundResponse(
+          await issueGet('/sign-in?go=%2F%09%2Fexample.com'),
+        );
+        await expectNotFoundResponse(
+          await issueGet('/sign-in?go=%2F%255Cexample.com%3Fa%3D1'),
+        );
+        await expectNotFoundResponse(
+          await issueGet('/sign-in?go=%2F%255Cexample.com%2F%3Fa%3D1'),
+        );
+      },
+    );
   });
 }

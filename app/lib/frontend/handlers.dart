@@ -104,11 +104,17 @@ shelf.Handler createAppHandler() {
 
     // Some clients add an extra `/` at the end of the request. When the above
     // handlers were not able to respond to the request, we redirect it to a
-    // a path without the `/`.
+    // path without the `/`.
     final path = request.requestedUri.path;
     if (path.endsWith('/') && path.length > 1) {
-      final newPath = path.substring(0, path.length - 1);
-      return redirectResponse(request.requestedUri.resolve(newPath).toString());
+      final segments = request.requestedUri.pathSegments.toList();
+      while (segments.isNotEmpty && segments.last.isEmpty) {
+        segments.removeLast();
+      }
+      final targetUri = segments.isEmpty
+          ? request.requestedUri.replace(path: '/')
+          : request.requestedUri.replace(pathSegments: segments);
+      return redirectResponse(targetUri.toString());
     }
 
     return formattedNotFoundHandler(request);

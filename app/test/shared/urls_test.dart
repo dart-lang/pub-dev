@@ -173,6 +173,8 @@ void main() {
         '/packages/http/versions',
         '/my-packages',
         '/packages?q=sdk:dart',
+        '/packages?q=a//b',
+        '/packages/foo%20bar',
       ];
       for (final v in values) {
         expect(isValidLocalRedirectUrl(v), true, reason: v);
@@ -180,7 +182,33 @@ void main() {
     });
 
     test('rejected', () {
-      final values = ['https://pub.dev/', '//', '/../', '/packages#id'];
+      final values = [
+        '',
+        'https://pub.dev/',
+        '//',
+        '//example.com',
+        '///example.com',
+        '/../',
+        '/a/../b',
+        '/a/%2e%2e/b',
+        '/packages#id',
+        '/packages/',
+        r'/\example.com',
+        '/%5Cexample.com',
+        '/%5Cexample.com?a=1',
+        '/%5Cexample.com/?a=1',
+        '/%5cexample.com',
+        '/%2Fexample.com',
+        '/\t/example.com',
+        '/\n/example.com',
+        '/\r\n/example.com',
+        '/\x00/example.com',
+        '/%09/example.com',
+        ' /my-packages',
+        '/my-packages ',
+        '/ /example.com',
+        '/%C0%AF/example.com',
+      ];
       for (final v in values) {
         expect(isValidLocalRedirectUrl(v), false, reason: v);
       }
