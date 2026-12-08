@@ -2,6 +2,7 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'package:api_builder/_client_utils.dart' show RequestException;
 import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/service/async_queue/async_queue.dart';
 import 'package:test/test.dart';
@@ -79,7 +80,7 @@ void main() {
     );
 
     testWithProfile(
-      'two versions of the same existing package',
+      'three versions of the same existing package',
       fn: () async {
         final before = (await packageBackend.lookupPackage('oxygen'))!;
         await Future.wait([
@@ -89,7 +90,10 @@ void main() {
         ]);
         final p = (await packageBackend.lookupPackage('oxygen'))!;
         expect(p.versionCount, before.versionCount + 3);
-        expect(await versionsOf('oxygen'), containsAll(['4.0.0', '4.1.0']));
+        expect(
+          await versionsOf('oxygen'),
+          containsAll(['4.0.0', '4.1.0', '4.2.0']),
+        );
         await expectPackageInSqlMatchesDatastore('oxygen');
       },
     );
@@ -111,28 +115,45 @@ void main() {
       },
     );
 
-    testWithProfile(
-      'different users creating the same new package',
-      fn: () async {
-        final results = await Future.wait(
-          [
-            upload(adminClientToken, 'contested', '1.0.0'),
-            upload(userClientToken, 'contested', '1.0.0'),
-          ].map((f) => f.then((v) => 'ok', onError: (e) => 'failed')),
-        );
-        // Only the creator may own the package, the other must be rejected.
-        expect(results.where((r) => r == 'ok'), hasLength(1));
-        expect(await versionsOf('contested'), ['1.0.0']);
-        final p = (await packageBackend.lookupPackage('contested'))!;
-        expect(p.uploaders, hasLength(1));
-        expect(p.versionCount, 1);
-        final pv = await packageBackend.lookupPackageVersion(
-          'contested',
-          '1.0.0',
-        );
-        expect(p.uploaders, [pv!.uploader]);
-        await expectPackageInSqlMatchesDatastore('contested');
-      },
-    );
+    // The loser must be rejected by the ownership check (different versions),
+    // or by the version check (same version), never accepted.
+    for (final (name, adminVersion, userVersion, code, status) in [
+      ('same version', '1.0.0', '1.0.0', 'PackageRejected', 400),
+      ('different versions', '1.0.0', '1.0.1', 'InsufficientPermissions', 403),
+    ]) {
+      testWithProfile(
+        'different users creating the same new package, $name',
+        fn: () async {
+          Future<String> attempt(String token, String version) async {
+            try {
+              await upload(token, 'contested', version);
+              return 'ok';
+            } on RequestException catch (e) {
+              return '${e.status}:${e.bodyAsJson()['error']['code']}';
+            }
+          }
+
+          final results = await Future.wait([
+            attempt(adminClientToken, adminVersion),
+            attempt(userClientToken, userVersion),
+          ]);
+          // Only the creator may own the package, the other must be rejected.
+          expect(results.where((r) => r == 'ok'), hasLength(1));
+          final failure = results.singleWhere((r) => r != 'ok');
+          expect(failure, '$status:$code');
+          final p = (await packageBackend.lookupPackage('contested'))!;
+          expect(p.uploaders, hasLength(1));
+          expect(p.versionCount, 1);
+          final versions = await versionsOf('contested');
+          expect(versions, hasLength(1));
+          final pv = await packageBackend.lookupPackageVersion(
+            'contested',
+            versions.single,
+          );
+          expect(p.uploaders, [pv!.uploader]);
+          await expectPackageInSqlMatchesDatastore('contested');
+        },
+      );
+    }
   });
 }
