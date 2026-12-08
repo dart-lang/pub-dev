@@ -3,6 +3,7 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:pub_dev/package/backend.dart';
+import 'package:pub_dev/service/async_queue/async_queue.dart';
 import 'package:test/test.dart';
 
 import '../database/package_sql_utils.dart';
@@ -19,6 +20,8 @@ void main() {
       final rs = await createPubApiClient(
         authToken: token,
       ).uploadPackageBytes(bytes);
+      // The post-upload tasks must not outlive the test.
+      await asyncQueue.ongoingProcessing;
       return rs.success.message;
     }
 
