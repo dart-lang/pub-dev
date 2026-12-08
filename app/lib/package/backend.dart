@@ -607,12 +607,57 @@ class PackageBackend {
         for (final v in versions) v.version!: v,
       }.values.where((v) => !deleted.contains(v.version));
     }
+    final provided = {for (final v in versions) v.version!};
     await primaryDatabase.transactWithRetry((db) async {
-      await _upsertPackage(db, package);
+      // Concurrent uploads mirror after their Datastore commit, and the
+      // snapshot of any of them may be stale. Reading the row first makes the
+      // concurrent mirrors conflict (and retry), and the current Datastore
+      // state is read after it, so the last writer never carries an older
+      // state.
+      await db.packages.byKey(package.name!).fetch();
+      final current = await lookupPackage(package.name!);
+      if (current == null) {
+        // The package was removed from Datastore (e.g. by a concurrent
+        // removePackage), the stale snapshot must not resurrect it in SQL.
+        return;
+      }
+
+      // The package row must not point to a version row that is missing,
+      // restore the referenced versions that are not provided.
+      final referenced = {
+        current.latestVersion,
+        current.latestPrereleaseVersion,
+        current.latestPreviewVersion,
+      }.nonNulls.where((v) => !provided.contains(v)).toSet();
+      final missing = <PackageVersion>[];
+      if (referenced.isNotEmpty) {
+        final present = <String>{};
+        for (final version in referenced) {
+          final rows = await db.packageVersions
+              .where(
+                (v) =>
+                    v.package.equalsValue(current.name!) &
+                    v.version.equalsValue(version),
+              )
+              .select((v) => (v.version,))
+              .fetch();
+          if (rows.isNotEmpty) present.add(version);
+        }
+        final absent = referenced.difference(present);
+        if (absent.isNotEmpty) {
+          final found = await this.db.lookup<PackageVersion>([
+            for (final version in absent)
+              current.key.append(PackageVersion, id: version),
+          ]);
+          missing.addAll(found.nonNulls);
+        }
+      }
+
+      await _upsertPackage(db, current);
       for (final version in deletedVersions) {
         await db.packageVersions.delete(package.name!, version).execute();
       }
-      for (final v in versions) {
+      for (final v in [...versions, ...missing]) {
         await _upsertPackageVersion(db, v);
       }
       for (final a in assets) {
@@ -1560,6 +1605,18 @@ class PackageBackend {
     }
   }
 
+  /// Same as [isPackageAdmin], but uses only the Datastore [Package] entity
+  /// for the uploaders, as the SQL mirror may lag behind a fresh upload.
+  Future<bool> _isPackageAdminInDatastore(Package p, String userId) async {
+    if (p.isNotVisible) {
+      return false;
+    }
+    if (p.publisherId == null) {
+      return p.containsUploader(userId);
+    }
+    return await publisherBackend.isMemberAdminById(p.publisherId!, userId);
+  }
+
   /// Same as [isPackageAdmin], but reads from the SQL [PackageRow].
   Future<bool> isPackageRowAdmin(PackageRow p, String userId) async {
     if (p.isNotVisible) {
@@ -2100,6 +2157,7 @@ class PackageBackend {
       uploaderEmails = await _listAdminNotificationEmailsForPackage(
         existingPackage.name!,
         existingPackage.publisherId,
+        uploaderUserIds: existingPackage.uploaders,
       );
     }
     if (uploaderEmails.isEmpty) {
@@ -2115,11 +2173,6 @@ class PackageBackend {
       isNew: isNew,
     );
     Package? package;
-    final existingVersions = await db
-        .query<PackageVersion>(ancestorKey: newVersion.packageKey!)
-        .run()
-        .toList();
-
     final changelogExcerpt = _createChangelogExcerpt(
       versionKey: newVersion.qualifiedVersionKey,
       changelogContent: entities.changelogAsset?.textContent,
@@ -2132,6 +2185,10 @@ class PackageBackend {
     final tombstone = await lookupPackageTombstone(newVersion.package);
     final (pv, outgoingEmail) = await withRetryTransaction(db, (tx) async {
       _logger.info('Starting datastore transaction.');
+      // The transaction may be retried, the records must be created only
+      // from the state that is read in the successful attempt.
+      packageCreatedRecord = null;
+      packagePublishedRecord = null;
 
       final tuple = (await tx.lookup([newVersion.key, newVersion.packageKey!]));
       final version = tuple[0] as PackageVersion?;
@@ -2153,7 +2210,21 @@ class PackageBackend {
         );
       }
 
+      // The package did not exist before the transaction, but a concurrent
+      // upload has created it: the authorization check above did not cover
+      // the owner of the package, so it must be re-checked.
+      if (isNew && package != null) {
+        if (agent is! AuthenticatedUser ||
+            !await _isPackageAdminInDatastore(package!, agent.user.userId)) {
+          throw AuthorizationException.userCannotUploadNewVersion(
+            agent.displayId,
+            package!.name!,
+          );
+        }
+      }
+
       // If the package does not exist, then we create a new package.
+      final createsPackage = package == null;
       if (package == null) {
         _logger.info('New package uploaded. [new-package-uploaded]');
         package = Package.fromVersion(newVersion);
@@ -2191,6 +2262,13 @@ class PackageBackend {
 
       // Store the publisher of the package at the time of the upload.
       newVersion.publisherId = package!.publisherId;
+
+      // Read the versions inside the transaction, otherwise concurrent
+      // uploads would not see each other's versions.
+      final existingVersions = await tx
+          .query<PackageVersion>(newVersion.packageKey!)
+          .run()
+          .toList();
 
       // Keep the latest version in the package object up-to-date.
       package!.updateVersions(
@@ -2238,7 +2316,7 @@ class PackageBackend {
       );
       final outgoingEmail = emailBackend.prepareEntity(email);
 
-      if (isNew) {
+      if (createsPackage) {
         packageCreatedRecord = AuditLogRecord.packageCreated(
           uploader: agent,
           package: newVersion.package,
@@ -2275,7 +2353,7 @@ class PackageBackend {
     if (packagePublishedRecord != null) {
       await auditBackend.migrateToSql(packagePublishedRecord!);
     }
-    if (isNew) {
+    if (packageCreatedRecord != null) {
       // TODO: merge this into the upload transaction after everything is
       //       migrated to SQL.
       await deleteReservedPackage(newVersion.package);
@@ -2399,7 +2477,7 @@ class PackageBackend {
       throw PackageRejectedException.isBlocked();
     }
     if (agent is AuthenticatedUser &&
-        await packageBackend.isPackageAdmin(package, agent.user.userId)) {
+        await _isPackageAdminInDatastore(package, agent.user.userId)) {
       final isEnabled =
           package.publishingConfig?.manualConfig?.isEnabled ?? true;
       if (!isEnabled) {
@@ -2571,13 +2649,17 @@ class PackageBackend {
   ///
   /// - Returns either the uploader emails of the publisher's admin member emails.
   ///   Throws exception if the list is empty, we should be able to notify somebody.
+  ///
+  /// If [uploaderUserIds] is specified (e.g. from the Datastore entity), it is
+  /// used instead of reading the uploaders from SQL.
   Future<List<String>> _listAdminNotificationEmailsForPackage(
     String packageName,
-    String? publisherId,
-  ) async {
+    String? publisherId, {
+    List<String>? uploaderUserIds,
+  }) async {
     final emails = publisherId == null
         ? await accountBackend.getEmailsOfUserIds(
-            await lookupPackageUploaders(packageName),
+            uploaderUserIds ?? await lookupPackageUploaders(packageName),
           )
         : await publisherBackend.getAdminMemberEmails(publisherId);
     final existingEmails = emails.nonNulls.toList();
