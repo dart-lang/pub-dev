@@ -2,6 +2,8 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'dart:async';
+
 import 'package:clock/clock.dart';
 import 'package:pub_dev/admin/actions/actions.dart';
 import 'package:pub_dev/database/database.dart';
@@ -206,6 +208,51 @@ void main() {
         expect(
           await isolationLevel(primaryDatabase.serializableAdapterForTesting),
           'serializable',
+        );
+      },
+    );
+
+    testWithProfile(
+      'transactWithRetry is serializable only when opted in',
+      fn: () async {
+        // the marker read by the isolation adapter when opening the transaction
+        Object? marker() => Zone.current[#dbSerializableTx];
+        expect(marker(), isNull);
+        expect(
+          await primaryDatabase.transactWithRetry((db) async => marker()),
+          false,
+        );
+        expect(
+          await primaryDatabase.transactWithRetry(
+            serializable: true,
+            (db) async => marker(),
+          ),
+          true,
+        );
+        expect(marker(), isNull);
+      },
+    );
+
+    testWithProfile(
+      'nested transactWithRetry keeps the outer isolation level',
+      fn: () async {
+        expect(
+          await primaryDatabase.transactWithRetry(
+            serializable: true,
+            (db) => primaryDatabase.transactWithRetry((db) async {
+              return Zone.current[#dbSerializableTx];
+            }),
+          ),
+          true,
+        );
+        await expectLater(
+          primaryDatabase.transactWithRetry(
+            (db) => primaryDatabase.transactWithRetry(
+              serializable: true,
+              (db) async {},
+            ),
+          ),
+          throwsA(isA<StateError>()),
         );
       },
     );

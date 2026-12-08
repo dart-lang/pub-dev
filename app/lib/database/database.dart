@@ -457,7 +457,7 @@ Future<void> _dropCustomDatabase(String url, String dbName) async {
 
 final _retryKey = #dbRetryKey;
 
-/// Marks the zone where new top-level transactions should be serializable.
+/// Marks the zone of an open transaction: `true` if it is serializable.
 final _serializableTxKey = #dbSerializableTx;
 
 extension PrimaryDatabaseExt on PrimaryDatabase {
@@ -491,14 +491,26 @@ extension PrimaryDatabaseExt on PrimaryDatabase {
   /// The transaction uses the default isolation level, unless [serializable] is
   /// set. Use it for transactions that create or change significant user,
   /// package or publisher data.
+  ///
+  /// Nested calls share the outermost transaction (and its isolation level), so
+  /// a [serializable] call inside a non-serializable transaction throws a
+  /// [StateError] instead of silently running at the lower level.
   Future<K> transactWithRetry<K>(
     Future<K> Function(Database<PrimarySchema> db) fn, {
     bool serializable = false,
   }) async {
+    // The zone value is only set inside a transaction, and it is kept
+    // unchanged by nested calls.
+    final outer = Zone.current[_serializableTxKey] as bool?;
+    if (serializable && outer == false) {
+      throw StateError(
+        'Serializable transaction requested inside a non-serializable one.',
+      );
+    }
     return await _withRetryZone(
       (db) => runZoned(
         () => db.transact(() => fn(db)),
-        zoneValues: {if (serializable) _serializableTxKey: true},
+        zoneValues: {_serializableTxKey: outer ?? serializable},
       ),
     );
   }
