@@ -487,13 +487,18 @@ extension PrimaryDatabaseExt on PrimaryDatabase {
   ///
   /// However, if inside the transaction an [Error] is thrown, or if the wrapped exception
   /// is [ResponseException], we don't retry [fn].
+  ///
+  /// The transaction uses the default isolation level, unless [serializable] is
+  /// set. Use it for transactions that create or change significant user,
+  /// package or publisher data.
   Future<K> transactWithRetry<K>(
-    Future<K> Function(Database<PrimarySchema> db) fn,
-  ) async {
+    Future<K> Function(Database<PrimarySchema> db) fn, {
+    bool serializable = false,
+  }) async {
     return await _withRetryZone(
       (db) => runZoned(
         () => db.transact(() => fn(db)),
-        zoneValues: {_serializableTxKey: true},
+        zoneValues: {if (serializable) _serializableTxKey: true},
       ),
     );
   }

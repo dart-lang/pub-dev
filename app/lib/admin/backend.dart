@@ -861,6 +861,7 @@ class AdminBackend {
     DateTime? openedAt,
   }) async {
     final row = await primaryDatabase.transactWithRetry(
+      serializable: true,
       (db) => db.moderationCases
           .insertValue(
             caseId: caseId,
@@ -890,7 +891,9 @@ class AdminBackend {
     String? source,
     String? status,
   }) async {
-    final row = await primaryDatabase.transactWithRetry((db) async {
+    final row = await primaryDatabase.transactWithRetry(serializable: true, (
+      db,
+    ) async {
       final mc = await db.moderationCases.byKey(caseId).fetch();
       if (mc == null) {
         throw NotFoundException.resource(caseId);
@@ -929,7 +932,9 @@ class AdminBackend {
     required String violation,
     required String? reason,
   }) async {
-    final row = await primaryDatabase.transactWithRetry((db) async {
+    final row = await primaryDatabase.transactWithRetry(serializable: true, (
+      db,
+    ) async {
       final mc = await db.moderationCases.byKey(caseId).fetch();
       if (mc == null) {
         throw NotFoundException.resource(caseId);
@@ -1029,7 +1034,7 @@ class AdminBackend {
     ModerationAction action,
     String? note,
   ) async {
-    await primaryDatabase.transactWithRetry((db) async {
+    await primaryDatabase.transactWithRetry(serializable: true, (db) async {
       if (await db.moderationCases.byKey(caseId).fetch() == null) {
         throw NotFoundException.resource(caseId);
       }
@@ -1067,6 +1072,7 @@ class AdminBackend {
   /// Throws [NotFoundException] if the case doesn't exist.
   Future<void> deleteModerationCase(String caseId) async {
     final deleted = await primaryDatabase.transactWithRetry(
+      serializable: true,
       (db) => db.moderationCases
           .where((c) => c.caseId.equalsValue(caseId))
           .delete()

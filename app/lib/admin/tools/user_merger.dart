@@ -208,7 +208,7 @@ class UserMerger {
     await likeBackend.transferLikes(fromUserId, toUserId);
 
     // UserSession
-    await primaryDatabase.transactWithRetry((db) async {
+    await primaryDatabase.transactWithRetry(serializable: true, (db) async {
       await db.userSessions
           .where((session) => session.userId.equalsValue(fromUserId))
           .update((_, set) => set(userId: toUserId.asExpr))

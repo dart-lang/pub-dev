@@ -82,7 +82,7 @@ class PublisherBackend {
         return;
       }
     }
-    await primaryDatabase.transactWithRetry((db) async {
+    await primaryDatabase.transactWithRetry(serializable: true, (db) async {
       await _upsertPublisher(db, publisher, members);
     });
   }
@@ -183,7 +183,10 @@ class PublisherBackend {
     Future<T> Function(Database<PrimarySchema> db) fn,
   ) async {
     await mirrorPublisherToSql(publisherId);
-    final result = await primaryDatabase.transactWithRetry(fn);
+    final result = await primaryDatabase.transactWithRetry(
+      fn,
+      serializable: true,
+    );
     await mirrorPublisherToDatastore(publisherId);
     return result;
   }
