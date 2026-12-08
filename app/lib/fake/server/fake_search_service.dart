@@ -86,7 +86,7 @@ class FakeSearchService {
 
 @visibleForTesting
 Future<IOServer> setupLocalSnapshotServer() async {
-  final snapshotServer = await IOServer.bind('localhost', 0);
+  final snapshotServer = await IOServer.bind(InternetAddress.loopbackIPv4, 0);
   serveRequests(snapshotServer.server, (request) async {
     await generateFakeDownloadCounts();
     final snapshot = SearchSnapshot.fromDocuments(
