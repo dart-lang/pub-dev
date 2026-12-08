@@ -237,7 +237,10 @@ class EmailBackend {
   /// This should be called right after [email] has been (or would have been)
   /// written to Datastore, so that SQL becomes the sole store for it.
   Future<void> migrateToSql(OutgoingEmail email) async {
-    await primaryDatabase.transactWithRetry((db) => insertIntoSql(db, email));
+    await primaryDatabase.transactWithRetry(
+      serializable: true,
+      (db) => insertIntoSql(db, email),
+    );
     await withRetryTransaction(_db, (tx) async => tx.delete(email.key));
   }
 

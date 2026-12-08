@@ -2,6 +2,8 @@ Important changes to data models, configuration, and migrations between each
 AppEngine version, listed here to ease deployment and troubleshooting.
 
 ## Next Release (replace with git tag when deployed)
+ * Bump runtimeVersion to `2026.12.09`.
+ * Note: reverted `SERIALIZABLE` transaction isolation level to a selected few operations, excluding tasks among others.
 
 ## `20261208t135900-all`
  * Bump runtimeVersion to `2026.12.08`.

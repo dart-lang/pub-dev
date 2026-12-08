@@ -452,7 +452,7 @@ class PackageBackend {
   Future<void> upsertPackageVersionAssetsToSql(
     Iterable<PackageVersionAsset> assets,
   ) async {
-    await primaryDatabase.transactWithRetry((db) async {
+    await primaryDatabase.transactWithRetry(serializable: true, (db) async {
       for (final a in assets) {
         await _upsertAsset(db, a);
       }
@@ -568,7 +568,7 @@ class PackageBackend {
       }
       if (existing.isNotEmpty) {
         // The remaining entries have no matching Datastore entity.
-        await primaryDatabase.transactWithRetry((db) async {
+        await primaryDatabase.transactWithRetry(serializable: true, (db) async {
           for (final (version, kind) in existing.keys) {
             await db.packageVersionAssets
                 .delete(packageName, version, kind)
@@ -608,7 +608,7 @@ class PackageBackend {
       }.values.where((v) => !deleted.contains(v.version));
     }
     final provided = {for (final v in versions) v.version!};
-    await primaryDatabase.transactWithRetry((db) async {
+    await primaryDatabase.transactWithRetry(serializable: true, (db) async {
       // Concurrent uploads mirror after their Datastore commit, and the
       // snapshot of any of them may be stale. Reading the row first makes the
       // concurrent mirrors conflict (and retry), and the current Datastore
@@ -874,7 +874,7 @@ class PackageBackend {
           )) {
         continue;
       }
-      await primaryDatabase.transactWithRetry((db) async {
+      await primaryDatabase.transactWithRetry(serializable: true, (db) async {
         await _upsertPackage(db, p);
         final versionNames = <String>{};
         for (final v in versions) {

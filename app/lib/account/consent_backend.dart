@@ -161,7 +161,7 @@ class ConsentBackend {
         kind: kind,
         args: args,
       );
-      await primaryDatabase.transactWithRetry((db) async {
+      await primaryDatabase.transactWithRetry(serializable: true, (db) async {
         await _insertIntoSql(db, consent);
         await auditBackend.upsertIntoSql(db, auditLogRecord);
       });
@@ -236,63 +236,64 @@ class ConsentBackend {
     String activeUserEmail,
     String consentId,
   ) async {
-    final (status, email, updated) = await primaryDatabase.transactWithRetry((
-      db,
-    ) async {
-      final current = await db.consents.byKey(consentId).fetch();
-      if (current == null) {
-        throw NotFoundException.resource('consent: $consentId');
-      }
-      final notSent = (
-        api.InviteStatus(
-          emailSent: false,
-          nextNotification: current.nextNotification,
-        ),
-        null,
-        current,
-      );
-      if (!current.shouldNotify()) {
-        return notSent;
-      }
-      // Guarded by the observed notificationCount: if a concurrent request
-      // has already notified, nothing is updated and no email is sent.
-      final updatedRows = await db.consents
-          .where(
-            (c) =>
-                c.id.equalsValue(consentId) &
-                c.notificationCount.equalsValue(current.notificationCount),
-          )
-          .update(
-            (c, set) => set(
-              notificationCount: c.notificationCount + 1.asExpr,
-              lastNotifiedAt: clock.now().toUtc().asExpr,
-            ),
-          )
-          .returnUpdated()
-          .executeAndFetch();
-      final row = updatedRows.firstOrNull;
-      if (row == null) {
-        return notSent;
-      }
-      final action = _actions[row.kind]!;
-      final email = emailBackend.prepareEntity(
-        createInviteEmail(
-          invitedEmail: row.email,
-          subject: action.renderEmailSubject(row.args),
-          inviteText: action.renderInviteText(activeUserEmail, row.args),
-          consentUrl: consentUrl(row.id),
-        ),
-      );
-      await emailBackend.insertIntoSql(db, email);
-      return (
-        api.InviteStatus(
-          emailSent: true,
-          nextNotification: row.nextNotification,
-        ),
-        email,
-        row,
-      );
-    });
+    final (status, email, updated) = await primaryDatabase.transactWithRetry(
+      serializable: true,
+      (db) async {
+        final current = await db.consents.byKey(consentId).fetch();
+        if (current == null) {
+          throw NotFoundException.resource('consent: $consentId');
+        }
+        final notSent = (
+          api.InviteStatus(
+            emailSent: false,
+            nextNotification: current.nextNotification,
+          ),
+          null,
+          current,
+        );
+        if (!current.shouldNotify()) {
+          return notSent;
+        }
+        // Guarded by the observed notificationCount: if a concurrent request
+        // has already notified, nothing is updated and no email is sent.
+        final updatedRows = await db.consents
+            .where(
+              (c) =>
+                  c.id.equalsValue(consentId) &
+                  c.notificationCount.equalsValue(current.notificationCount),
+            )
+            .update(
+              (c, set) => set(
+                notificationCount: c.notificationCount + 1.asExpr,
+                lastNotifiedAt: clock.now().toUtc().asExpr,
+              ),
+            )
+            .returnUpdated()
+            .executeAndFetch();
+        final row = updatedRows.firstOrNull;
+        if (row == null) {
+          return notSent;
+        }
+        final action = _actions[row.kind]!;
+        final email = emailBackend.prepareEntity(
+          createInviteEmail(
+            invitedEmail: row.email,
+            subject: action.renderEmailSubject(row.args),
+            inviteText: action.renderInviteText(activeUserEmail, row.args),
+            consentUrl: consentUrl(row.id),
+          ),
+        );
+        await emailBackend.insertIntoSql(db, email);
+        return (
+          api.InviteStatus(
+            emailSent: true,
+            nextNotification: row.nextNotification,
+          ),
+          email,
+          row,
+        );
+      },
+    );
     await _writeCopy(updated);
     if (email != null) {
       await emailBackend.trySendOutgoingEmail(email);
@@ -434,6 +435,7 @@ class ConsentBackend {
       return;
     }
     await primaryDatabase.transactWithRetry(
+      serializable: true,
       (db) => db.consents
           .insertValue(
             id: consent.consentId,
@@ -491,6 +493,7 @@ class ConsentBackend {
       _db.query<Consent>()..filter('fromAgent =', fromUserId),
     );
     final updated = await primaryDatabase.transactWithRetry(
+      serializable: true,
       (db) => db.consents
           .where((c) => c.fromAgent.equalsValue(fromUserId))
           .update((_, set) => set(fromAgent: toUserId.asExpr))

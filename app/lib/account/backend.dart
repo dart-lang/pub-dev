@@ -299,7 +299,7 @@ class AccountBackend {
   Future<UserRow> _updateUserEmail(UserRow user, String email) async {
     final userId = user.userId;
     await ensureUserInSql(userId);
-    await primaryDatabase.transactWithRetry((db) async {
+    await primaryDatabase.transactWithRetry(serializable: true, (db) async {
       final row = await db.users.byKey(userId).fetch();
       if (row == null || row.email == email) return;
       await db.users
@@ -348,67 +348,70 @@ class AccountBackend {
       return user;
     }
 
-    final userId = await primaryDatabase.transactWithRetry<String>((db) async {
-      // Check that the user doesn't exist in this transaction.
-      final existing = await db.users.byOauthUserId(auth.oauthUserId).fetch();
-      if (existing != null) {
-        return existing.userId;
-      }
-
-      // Check pre-migrated User with existing email.
-      // These are legacy users, we should avoid creation of new users with
-      // only emails.
-      final usersWithEmail = await db.users
-          .where((u) => u.email.equalsValue(auth.email))
-          .fetch();
-      if (usersWithEmail.length == 1 &&
-          usersWithEmail.single.oauthUserId == null &&
-          !usersWithEmail.single.isDeleted) {
-        // We've found a single pre-migrated, non-deleted User with empty
-        // `oauthUserId` field: link it.
-        final legacy = usersWithEmail.single;
-        final linked = await db.users
-            .where(
-              (u) =>
-                  u.userId.equalsValue(legacy.userId) &
-                  u.oauthUserId.isNull() &
-                  u.isDeleted.not(),
-            )
-            .update((_, set) => set(oauthUserId: auth.oauthUserId.asExpr))
-            .returnUpdated()
-            .executeAndFetch();
-        if (linked.isNotEmpty) {
-          return legacy.userId;
+    final userId = await primaryDatabase.transactWithRetry<String>(
+      serializable: true,
+      (db) async {
+        // Check that the user doesn't exist in this transaction.
+        final existing = await db.users.byOauthUserId(auth.oauthUserId).fetch();
+        if (existing != null) {
+          return existing.userId;
         }
-        // The legacy user was changed concurrently.
-        final concurrent = await db.users
-            .byOauthUserId(auth.oauthUserId)
+
+        // Check pre-migrated User with existing email.
+        // These are legacy users, we should avoid creation of new users with
+        // only emails.
+        final usersWithEmail = await db.users
+            .where((u) => u.email.equalsValue(auth.email))
             .fetch();
-        if (concurrent != null) {
-          return concurrent.userId;
+        if (usersWithEmail.length == 1 &&
+            usersWithEmail.single.oauthUserId == null &&
+            !usersWithEmail.single.isDeleted) {
+          // We've found a single pre-migrated, non-deleted User with empty
+          // `oauthUserId` field: link it.
+          final legacy = usersWithEmail.single;
+          final linked = await db.users
+              .where(
+                (u) =>
+                    u.userId.equalsValue(legacy.userId) &
+                    u.oauthUserId.isNull() &
+                    u.isDeleted.not(),
+              )
+              .update((_, set) => set(oauthUserId: auth.oauthUserId.asExpr))
+              .returnUpdated()
+              .executeAndFetch();
+          if (linked.isNotEmpty) {
+            return legacy.userId;
+          }
+          // The legacy user was changed concurrently.
+          final concurrent = await db.users
+              .byOauthUserId(auth.oauthUserId)
+              .fetch();
+          if (concurrent != null) {
+            return concurrent.userId;
+          }
+        } else if (usersWithEmail.length == 1) {
+          _logger.info(
+            'Reusing email from User(${usersWithEmail.single.userId}) as user '
+            'has a different oauth2 user_id',
+          );
         }
-      } else if (usersWithEmail.length == 1) {
-        _logger.info(
-          'Reusing email from User(${usersWithEmail.single.userId}) as user '
-          'has a different oauth2 user_id',
-        );
-      }
 
-      final userId = createUuid();
-      await db.users
-          .insertValue(
-            userId: userId,
-            oauthUserId: auth.oauthUserId,
-            email: auth.email,
-            createdAt: clock.now().toUtc(),
-            isDeleted: false,
-            isModerated: false,
-            moderatedAt: null,
-            moderatedReason: null,
-          )
-          .execute();
-      return userId;
-    });
+        final userId = createUuid();
+        await db.users
+            .insertValue(
+              userId: userId,
+              oauthUserId: auth.oauthUserId,
+              email: auth.email,
+              createdAt: clock.now().toUtc(),
+              isDeleted: false,
+              isModerated: false,
+              moderatedAt: null,
+              moderatedReason: null,
+            )
+            .execute();
+        return userId;
+      },
+    );
     await mirrorUserToDatastore(userId);
     return await lookupUserById(userId);
   }
@@ -421,7 +424,9 @@ class AccountBackend {
 
     // try to update old session first
     if (sessionId != null) {
-      final row = await primaryDatabase.transactWithRetry((db) async {
+      final row = await primaryDatabase.transactWithRetry(serializable: true, (
+        db,
+      ) async {
         final row = await db.userSessions.byKey(sessionId).fetch();
         if (row == null || now.isAfter(row.expires)) {
           return null;
@@ -463,7 +468,9 @@ class AccountBackend {
       throw AuthenticationException.failed();
     }
 
-    final result = await primaryDatabase.transactWithRetry((db) async {
+    final result = await primaryDatabase.transactWithRetry(serializable: true, (
+      db,
+    ) async {
       final row = await db.userSessions.byKey(sessionId).fetch();
       if (row == null || now.isAfter(row.expires)) {
         throw AuthenticationException.failed('Session has been expired.');
@@ -624,7 +631,9 @@ class AccountBackend {
     String? accessToken,
     String? grantedScopes,
   }) async {
-    return await primaryDatabase.transactWithRetry((db) async {
+    return await primaryDatabase.transactWithRetry(serializable: true, (
+      db,
+    ) async {
       return await db.userSessions
           .upsertValue(
             sessionId: sessionId,
@@ -689,7 +698,9 @@ class AccountBackend {
     if (await ensureUserInSql(userId) == null) {
       throw NotFoundException.resource('User:$userId');
     }
-    final user = await primaryDatabase.transactWithRetry((db) async {
+    final user = await primaryDatabase.transactWithRetry(serializable: true, (
+      db,
+    ) async {
       final row = await db.users.byKey(userId).fetch();
       if (row == null) throw NotFoundException.resource('User:$userId');
       final DateTime? moderatedAt = isModerated ? clock.now().toUtc() : null;
@@ -725,23 +736,24 @@ class AccountBackend {
     if (await ensureUserInSql(userId) == null) {
       throw NotFoundException.resource('User:$userId');
     }
-    final previousOauthUserId = await primaryDatabase.transactWithRetry((
-      db,
-    ) async {
-      final row = await db.users.byKey(userId).fetch();
-      if (row == null) throw NotFoundException.resource('User:$userId');
-      await db.users
-          .where((u) => u.userId.equalsValue(userId))
-          .update(
-            (_, set) => set(
-              oauthUserId: (null as String?).asExpr,
-              createdAt: (null as DateTime?).asExpr,
-              isDeleted: true.asExpr,
-            ),
-          )
-          .execute();
-      return row.oauthUserId;
-    });
+    final previousOauthUserId = await primaryDatabase.transactWithRetry(
+      serializable: true,
+      (db) async {
+        final row = await db.users.byKey(userId).fetch();
+        if (row == null) throw NotFoundException.resource('User:$userId');
+        await db.users
+            .where((u) => u.userId.equalsValue(userId))
+            .update(
+              (_, set) => set(
+                oauthUserId: (null as String?).asExpr,
+                createdAt: (null as DateTime?).asExpr,
+                isDeleted: true.asExpr,
+              ),
+            )
+            .execute();
+        return row.oauthUserId;
+      },
+    );
     await mirrorUserToDatastore(
       userId,
       removedOauthUserIds: [?previousOauthUserId],
@@ -756,34 +768,35 @@ class AccountBackend {
     InvalidInputException.checkNotNull(from, 'fromUser');
     final to = await ensureUserInSql(toUserId);
     InvalidInputException.checkNotNull(to, 'toUser');
-    final removedOauthUserId = await primaryDatabase.transactWithRetry((
-      db,
-    ) async {
-      final fromRow = await db.users.byKey(fromUserId).fetch();
-      final toRow = await db.users.byKey(toUserId).fetch();
-      if (fromRow == null || toRow == null) {
-        throw StateError('Users to merge disappeared.');
-      }
-      final fromCreated = fromRow.createdAt;
-      final toCreated = toRow.createdAt;
-      final createdAt =
-          fromCreated != null &&
-              (toCreated == null || toCreated.isAfter(fromCreated))
-          ? fromCreated
-          : toCreated;
-      await db.users.delete(fromUserId).execute();
-      final oauthUserId = toRow.oauthUserId ?? fromRow.oauthUserId;
-      await db.users
-          .where((u) => u.userId.equalsValue(toUserId))
-          .update(
-            (_, set) => set(
-              createdAt: createdAt.asExpr,
-              oauthUserId: oauthUserId.asExpr,
-            ),
-          )
-          .execute();
-      return oauthUserId == fromRow.oauthUserId ? null : fromRow.oauthUserId;
-    });
+    final removedOauthUserId = await primaryDatabase.transactWithRetry(
+      serializable: true,
+      (db) async {
+        final fromRow = await db.users.byKey(fromUserId).fetch();
+        final toRow = await db.users.byKey(toUserId).fetch();
+        if (fromRow == null || toRow == null) {
+          throw StateError('Users to merge disappeared.');
+        }
+        final fromCreated = fromRow.createdAt;
+        final toCreated = toRow.createdAt;
+        final createdAt =
+            fromCreated != null &&
+                (toCreated == null || toCreated.isAfter(fromCreated))
+            ? fromCreated
+            : toCreated;
+        await db.users.delete(fromUserId).execute();
+        final oauthUserId = toRow.oauthUserId ?? fromRow.oauthUserId;
+        await db.users
+            .where((u) => u.userId.equalsValue(toUserId))
+            .update(
+              (_, set) => set(
+                createdAt: createdAt.asExpr,
+                oauthUserId: oauthUserId.asExpr,
+              ),
+            )
+            .execute();
+        return oauthUserId == fromRow.oauthUserId ? null : fromRow.oauthUserId;
+      },
+    );
     await mirrorUserToDatastore(
       fromUserId,
       removedOauthUserIds: [?removedOauthUserId],
@@ -805,7 +818,9 @@ class AccountBackend {
       _db.emptyKey.append(User, id: userId),
     );
     if (user == null) return null;
-    return await primaryDatabase.transactWithRetry((db) async {
+    return await primaryDatabase.transactWithRetry(serializable: true, (
+      db,
+    ) async {
       final existing = await db.users.byKey(userId).fetch();
       if (existing != null) return existing;
       var oauthUserId = user.oauthUserId;
