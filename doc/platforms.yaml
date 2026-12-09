@@ -43,8 +43,8 @@
 # - A public homepage, and
 # - An active, usable embedder implementation.
 #
-# Please keep entries sorted alphabetically by `platform` and propose one
-# platform per PR!
+# Entries are listed in presentation order (featured platforms appear in the
+# search sidebar in the order listed here). Please propose one platform per PR!
 platforms:
 - platform: android
   displayName: Android

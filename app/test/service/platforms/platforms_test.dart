@@ -48,14 +48,6 @@ void main() {
     expect(platforms, isNotEmpty);
     expect(content.featuredPlatforms, isNotEmpty);
 
-    // Entries must be sorted alphabetically by platform key.
-    final orderedKeys = platforms.map((e) => e.platform).toList()..sort();
-    expect(
-      platforms.map((e) => e.platform).toList(),
-      orderedKeys,
-      reason: 'Entries in doc/platforms.yaml must be in alphabetical order.',
-    );
-
     // Singleton matches file content.
     expect(
       registeredPlatforms.platforms.map((e) => e.platform).toList(),
@@ -270,13 +262,13 @@ platforms:
     test('packageListingNode renders only featured platforms in sidebar', () {
       final registry = RegisteredPlatformsFileContent.fromYaml('''
 platforms:
-  - platform: android
-    displayName: Android
-    homepage: https://www.android.com/
-    featured: true
   - platform: steamos
     displayName: SteamOS
     homepage: https://example.com/steamos
+    featured: true
+  - platform: android
+    displayName: Android
+    homepage: https://www.android.com/
     featured: true
   - platform: tizen
     displayName: Tizen
@@ -294,6 +286,10 @@ platforms:
       expect(html, contains('data-tag="platform:android"'));
       expect(html, contains('data-action="filter-platform-steamos"'));
       expect(html, contains('data-tag="platform:steamos"'));
+      expect(
+        html.indexOf('data-tag="platform:steamos"'),
+        lessThan(html.indexOf('data-tag="platform:android"')),
+      );
       expect(
         html,
         contains(
