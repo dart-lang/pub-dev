@@ -1020,11 +1020,15 @@ class PackageBackend {
     final p = await lookupPackage(name);
     // Advisory updates bump only the Datastore `updated`, see
     // https://github.com/dart-lang/pub-dev/issues/9849
+    final advisoryAt = row.latestAdvisoryAt;
     final packageInSync =
         p != null &&
+        (p.latestAdvisory == null
+            ? advisoryAt == null
+            : advisoryAt != null &&
+                  p.latestAdvisory!.isAtSameMomentAs(advisoryAt)) &&
         (p.updated!.isAtSameMomentAs(row.updatedAt) ||
-            (p.updated!.isAfter(row.updatedAt) &&
-                p.latestAdvisory == row.latestAdvisoryAt)) &&
+            (p.updated!.isAfter(row.updatedAt) && advisoryAt != null)) &&
         p.likes == row.likesCount;
 
     final datastoreFlags = <String, _VersionFlags>{

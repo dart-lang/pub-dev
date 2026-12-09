@@ -527,6 +527,10 @@ void main() {
         oxygen.isDiscontinued = true;
         oxygen.updated = clock.now().toUtc().add(const Duration(seconds: 1));
         await dbService.commit(inserts: [oxygen]);
+        expect(await packageBackend.backfillDatastoreFromSql(), 1);
+        await expectPackageInSqlMatchesDatastore('oxygen');
+        expect(await packageBackend.backfillDatastoreFromSql(), 0);
+
         final oxygenV = (await packageBackend.datastoreVersionsOfPackage(
           'oxygen',
         )).firstWhere((v) => v.version == '1.2.0');
