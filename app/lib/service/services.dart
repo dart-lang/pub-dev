@@ -3,6 +3,7 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'dart:async' show FutureOr, Zone;
+import 'dart:io' show InternetAddress;
 
 import 'package:clock/clock.dart';
 import 'package:fake_gcloud/mem_datastore.dart';
@@ -174,13 +175,13 @@ Future<R> withFakeServices<R>({
           await storageServer.start();
           registerScopeExitCallback(storageServer.close);
 
-          frontendServer = await IOServer.bind('localhost', 0);
+          frontendServer = await IOServer.bind(InternetAddress.loopbackIPv4, 0);
           final frontendServerUri = Uri.parse(
             'http://localhost:${frontendServer.server.port}',
           );
           registerScopeExitCallback(frontendServer.close);
 
-          searchServer = await IOServer.bind('localhost', 0);
+          searchServer = await IOServer.bind(InternetAddress.loopbackIPv4, 0);
           registerScopeExitCallback(searchServer.close);
 
           // update configuration

@@ -3,6 +3,7 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:pub_dev/fake/server/fake_search_service.dart';
 import 'package:pub_dev/service/entrypoint/search.dart';
@@ -52,7 +53,7 @@ void main() {
 }
 
 Future<int> _detectFreePort() async {
-  final server = await IOServer.bind('localhost', 0);
+  final server = await IOServer.bind(InternetAddress.loopbackIPv4, 0);
   final port = server.server.port;
   await server.close();
   return port;

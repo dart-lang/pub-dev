@@ -344,6 +344,7 @@ Future<String> _acquireFakeSessionId({
         ),
       )..followRedirects = false,
     );
+    await rs.stream.drain<void>();
     if (rs.statusCode != 303) {
       throw Exception('Unexpected status code: ${rs.statusCode}');
     }
@@ -362,6 +363,7 @@ Future<String> _acquireFakeSessionId({
     );
     completeRequest.headers['cookie'] = cookies.join('; ');
     final rs2 = await client.send(completeRequest);
+    await rs2.stream.drain<void>();
     if (rs2.statusCode != 200) {
       throw AuthenticationException.failed();
     }
