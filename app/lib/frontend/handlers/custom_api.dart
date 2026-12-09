@@ -298,8 +298,7 @@ Future<shelf.Response> apiSearchInputCompletionDataHandler(
         .readAsBytes(topicsJsonFileName);
     final topicsMap = json.decode(utf8.decode(topicsJson));
     final topics = (topicsMap as Map<String, Object?>).keys.toList();
-    final platforms = registeredPlatforms.allSearchablePlatforms.toList()
-      ..sort();
+    final platforms = registeredPlatforms.allPlatformKeys.toList()..sort();
     return gzip.encode(
       utf8.encode(
         completionDataJson(

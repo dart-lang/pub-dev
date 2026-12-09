@@ -7,25 +7,15 @@ import 'dart:io';
 
 import 'package:_pub_shared/search/tags.dart';
 import 'package:json_annotation/json_annotation.dart';
-import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 import 'package:pub_dev/frontend/static_files.dart';
 import 'package:yaml/yaml.dart';
 
 part 'models.g.dart';
 
-final _log = Logger('platforms');
-
-final registeredPlatforms = () {
-  try {
-    final f = File(p.join(resolveAppDir(), '../doc/platforms.yaml'));
-    return RegisteredPlatformsFileContent.fromYaml(f.readAsStringSync());
-  } on Exception catch (e, st) {
-    _log.shout('failed to load doc/platforms.yaml', e, st);
-
-    return RegisteredPlatformsFileContent(platforms: <RegisteredPlatform>[]);
-  }
-}();
+final registeredPlatforms = RegisteredPlatformsFileContent.fromYaml(
+  File(p.join(resolveAppDir(), '../doc/platforms.yaml')).readAsStringSync(),
+);
 
 @JsonSerializable(
   checked: true,
@@ -42,11 +32,6 @@ final class RegisteredPlatformsFileContent {
       if (!isValidPlatformKey(entry.platform)) {
         throw FormatException(
           '"${entry.platform}" must match ^[a-z][a-z0-9_-]*\$.',
-        );
-      }
-      if (PlatformTagValue.values.contains(entry.platform)) {
-        throw FormatException(
-          '"${entry.platform}" collides with a built-in platform.',
         );
       }
       if (!seen.add(entry.platform)) {
@@ -88,23 +73,25 @@ final class RegisteredPlatformsFileContent {
     for (final entry in platforms) entry.platform: entry,
   };
 
-  /// Built-in and registered platform keys allowed in `platform:<key>` search.
-  late final Set<String> allSearchablePlatforms = {
-    ...PlatformTagValue.values,
-    ...asMap.keys,
-  };
+  /// Platforms marked `featured: true`, in the order declared in `doc/platforms.yaml`.
+  late final List<RegisteredPlatform> featuredPlatforms = List.unmodifiable(
+    platforms.where((entry) => entry.featured),
+  );
 
-  /// Built-in and registered `platform:<key>` tags indexed for search.
-  late final Set<String> allSearchablePlatformTags = {
-    for (final key in allSearchablePlatforms) PlatformTag.platformTag(key),
+  /// Registered platform keys allowed in `platform:<key>` search.
+  late final Set<String> allPlatformKeys = asMap.keys.toSet();
+
+  /// Registered `platform:<key>` tags indexed for search.
+  late final Set<String> allPlatformTags = {
+    for (final key in allPlatformKeys) PlatformTag.platformTag(key),
   };
 
   /// Whether [tag] should be retained in the search index.
   ///
   /// Non-`platform:` tags always pass through; `platform:<key>` tags are kept
-  /// only for built-in platforms and platforms registered in `doc/platforms.yaml`.
+  /// only for platforms listed in `doc/platforms.yaml`.
   bool isIndexedTag(String tag) =>
-      !tag.startsWith('platform:') || allSearchablePlatformTags.contains(tag);
+      !tag.startsWith('platform:') || allPlatformTags.contains(tag);
 }
 
 @JsonSerializable(

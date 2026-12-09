@@ -5,7 +5,6 @@
 import 'dart:convert';
 
 import 'package:_pub_shared/data/completion.dart';
-import 'package:_pub_shared/search/tags.dart';
 
 import '../../../dom/dom.dart' as d;
 import '../../../static_files.dart' show staticUrls;
@@ -90,7 +89,7 @@ d.Node searchBannerNode({
 String completionDataJson({
   List<String> topics = const [],
   List<String> licenses = const [],
-  List<String> platforms = PlatformTagValue.values,
+  List<String> platforms = const [],
 }) {
   return json.encode(
     CompletionData(

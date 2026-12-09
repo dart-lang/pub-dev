@@ -6,10 +6,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:_pub_shared/data/completion.dart';
+import 'package:_pub_shared/search/search_form.dart';
 import 'package:_pub_shared/search/tags.dart';
 import 'package:json_annotation/json_annotation.dart';
 import 'package:path/path.dart' as p;
+import 'package:pub_dev/frontend/dom/dom.dart' as d;
 import 'package:pub_dev/frontend/static_files.dart';
+import 'package:pub_dev/frontend/templates/views/pkg/index.dart';
 import 'package:pub_dev/frontend/templates/views/shared/search_banner.dart';
 import 'package:pub_dev/search/mem_index.dart';
 import 'package:pub_dev/search/search_service.dart';
@@ -38,11 +41,12 @@ void main() {
     final file = File(p.join(resolveAppDir(), '../doc/platforms.yaml'));
     expect(file.existsSync(), isTrue);
 
-    // Parse directly from disk so errors fail the test instead of falling back.
     final content = RegisteredPlatformsFileContent.fromYaml(
       file.readAsStringSync(),
     );
     final platforms = content.platforms;
+    expect(platforms, isNotEmpty);
+    expect(content.featuredPlatforms, isNotEmpty);
 
     // Entries must be sorted alphabetically by platform key.
     final orderedKeys = platforms.map((e) => e.platform).toList()..sort();
@@ -51,18 +55,6 @@ void main() {
       orderedKeys,
       reason: 'Entries in doc/platforms.yaml must be in alphabetical order.',
     );
-
-    // Per RFC 440.0000, featured is reserved for a future design and must be
-    // omitted (false) for now.
-    for (final entry in platforms) {
-      expect(
-        entry.featured,
-        isFalse,
-        reason:
-            '"${entry.platform}" must omit `featured` until featured criteria '
-            'are defined.',
-      );
-    }
 
     // Singleton matches file content.
     expect(
@@ -75,7 +67,8 @@ void main() {
     test('parses empty platforms list', () {
       final parsed = RegisteredPlatformsFileContent.fromYaml('platforms: []');
       expect(parsed.platforms, isEmpty);
-      expect(parsed.allSearchablePlatforms, PlatformTagValue.values.toSet());
+      expect(parsed.featuredPlatforms, isEmpty);
+      expect(parsed.allPlatformKeys, isEmpty);
     });
 
     test('parses valid registered platforms', () {
@@ -94,11 +87,9 @@ platforms:
       expect(parsed.asMap['bar_os']?.homepage, 'https://github.com/bar/bar');
       expect(parsed.asMap['bar_os']?.featured, isFalse);
       expect(parsed.asMap['foo-os']?.featured, isTrue);
-      expect(parsed.allSearchablePlatforms, containsAll(['bar_os', 'foo-os']));
-      expect(
-        parsed.allSearchablePlatformTags,
-        containsAll(['platform:android', 'platform:bar_os', 'platform:foo-os']),
-      );
+      expect(parsed.featuredPlatforms.map((e) => e.platform), ['foo-os']);
+      expect(parsed.allPlatformKeys, {'bar_os', 'foo-os'});
+      expect(parsed.allPlatformTags, {'platform:bar_os', 'platform:foo-os'});
     });
 
     final throwsWrappedFormatException = throwsA(
@@ -119,21 +110,6 @@ platforms:
 '''),
         throwsWrappedFormatException,
       );
-    });
-
-    test('rejects collision with built-in platform', () {
-      for (final builtIn in PlatformTagValue.values) {
-        expect(
-          () => RegisteredPlatformsFileContent.fromYaml('''
-platforms:
-  - platform: $builtIn
-    displayName: Built-in
-    homepage: https://example.com/$builtIn
-'''),
-          throwsWrappedFormatException,
-          reason: builtIn,
-        );
-      }
     });
 
     test('rejects duplicate platform keys', () {
@@ -201,10 +177,14 @@ platforms:
     });
   });
 
-  group('search indexing and completion for registered platforms', () {
-    test('isIndexedTag filters platform tags to built-in and registered', () {
+  group('search indexing, completion, and sidebar filters', () {
+    test('isIndexedTag filters platform tags to registered platforms', () {
       final registry = RegisteredPlatformsFileContent.fromYaml('''
 platforms:
+  - platform: android
+    displayName: Android
+    homepage: https://www.android.com/
+    featured: true
   - platform: tizen
     displayName: Tizen
     homepage: https://example.com/tizen
@@ -222,6 +202,10 @@ platforms:
       () async {
         final registry = RegisteredPlatformsFileContent.fromYaml('''
 platforms:
+  - platform: android
+    displayName: Android
+    homepage: https://www.android.com/
+    featured: true
   - platform: tizen
     displayName: Tizen
     homepage: https://example.com/tizen
@@ -272,19 +256,69 @@ platforms:
       },
     );
 
-    test('completionDataJson includes registered platforms', () {
+    test('completionDataJson includes provided platforms', () {
       final data = CompletionData.fromJson(
-        json.decode(
-              completionDataJson(
-                platforms: [...PlatformTagValue.values, 'tizen'],
-              ),
-            )
+        json.decode(completionDataJson(platforms: ['android', 'tizen']))
             as Map<String, Object?>,
       );
       final platformRule = data.completions.firstWhere(
         (r) => r.match.contains('platform:'),
       );
-      expect(platformRule.options, containsAll(['android', 'tizen']));
+      expect(platformRule.options, ['android', 'tizen']);
     });
+
+    test('packageListingNode renders only featured platforms in sidebar', () {
+      final registry = RegisteredPlatformsFileContent.fromYaml('''
+platforms:
+  - platform: android
+    displayName: Android
+    homepage: https://www.android.com/
+    featured: true
+  - platform: steamos
+    displayName: SteamOS
+    homepage: https://example.com/steamos
+    featured: true
+  - platform: tizen
+    displayName: Tizen
+    homepage: https://example.com/tizen
+''');
+      final html = packageListingNode(
+        searchForm: SearchForm(),
+        listingInfo: d.fragment([]),
+        packageList: d.fragment([]),
+        pagination: null,
+        openSections: null,
+        featuredPlatforms: registry.featuredPlatforms,
+      ).toString();
+
+      expect(html, contains('data-tag="platform:android"'));
+      expect(html, contains('data-action="filter-platform-steamos"'));
+      expect(html, contains('data-tag="platform:steamos"'));
+      expect(
+        html,
+        contains(
+          'title="Show only packages that support the SteamOS platform."',
+        ),
+      );
+      expect(html, isNot(contains('platform:tizen')));
+    });
+
+    test(
+      'packageListingNode defaults to featured platforms from doc/platforms.yaml',
+      () {
+        final html = packageListingNode(
+          searchForm: SearchForm(),
+          listingInfo: d.fragment([]),
+          packageList: d.fragment([]),
+          pagination: null,
+          openSections: null,
+        ).toString();
+
+        for (final entry in registeredPlatforms.featuredPlatforms) {
+          expect(html, contains('data-tag="platform:${entry.platform}"'));
+          expect(html, contains('>${entry.displayName}<'));
+        }
+      },
+    );
   });
 }

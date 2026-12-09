@@ -1,17 +1,14 @@
-# Registered out-of-tree platforms
-# ================================
+# Registered platforms
+# ====================
 #
-# Packages published to pub.dev can declare out-of-tree platform support in
-# `pubspec.yaml` under `platforms:` or `flutter.plugin.platforms:`, see:
+# Packages published to pub.dev can declare platform support in `pubspec.yaml`
+# under `platforms:` or `flutter.plugin.platforms:`, see:
 #   https://dart.dev/tools/pub/pubspec#platforms
 #   https://docs.flutter.dev/packages-and-plugins/developing-packages#plugin-platforms
 #
-# This file is a registry of community / out-of-tree platform keys so that
-# ecosystems avoid naming collisions and packages supporting a registered
-# platform can be searched on pub.dev using `platform:<key>`.
-#
-# Built-in platforms (`android`, `ios`, `linux`, `macos`, `web`, `windows`)
-# are reserved and do not need to be listed here.
+# This file is the registry of canonical platform keys used by pub.dev for
+# `platform:<key>` search indexing, search autocomplete, and (when `featured` is
+# `true`) search sidebar filters.
 #
 #
 # Platform entry format
@@ -27,11 +24,13 @@
 # ```
 #
 # - `platform`: Required. Canonical platform key matching `^[a-z][a-z0-9_-]*$`.
-#   Must not collide with built-in or existing registered keys.
+#   Must be unique.
 # - `displayName`: Required. Human-readable platform display name.
 # - `homepage`: Required. Public `https://` homepage URL for the platform.
-# - `featured`: Optional boolean. Reserved for future use; omit this field
-#   for now.
+# - `featured`: Optional boolean (defaults to `false`). Featured platforms
+#   appear as platform filters in the search sidebar. Criteria for setting
+#   `featured: true` on new platforms are reserved for a future design; omit
+#   this field for new entries.
 #
 #
 # Contributing
@@ -40,10 +39,34 @@
 # Public community platforms may submit a pull request to claim a canonical
 # platform key and display name. Criteria for inclusion are:
 # - Valid key syntax (`^[a-z][a-z0-9_-]*$`),
-# - No collision with built-in or existing registered keys,
+# - No collision with existing registered keys,
 # - A public homepage, and
 # - An active, usable embedder implementation.
 #
 # Please keep entries sorted alphabetically by `platform` and propose one
 # platform per PR!
-platforms: []
+platforms:
+- platform: android
+  displayName: Android
+  homepage: https://www.android.com/
+  featured: true
+- platform: ios
+  displayName: iOS
+  homepage: https://www.apple.com/ios/
+  featured: true
+- platform: linux
+  displayName: Linux
+  homepage: https://www.kernel.org/
+  featured: true
+- platform: macos
+  displayName: macOS
+  homepage: https://www.apple.com/macos/
+  featured: true
+- platform: web
+  displayName: Web
+  homepage: https://developer.mozilla.org/en-US/docs/Web
+  featured: true
+- platform: windows
+  displayName: Windows
+  homepage: https://www.microsoft.com/windows/
+  featured: true

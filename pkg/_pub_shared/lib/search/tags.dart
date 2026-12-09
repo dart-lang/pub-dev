@@ -161,7 +161,7 @@ abstract class PlatformTag {
   };
 }
 
-/// Collection of built-in platform tag values.
+/// Collection of platform tag values.
 abstract class PlatformTagValue {
   static const String android = 'android';
   static const String ios = 'ios';
@@ -169,8 +169,6 @@ abstract class PlatformTagValue {
   static const String macos = 'macos';
   static const String web = 'web';
   static const String windows = 'windows';
-
-  static const values = <String>[android, ios, linux, macos, web, windows];
 }
 
 final _platformKeyRegExp = RegExp(r'^[a-z][a-z0-9_-]*$');
