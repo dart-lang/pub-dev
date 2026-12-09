@@ -16,6 +16,7 @@ import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/service/security_advisories/backend.dart';
 import 'package:pub_dev/service/security_advisories/models.dart';
 import 'package:pub_dev/shared/datastore.dart';
+import 'package:pub_dev/shared/redis_cache.dart';
 import 'package:pub_dev/shared/utils.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
@@ -793,6 +794,20 @@ void main() {
       return row!.latestAdvisoryAt?.toUtc();
     }
 
+    // The post-update of a package purges its cached UI entries: warming one
+    // before an update and checking it afterwards verifies that the post-update
+    // ran, also when the updates share the same `syncTime`. (The changelog
+    // entry is only filled by HTTP handlers, unlike `packageVisible` that is
+    // refilled by the export that follows the purge.)
+    Future<void> warmPackageCache() async {
+      await cache.uiPackageChangelog('oxygen', null).set('warm');
+      expect(await cache.uiPackageChangelog('oxygen', null).get(), 'warm');
+    }
+
+    Future<void> expectPackageCachePurged() async {
+      expect(await cache.uiPackageChangelog('oxygen', null).get(), isNull);
+    }
+
     testWithProfile(
       'multiple advisories for the same package with the same syncTime',
       fn: () async {
@@ -801,10 +816,12 @@ void main() {
           testOsv('123'),
           syncTime,
         );
+        await warmPackageCache();
         await securityAdvisoryBackend.ingestSecurityAdvisory(
           testOsv('456'),
           syncTime,
         );
+        await expectPackageCachePurged();
         expect(await sqlLatestAdvisoryAt('oxygen'), syncTime.toUtc());
         expect(
           (await packageBackend.lookupPackage(
@@ -821,7 +838,9 @@ void main() {
         );
 
         await securityAdvisoryBackend.deleteAdvisory('123', syncTime);
+        await warmPackageCache();
         await securityAdvisoryBackend.deleteAdvisory('456', syncTime);
+        await expectPackageCachePurged();
         expect(await sqlLatestAdvisoryAt('oxygen'), syncTime.toUtc());
         expect(
           await securityAdvisoryBackend.lookupSecurityAdvisories(
@@ -846,10 +865,12 @@ void main() {
           syncTime,
         );
         await securityAdvisoryBackend.deleteAdvisory('123', syncTime);
+        await warmPackageCache();
         await securityAdvisoryBackend.ingestSecurityAdvisory(
           testOsv('456'),
           syncTime,
         );
+        await expectPackageCachePurged();
         expect(
           (await securityAdvisoryBackend.lookupSecurityAdvisories(
             'oxygen',
@@ -869,15 +890,27 @@ void main() {
           testOsv('123'),
           syncTime,
         );
-        // Make the Datastore snapshot stale.
-        final stale = (await packageBackend.lookupPackage('oxygen'))!;
-        stale.latestAdvisory = syncTime.subtract(const Duration(hours: 1));
-        await packageBackend.mirrorPackageToSql(stale);
-        expect(await sqlLatestAdvisoryAt('oxygen'), syncTime.toUtc());
+        // `mirrorPackageToSql` re-reads the entity from Datastore, so the stale
+        // state must be committed there. The `isDiscontinued` toggle verifies
+        // that the upsert did run and only the advisory timestamp was kept.
+        final staleAdvisoryAts = [
+          syncTime.subtract(const Duration(hours: 1)),
+          null,
+        ];
+        for (final (i, staleAt) in staleAdvisoryAts.indexed) {
+          final stale = (await packageBackend.lookupPackage('oxygen'))!;
+          stale.latestAdvisory = staleAt;
+          stale.isDiscontinued = i.isEven;
+          stale.updated = clock.now().toUtc();
+          await dbService.commit(inserts: [stale]);
+          await packageBackend.mirrorPackageToSql(stale);
 
-        stale.latestAdvisory = null;
-        await packageBackend.mirrorPackageToSql(stale);
-        expect(await sqlLatestAdvisoryAt('oxygen'), syncTime.toUtc());
+          final row = (await primaryDatabase.withRetry(
+            (db) => db.packages.byKey('oxygen').fetch(),
+          ))!;
+          expect(row.isDiscontinued, i.isEven);
+          expect(row.latestAdvisoryAt?.toUtc(), syncTime.toUtc());
+        }
       },
     );
 
