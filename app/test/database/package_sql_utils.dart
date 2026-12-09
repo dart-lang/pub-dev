@@ -13,7 +13,14 @@ import 'package:typed_sql/typed_sql.dart';
 
 /// Expects that the SQL rows of [package] (and its versions) match the
 /// Datastore entities, or that none of them exist when the package is gone.
-Future<void> expectPackageInSqlMatchesDatastore(String package) async {
+///
+/// If [datastoreUpdatedMayBeNewer] is set, the Datastore `updated` may be
+/// after the SQL `updatedAt`: advisory updates bump only the Datastore value
+/// (see https://github.com/dart-lang/pub-dev/issues/9849).
+Future<void> expectPackageInSqlMatchesDatastore(
+  String package, {
+  bool datastoreUpdatedMayBeNewer = false,
+}) async {
   final p = await packageBackend.lookupPackage(package);
   final versions = p == null
       ? const <PackageVersion>[]
@@ -53,10 +60,18 @@ Future<void> expectPackageInSqlMatchesDatastore(String package) async {
     reason: 'SQL versionsCount of $package',
   );
 
+  if (datastoreUpdatedMayBeNewer) {
+    expect(
+      p.updated!.isBefore(row.updatedAt),
+      isFalse,
+      reason: 'Datastore updated of $package is before SQL updatedAt',
+    );
+  }
+  final compareUpdated = !datastoreUpdatedMayBeNewer;
   expect(
     {
       'createdAt': _micros(row.createdAt),
-      'updatedAt': _micros(row.updatedAt),
+      if (compareUpdated) 'updatedAt': _micros(row.updatedAt),
       'lastVersionPublishedAt': _micros(row.lastVersionPublishedAt),
       'latestVersion': row.latestVersion,
       'latestPublishedAt': _micros(row.latestPublishedAt),
@@ -82,7 +97,7 @@ Future<void> expectPackageInSqlMatchesDatastore(String package) async {
     },
     {
       'createdAt': _micros(p.created),
-      'updatedAt': _micros(p.updated),
+      if (compareUpdated) 'updatedAt': _micros(p.updated),
       'lastVersionPublishedAt': _micros(p.lastVersionPublished),
       'latestVersion': p.latestVersion,
       'latestPublishedAt': _micros(p.latestPublished),

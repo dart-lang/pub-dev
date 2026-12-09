@@ -161,12 +161,10 @@ class SecurityAdvisoryBackend {
     // SQL write fails, the next sync retries both. The SQL `latestAdvisoryAt`
     // is never moved backwards, and mirroring a package into SQL keeps the more
     // recent value.
-    final updatedAt = clock.now().toUtc();
-    final updatedPackageNames = await _updateDatastoreLatestAdvisory(
+    final affectedPackageNames = await _updateDatastoreLatestAdvisory(
       osv.id,
       packagesToRefresh,
       syncTime,
-      updatedAt,
     );
     final result = await _upsertAdvisory(
       osv,
@@ -175,12 +173,11 @@ class SecurityAdvisoryBackend {
       published: published,
       modified: modified,
       syncTime: syncTime,
-      updatedAt: updatedAt,
     );
 
     // Trigger package post-updates only after both writes, so that any
     // cache repopulation doesn't read stale data.
-    await _postUpdatePackages(updatedPackageNames);
+    await _postUpdatePackages(affectedPackageNames);
     return result;
   }
 
@@ -193,7 +190,6 @@ class SecurityAdvisoryBackend {
     required DateTime published,
     required DateTime modified,
     required DateTime syncTime,
-    required DateTime updatedAt,
   }) async {
     final id = osv.id;
     return await primaryDatabase.transactWithRetry(serializable: true, (
@@ -242,13 +238,7 @@ class SecurityAdvisoryBackend {
             .execute();
       }
 
-      await _updateSqlLatestAdvisory(
-        db,
-        id,
-        packagesToRefresh,
-        syncTime,
-        updatedAt,
-      );
+      await _updateSqlLatestAdvisory(db, id, packagesToRefresh, syncTime);
 
       return (await db.securityAdvisories.byKey(id).fetch())!;
     });
@@ -269,21 +259,16 @@ class SecurityAdvisoryBackend {
     );
   }
 
-  /// Sets `latestAdvisoryAt` and `updatedAt` on the SQL rows of
-  /// [packageNames] (at most [_maxAffectedPackages]), unless the stored `latestAdvisoryAt` is already at or
-  /// after [syncTime].
+  /// Sets `latestAdvisoryAt` on the SQL rows of [packageNames] (at most
+  /// [_maxAffectedPackages]), unless the stored value is already at or after
+  /// [syncTime].
   ///
-  /// The [updatedAt] must be the same value as the one set on the Datastore
-  /// entity by [_updateDatastoreLatestAdvisory].
-  ///
-  /// If a package mirror already copied the Datastore value, the row is left
-  /// as it is (it also carries the matching `updatedAt`).
+  /// The `updatedAt` column is intentionally left untouched.
   Future<void> _updateSqlLatestAdvisory(
     Database<PrimarySchema> db,
     String advisoryId,
     Iterable<String> packageNames,
     DateTime syncTime,
-    DateTime updatedAt,
   ) async {
     final names = packageNames.toSet();
     if (names.isEmpty) return;
@@ -301,30 +286,27 @@ class SecurityAdvisoryBackend {
               (p.latestAdvisoryAt.isNull() |
                   (p.latestAdvisoryAt.asNotNull() < toExpr(syncTime))),
         )
-        .update(
-          (p, set) => set(
-            latestAdvisoryAt: syncTime.asExpr,
-            updatedAt: updatedAt.asExpr,
-          ),
-        )
+        .update((p, set) => set(latestAdvisoryAt: syncTime.asExpr))
         .execute();
   }
 
   /// Sets the Datastore `latestAdvisory` on the [affectedPackageNames]
   /// affected by [advisoryId].
   ///
-  /// This is not mirrored into SQL: the caller updates the SQL rows right after,
-  /// with the same [updatedAt].
+  /// This is not mirrored into SQL: the caller updates the SQL rows right after.
+  /// `Package.updated` is advanced (never moved backwards), the SQL `updatedAt`
+  /// is not, see https://github.com/dart-lang/pub-dev/issues/9849.
   ///
   /// The value is never moved backwards: packages with a `latestAdvisory` at or
   /// after [syncTime] are left as they are.
   ///
-  /// Returns the names of the packages that were updated.
+  /// Returns the names of all the affected packages found in Datastore, also
+  /// those that were already up-to-date (e.g. when the same [syncTime] is used
+  /// for multiple advisories), so that their post-updates are triggered.
   Future<List<String>> _updateDatastoreLatestAdvisory(
     String advisoryId,
     Iterable<String> affectedPackageNames,
     DateTime syncTime,
-    DateTime updatedAt,
   ) async {
     final packageNames = affectedPackageNames.toSet().toList();
     if (packageNames.isEmpty) return const [];
@@ -346,14 +328,20 @@ class SecurityAdvisoryBackend {
                 p.latestAdvisory!.isBefore(syncTime),
           )
           .toList();
+      // TODO: SQL `updatedAt` is not bumped, see
+      //       https://github.com/dart-lang/pub-dev/issues/9849
+      final updatedAt = clock.now().toUtc();
       for (final pkg in updated) {
         pkg.latestAdvisory = syncTime;
-        pkg.updated = updatedAt;
+        // Keep `updated` monotonic.
+        if (pkg.updated == null || pkg.updated!.isBefore(updatedAt)) {
+          pkg.updated = updatedAt;
+        }
       }
       if (updated.isNotEmpty) {
         tx.queueMutations(inserts: updated);
       }
-      return updated.map((p) => p.name!).toList();
+      return packages.map((p) => p.name!).toList();
     });
   }
 
@@ -394,19 +382,17 @@ class SecurityAdvisoryBackend {
     // The Datastore is updated first: if the SQL transaction fails, the
     // advisory is still present in SQL, and the next sync retries both. The
     // affected packages are removed through the cascading foreign key.
-    final updatedAt = clock.now().toUtc();
     final packages = advisory.affectedPackages.toSet();
-    final updatedPackageNames = await _updateDatastoreLatestAdvisory(
+    final affectedPackageNames = await _updateDatastoreLatestAdvisory(
       id,
       packages,
       syncTime,
-      updatedAt,
     );
     await primaryDatabase.transactWithRetry(serializable: true, (db) async {
       await db.securityAdvisories.delete(id).execute();
-      await _updateSqlLatestAdvisory(db, id, packages, syncTime, updatedAt);
+      await _updateSqlLatestAdvisory(db, id, packages, syncTime);
     });
-    await _postUpdatePackages(updatedPackageNames);
+    await _postUpdatePackages(affectedPackageNames);
   }
 
   Future<List<Package>> _lookupAffectedPackages(

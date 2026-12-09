@@ -511,8 +511,14 @@ void main() {
 
       expect(oxygenPkg!.latestAdvisory, syncTime);
       expect(neonPkg!.latestAdvisory, isNull);
-      await expectPackageInSqlMatchesDatastore('oxygen');
-      await expectPackageInSqlMatchesDatastore('neon');
+      await expectPackageInSqlMatchesDatastore(
+        'oxygen',
+        datastoreUpdatedMayBeNewer: true,
+      );
+      await expectPackageInSqlMatchesDatastore(
+        'neon',
+        datastoreUpdatedMayBeNewer: true,
+      );
 
       final client = await createFakeAuthPubApiClient(
         email: adminAtPubDevEmail,
@@ -746,7 +752,10 @@ void main() {
           advisory!.advisoryId,
           clock.now(),
         );
-        await expectPackageInSqlMatchesDatastore('oxygen');
+        await expectPackageInSqlMatchesDatastore(
+          'oxygen',
+          datastoreUpdatedMayBeNewer: true,
+        );
 
         final row = await primaryDatabase.withRetry(
           (db) => db.securityAdvisories.byKey('123').fetch(),
