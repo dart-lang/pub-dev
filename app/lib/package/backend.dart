@@ -670,11 +670,21 @@ class PackageBackend {
   ///
   /// The likes count is set on insert only.
   ///
-  /// The existing row is overwritten only if it is not newer than [p]:
-  /// concurrent mirror calls may carry stale snapshots, and they must not
-  /// overwrite the newer state. The comparison is part of the upsert statement,
-  /// so it is atomic with the write.
+  /// The existing `latestAdvisoryAt` is kept if it is more recent than the one
+  /// of [p]. This needs a serializable transaction: concurrent advisory updates
+  /// of the same row make one side retry.
+  ///
+  /// The existing row is overwritten only if it is not newer than [p], so
+  /// concurrent mirror calls with stale snapshots don't overwrite newer state.
   Future<void> _upsertPackage(Database<PrimarySchema> db, Package p) async {
+    final existingAdvisoryAt =
+        (await db.packages.byKey(p.name!).fetch())?.latestAdvisoryAt;
+    final latestAdvisoryAt =
+        existingAdvisoryAt != null &&
+            (p.latestAdvisory == null ||
+                existingAdvisoryAt.isAfter(p.latestAdvisory!))
+        ? existingAdvisoryAt
+        : p.latestAdvisory;
     await db.packages
         .insertValue(
           name: p.name!,
@@ -702,7 +712,7 @@ class PackageBackend {
           publishingConfigJson: p.publishingConfig == null
               ? null
               : JsonValue(p.publishingConfig!.toJson()),
-          latestAdvisoryAt: p.latestAdvisory,
+          latestAdvisoryAt: latestAdvisoryAt,
         )
         .onConflict(.primaryKey)
         .update(
