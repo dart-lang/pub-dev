@@ -129,7 +129,10 @@ void main() {
 
       expect(pkg!.latestAdvisory, isNotNull);
       expect(pkg.latestAdvisory!.isAfter(beforeSyncTime), isTrue);
-      await expectPackageInSqlMatchesDatastore('oxygen');
+      await expectPackageInSqlMatchesDatastore(
+        'oxygen',
+        datastoreUpdatedMayBeNewer: true,
+      );
 
       final betweenSyncsTime = clock.now();
       expect(pkg.latestAdvisory!.isBefore(betweenSyncsTime), isTrue);
