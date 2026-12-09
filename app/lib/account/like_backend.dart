@@ -194,6 +194,7 @@ class LikeBackend {
     await purgeAccountCache(userId: toUserId);
   }
 
+  /// Adjusts `likesCount` of the SQL package row.
   Future<void> _updateLikesCount(
     Database<PrimarySchema> db,
     String package,
@@ -229,10 +230,13 @@ class LikeBackend {
     for (var attempt = 1; ; attempt++) {
       PackageLike? row;
       int? likesCount;
-      Package? updatedPackage;
       await withRetryTransaction(_db, (tx) async {
-        updatedPackage = null;
         row = await getPackageLikeStatus(userId, package);
+        // The entity is read before SQL: a concurrent copy update committed
+        // after this read conflicts with this transaction.
+        final current = await tx.lookupOrNull<Package>(
+          _db.emptyKey.append(Package, id: package),
+        );
         likesCount = await packageBackend.lookupLikesCount(package);
         final likeKey = _db.emptyKey
             .append(User, id: userId)
@@ -244,14 +248,10 @@ class LikeBackend {
         } else {
           inserts.add(_likeEntity(row!));
         }
-        final p = await _updatedPackageEntity(tx, package, likesCount);
+        final p = _withLikesCount(current, likesCount);
         if (p != null) inserts.add(p);
         tx.queueMutations(inserts: inserts, deletes: deletes);
-        updatedPackage = p;
       });
-      if (updatedPackage != null) {
-        await packageBackend.mirrorPackageToSql(updatedPackage!);
-      }
 
       final currentRow = await getPackageLikeStatus(userId, package);
       final currentCount = await packageBackend.lookupLikesCount(package);
@@ -276,20 +276,15 @@ class LikeBackend {
     ..created = row.createdAt
     ..packageName = row.package;
 
-  /// Returns the [Package] entity updated with [likesCount], or `null` if
+  /// Returns the [p] entity updated with the SQL [likesCount], or `null` if
   /// unchanged.
-  Future<Package?> _updatedPackageEntity(
-    TransactionWrapper tx,
-    String package,
-    int? likesCount,
-  ) async {
+  ///
+  /// The caller must read [p] in the Datastore transaction before reading the
+  /// SQL count, so that concurrent updates of the entity conflict.
+  Package? _withLikesCount(Package? p, int? likesCount) {
     if (likesCount == null) return null;
-    final p = await tx.lookupOrNull<Package>(
-      _db.emptyKey.append(Package, id: package),
-    );
     if (p == null || p.likes == likesCount) return null;
     p.likes = likesCount;
-    p.updated = clock.now().toUtc();
     return p;
   }
 
@@ -305,18 +300,21 @@ class LikeBackend {
     final current = await packageBackend.lookupPackage(package);
     if (current == null || current.likes == likesCount) return false;
 
-    Package? updatedPackage;
+    var changed = false;
     await withRetryTransaction(_db, (tx) async {
-      updatedPackage = await _updatedPackageEntity(
-        tx,
-        package,
+      changed = false;
+      final p = await tx.lookupOrNull<Package>(
+        _db.emptyKey.append(Package, id: package),
+      );
+      final updatedPackage = _withLikesCount(
+        p,
         await packageBackend.lookupLikesCount(package),
       );
-      if (updatedPackage != null) tx.queueMutations(inserts: [updatedPackage!]);
+      if (updatedPackage == null) return;
+      tx.queueMutations(inserts: [updatedPackage]);
+      changed = true;
     });
-    if (updatedPackage == null) return false;
-    await packageBackend.mirrorPackageToSql(updatedPackage!);
-    return true;
+    return changed;
   }
 
   /// Recalculates `packages.likesCount` from the like rows and syncs the

@@ -882,28 +882,18 @@ class IntegrityChecker extends _BaseIntegrityChecker {
       yield 'Package "$package" has like count difference in SQL: observed: $counted != stored: $updatedStored.';
     }
 
-    // The Datastore copy is a mirror of the SQL state.
-    final allPackages = <String>{..._packageLikes.keys, ...counts.keys};
-    for (final package in allPackages) {
-      final counted = counts[package] ?? 0;
-      final originalStored = _packageLikes[package] ?? 0;
-      if (counted == originalStored) {
-        continue;
-      }
-
+    // The Datastore `likes` is a mirror of the SQL `likesCount`.
+    for (final (package, sqlStored) in sqlLikes) {
+      final originalMirrored = _packageLikes[package];
+      if (originalMirrored == null || originalMirrored == sqlStored) continue;
+      final sqlCount = await packageBackend.lookupLikesCount(package);
+      if (sqlCount == null) continue;
       final p = await packageBackend.lookupPackage(package);
-      if (p == null) {
-        continue;
-      }
-      final updatedStored = p.likes;
-      if (counted == updatedStored) {
-        continue;
-      }
-      if (_isLikeDiffTolerable(counted, updatedStored)) {
-        continue;
-      }
-
-      yield 'Package "$package" has like count difference: observed: $counted != stored: $updatedStored.';
+      if (p == null) continue;
+      final mirrored = p.likes;
+      if (sqlCount == mirrored) continue;
+      if (_isLikeDiffTolerable(sqlCount, mirrored)) continue;
+      yield 'Package "$package" has like count difference in the Datastore mirror: SQL: $sqlCount != Datastore: $mirrored.';
     }
   }
 

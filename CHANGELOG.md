@@ -5,6 +5,7 @@ AppEngine version, listed here to ease deployment and troubleshooting.
  * Bump runtimeVersion to `2026.12.09`.
  * Upgrade dependencies (inc. `postgres` and `ulid`).
  * Note: reverted `SERIALIZABLE` transaction isolation level to a selected few operations, excluding tasks among others.
+ * Note: `Package.likesCount` is SQL-first; the Datastore `likes` is a forward-only mirror, no longer written back into SQL (likes temporarily stop bumping `updated`/`updatedAt`).
 
 ## `20261208t135900-all`
  * Bump runtimeVersion to `2026.12.08`.
