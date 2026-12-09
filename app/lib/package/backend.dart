@@ -863,10 +863,10 @@ class PackageBackend {
               .map((a) => a.key)
               .toList();
       final keys = [...versions, ...infos, ...assets];
-      for (var i = 0; i < keys.length; i += _mirrorChunkSize) {
+      for (var i = 0; i < keys.length; i += _deleteChunkSize) {
         await withRetryTransaction(db, (tx) async {
           tx.queueMutations(
-            deletes: keys.skip(i).take(_mirrorChunkSize).toList(),
+            deletes: keys.skip(i).take(_deleteChunkSize).toList(),
           );
         });
       }
@@ -3623,4 +3623,5 @@ enum ContentMatchStatus { missing, different, same }
 /// (isRetracted, isModerated, isAdminDeleted) of a version row.
 typedef _VersionFlags = (bool, bool, bool);
 
-const _mirrorChunkSize = 20;
+const _mirrorChunkSize = 5;
+const _deleteChunkSize = 100;
