@@ -33,9 +33,7 @@ able to claim it.
     );
     final emails = options['emails']?.split(',');
 
-    // Admin action: double-check Datastore, in case the SQL mirror is behind.
-    if (await packageBackend.packageExists(package!) ||
-        await packageBackend.lookupPackage(package) != null) {
+    if (await packageBackend.packageExists(package!)) {
       throw InvalidInputException('Package `$package` exists.');
     }
     final tombstone = await packageBackend.lookupPackageTombstone(package);

@@ -24,10 +24,10 @@ final RegExp runtimeVersionPattern = RegExp(r'^\d{4}\.\d{2}\.\d{2}$');
 /// when the version switch happens.
 const _acceptedRuntimeVersions = <String>[
   // The current [runtimeVersion].
-  '2026.12.09',
+  '2026.12.10',
   // Fallback runtime versions.
+  '2026.12.09',
   '2026.12.02',
-  '2026.11.26',
 ];
 
 /// Sets the current runtime versions.

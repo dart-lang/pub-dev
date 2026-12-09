@@ -5,16 +5,14 @@
 import 'package:_pub_shared/utils/sdk_version_cache.dart';
 import 'package:clock/clock.dart';
 
+import '../../database/database.dart';
 import '../../package/backend.dart';
 import '../../package/models.dart';
 import '../../scorecard/backend.dart';
-import '../../shared/datastore.dart';
 import '../../shared/utils.dart' show canonicalizeVersion;
 import '../../shared/versions.dart';
-
 import '../backend.dart';
 import '../models.dart';
-
 import 'actions.dart';
 
 final moderatePackageVersion = AdminAction(
@@ -48,7 +46,7 @@ Set the moderated flag on a package version (updating the flag and the timestamp
       package,
       version,
       state: state,
-      whenUpdating: (tx, v, valueToSet) async {
+      whenUpdating: (v, valueToSet) async {
         v.updateIsModerated(isModerated: valueToSet);
       },
       valueFn: (v) => {
@@ -81,11 +79,7 @@ Future<Map<String, dynamic>> adminMarkPackageVersionVisibility(
   required String? state,
 
   /// The updates to apply during the transaction.
-  required Future<void> Function(
-    TransactionWrapper tx,
-    PackageVersion v,
-    bool valueToSet,
-  )
+  required Future<void> Function(PackageVersion v, bool valueToSet)
   whenUpdating,
 
   /// The debug information to return.
@@ -114,15 +108,15 @@ Future<Map<String, dynamic>> adminMarkPackageVersionVisibility(
       break;
   }
 
-  final p = await packageBackend.lookupPackage(package!);
-  if (p == null) {
+  if (!await packageBackend.packageExists(package!)) {
     throw NotFoundException.resource(package);
   }
   final canonicalVersion = canonicalizeVersion(version!);
   final pv = canonicalVersion == null
       ? null
-      : await dbService.lookupOrNull<PackageVersion>(
-          p.key.append(PackageVersion, id: canonicalVersion),
+      : await primaryDatabase.withRetry(
+          (db) =>
+              packageBackend.lookupVersionDraft(db, package, canonicalVersion),
         );
   if (pv == null) {
     throw NotFoundException.resource('$package $version');
@@ -136,15 +130,26 @@ Future<Map<String, dynamic>> adminMarkPackageVersionVisibility(
     final currentFlutterSdk = await getCachedFlutterSdkVersion(
       lastKnownStable: toolStableFlutterSdkVersion,
     );
-    Package? updatedPackage;
-    pv2 = await withRetryTransaction(dbService, (tx) async {
-      final v = await tx.lookupValue<PackageVersion>(pv.key);
-      await whenUpdating(tx, v, valueToSet!);
-      tx.insert(v);
+    pv2 = await primaryDatabase.transactWithRetry(serializable: true, (
+      db,
+    ) async {
+      final v = await packageBackend.lookupVersionDraft(
+        db,
+        package,
+        canonicalVersion!,
+      );
+      if (v == null) {
+        throw NotFoundException.resource('$package $version');
+      }
+      await whenUpdating(v, valueToSet!);
+      await packageBackend.writeVersionDraft(db, v);
 
       // Update references to latest versions.
-      final pkg = await tx.lookupValue<Package>(p.key);
-      final versions = await tx.query<PackageVersion>(pkg.key).run().toList();
+      final pkg = await packageBackend.lookupPackageDraft(db, package);
+      if (pkg == null) {
+        throw NotFoundException.resource(package);
+      }
+      final versions = await packageBackend.listVersionDrafts(db, package);
       pkg.updateVersions(
         versions,
         dartSdkVersion: currentDartSdk.semanticVersion,
@@ -155,12 +160,14 @@ Future<Map<String, dynamic>> adminMarkPackageVersionVisibility(
         throw InvalidInputException('xx');
       }
       pkg.updated = clock.now().toUtc();
-      tx.insert(pkg);
-      updatedPackage = pkg;
+      await packageBackend.writePackageDraft(db, pkg);
 
       return v;
     });
-    await packageBackend.mirrorPackageToSql(updatedPackage!, versions: [pv2!]);
+    await packageBackend.mirrorPackageToDatastore(
+      package,
+      versions: [canonicalVersion!],
+    );
     await afterUpdate?.call(valueToSet);
 
     await triggerPackagePostUpdates(package, exportForceDelete: true).future;
@@ -169,7 +176,7 @@ Future<Map<String, dynamic>> adminMarkPackageVersionVisibility(
   }
 
   return {
-    'package': p.name,
+    'package': package,
     'version': pv.version,
     'before': valueFn(pv),
     if (pv2 != null) 'after': valueFn(pv2),

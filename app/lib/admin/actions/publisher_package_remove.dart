@@ -4,13 +4,12 @@
 
 import 'package:clock/clock.dart';
 import 'package:pub_dev/admin/actions/actions.dart';
+import 'package:pub_dev/database/database.dart';
 
 import '../../audit/backend.dart';
 import '../../audit/models.dart';
 import '../../package/backend.dart';
-import '../../package/models.dart';
 import '../../publisher/backend.dart';
-import '../../shared/datastore.dart';
 
 final publisherPackageRemove = AdminAction(
   name: 'publisher-package-remove',
@@ -38,7 +37,10 @@ If the publisher has no members, the package will end up without uploaders.
     if (packageName == null) {
       throw InvalidInputException('The argument package must be given');
     }
-    final package = (await packageBackend.lookupPackage(packageName))!;
+    final package = await packageBackend.lookupPackageRow(packageName);
+    if (package == null) {
+      throw NotFoundException.resource(packageName);
+    }
     final currentPublisherId = package.publisherId;
     if (currentPublisherId == null) {
       throw NotAcceptableException(
@@ -52,17 +54,18 @@ If the publisher has no members, the package will end up without uploaders.
       package: packageName,
       fromPublisherId: currentPublisherId,
     );
-    final updated = await withRetryTransaction(dbService, (tx) async {
-      final pkg = await tx.lookupValue<Package>(package.key);
+    await primaryDatabase.transactWithRetry(serializable: true, (db) async {
+      final pkg = await packageBackend.lookupPackageDraft(db, packageName);
+      if (pkg == null) {
+        throw NotFoundException.resource(packageName);
+      }
       pkg.publisherId = null;
       pkg.uploaders = currentPublisherMembers.map((e) => e.userId).toList();
       pkg.updated = clock.now().toUtc();
-      tx.insert(pkg);
-      tx.insert(auditLogRecord);
-      return pkg;
+      await packageBackend.writePackageDraft(db, pkg);
+      await auditBackend.upsertIntoSql(db, auditLogRecord);
     });
-    await auditBackend.migrateToSql(auditLogRecord);
-    await packageBackend.mirrorPackageToSql(updated);
+    await packageBackend.mirrorPackageToDatastore(packageName);
     triggerPackagePostUpdates(
       packageName,
       skipReanalysis: true,

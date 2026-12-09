@@ -4,11 +4,9 @@
 
 import 'package:pub_dev/account/agent.dart';
 import 'package:pub_dev/admin/actions/actions.dart';
-import '../../audit/backend.dart';
-import '../../audit/models.dart';
+import 'package:pub_dev/database/database.dart';
+
 import '../../package/backend.dart';
-import '../../package/models.dart';
-import '../../shared/datastore.dart';
 
 final packageVersionRetraction = AdminAction(
   name: 'package-version-retraction',
@@ -43,8 +41,7 @@ value of `set-retracted`, which should either be `true` or `false`.
       _ => throw InvalidInputException('Invalid --set-retracted'),
     };
 
-    final pkg = await packageBackend.lookupPackage(packageName);
-    if (pkg == null) {
+    if (!await packageBackend.packageExists(packageName)) {
       throw NotFoundException.resource(packageName);
     }
 
@@ -64,13 +61,20 @@ value of `set-retracted`, which should either be `true` or `false`.
       return {'before': before};
     }
 
-    final versionKey = pkg.key.append(PackageVersion, id: version);
-    AuditLogRecord? auditLogRecord;
-    Package? updatedPackage;
-    PackageVersion? updatedVersion;
-    final after = await withRetryTransaction(dbService, (tx) async {
-      final p = await tx.lookupValue<Package>(pkg.key);
-      final pv = await tx.lookupOrNull<PackageVersion>(versionKey);
+    var changed = false;
+    final after = await primaryDatabase.transactWithRetry(serializable: true, (
+      db,
+    ) async {
+      changed = false;
+      final p = await packageBackend.lookupPackageDraft(db, packageName);
+      if (p == null) {
+        throw NotFoundException.resource(packageName);
+      }
+      final pv = await packageBackend.lookupVersionDraft(
+        db,
+        packageName,
+        packageVersion.version,
+      );
       if (pv == null) {
         throw NotFoundException.resource(version);
       }
@@ -79,15 +83,14 @@ value of `set-retracted`, which should either be `true` or `false`.
       }
 
       if (isRetracted != pv.isRetracted) {
-        auditLogRecord = await packageBackend.doUpdateRetractedStatus(
+        await packageBackend.doUpdateRetractedStatus(
+          db,
           SupportAgent(),
-          tx,
           p,
           pv,
           isRetracted,
         );
-        updatedPackage = p;
-        updatedVersion = pv;
+        changed = true;
       }
       return {
         'package': pv.package,
@@ -95,13 +98,10 @@ value of `set-retracted`, which should either be `true` or `false`.
         'isRetracted': pv.isRetracted,
       };
     });
-    if (auditLogRecord != null) {
-      await auditBackend.migrateToSql(auditLogRecord!);
-    }
-    if (updatedPackage != null) {
-      await packageBackend.mirrorPackageToSql(
-        updatedPackage!,
-        versions: [updatedVersion!],
+    if (changed) {
+      await packageBackend.mirrorPackageToDatastore(
+        packageName,
+        versions: [packageVersion.version],
       );
     }
     triggerPackagePostUpdates(packageName);

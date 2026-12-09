@@ -217,13 +217,13 @@ void main() {
         final consentId = await inviteUploader();
 
         // remove original admin
-        final package = await packageBackend.lookupPackage('oxygen');
         await withFakeAuthRequestContext('other@pub.dev', () async {
           final agent = await requireAuthenticatedWebUser();
-          package!.uploaders = [agent.userId];
+          await packageBackend.updatePackageDraft('oxygen', (p) {
+            p.uploaders = [agent.userId];
+            return true;
+          });
         });
-        await dbService.commit(inserts: [package!]);
-        await packageBackend.mirrorPackageToSql(package);
 
         final client = await createFakeAuthPubApiClient(
           email: userAtPubDevEmail,

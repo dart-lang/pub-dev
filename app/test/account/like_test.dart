@@ -149,25 +149,17 @@ void main() {
     testWithProfile(
       'Like keeps the concurrent Package changes in SQL',
       fn: () async {
-        // A concurrent operation committed the Package in Datastore, but its
-        // SQL mirror is not applied yet.
-        await withRetryTransaction(dbService, (tx) async {
-          final p = await tx.lookupValue<Package>(
-            dbService.emptyKey.append(Package, id: pkg1),
-          );
+        // A concurrent operation changed the Package.
+        await packageBackend.updatePackageDraft(pkg1, (p) {
           p.isDiscontinued = true;
-          p.updated = clock.now().toUtc();
-          tx.insert(p);
+          return true;
         });
-        final stale = (await packageBackend.lookupPackage(pkg1))!;
 
         final client = await createFakeAuthPubApiClient(
           email: userAtPubDevEmail,
         );
         await client.likePackage(pkg1);
 
-        // The late mirror of the older snapshot must not matter.
-        await packageBackend.mirrorPackageToSql(stale);
         await expectPackageInSqlMatchesDatastore(pkg1);
         final row = await primaryDatabase.withRetry(
           (db) => db.packages.byKey(pkg1).fetch(),
@@ -245,7 +237,6 @@ void main() {
         await withRetryTransaction(dbService, (tx) async {
           tx.insert(stale);
         });
-        await packageBackend.mirrorPackageToSql(stale);
         // SQL keeps its likes count, Datastore holds the stale one.
         expect(await packageBackend.lookupLikesCount(pkg1), 1);
         expect((await packageBackend.lookupPackage(pkg1))!.likes, 0);

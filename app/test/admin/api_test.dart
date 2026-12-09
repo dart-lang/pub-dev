@@ -966,9 +966,10 @@ void main() {
               () => requireAuthenticatedWebUser(),
             );
 
-            final pkg = await packageBackend.lookupPackage('oxygen');
-            pkg!.uploaders = [userAtPubDev.userId, someUser.userId];
-            await dbService.commit(inserts: [pkg]);
+            await packageBackend.updatePackageDraft('oxygen', (p) {
+              p.uploaders = [userAtPubDev.userId, someUser.userId];
+              return true;
+            });
 
             final client = createPubApiClient(authToken: siteAdminToken);
             final rs = await client.adminRemovePackageUploader(

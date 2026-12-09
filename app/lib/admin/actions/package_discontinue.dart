@@ -3,9 +3,8 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:clock/clock.dart';
+import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/package/backend.dart';
-import 'package:pub_dev/package/models.dart';
-import 'package:pub_dev/shared/datastore.dart';
 
 import 'actions.dart';
 
@@ -31,31 +30,31 @@ Sets the `Package.isDiscontinued` and `Package.replacedBy` properties.
     InvalidInputException.checkAnyOf(value, 'value', ['true', 'false']);
     final valueToSet = value == 'true';
 
-    final p = await packageBackend.lookupPackage(package!);
-    if (p == null) {
+    if (!await packageBackend.packageExists(package!)) {
       throw NotFoundException.resource(package);
     }
 
     final replacedBy = options['replaced-by'];
     if (replacedBy != null) {
-      final rp = await packageBackend.lookupPackage(replacedBy);
-      if (rp == null) {
+      if (!await packageBackend.packageExists(replacedBy)) {
         throw NotFoundException('Replacing package "$replacedBy" not found.');
       }
     }
 
-    final info = await withRetryTransaction(dbService, (tx) async {
-      final pkg = await tx.lookupOrNull<Package>(p.key);
+    final info = await primaryDatabase.transactWithRetry(serializable: true, (
+      db,
+    ) async {
+      final pkg = await packageBackend.lookupPackageDraft(db, package);
       if (pkg == null) {
         throw NotFoundException.resource(package);
       }
       pkg.isDiscontinued = valueToSet;
       pkg.replacedBy = valueToSet ? replacedBy : null;
       pkg.updated = clock.now().toUtc();
-      tx.insert(pkg);
+      await packageBackend.writePackageDraft(db, pkg);
       return pkg;
     });
-    await packageBackend.mirrorPackageToSql(info);
+    await packageBackend.mirrorPackageToDatastore(package);
 
     return {
       'package': {

@@ -4,10 +4,10 @@
 
 import '../../admin/backend.dart';
 import '../../admin/models.dart';
+import '../../database/database.dart';
 import '../../package/backend.dart';
 import '../../package/models.dart';
 import '../../scorecard/backend.dart';
-import '../../shared/datastore.dart';
 import 'actions.dart';
 
 final moderatePackage = AdminAction(
@@ -41,7 +41,7 @@ Note: the action may take a longer time to complete as the public archive bucket
     final result = await adminMarkPackageVisibility(
       package,
       state: state,
-      whenUpdating: (tx, p, valueToSet) async {
+      whenUpdating: (p, valueToSet) async {
         p.updateIsModerated(isModerated: valueToSet);
       },
       valueFn: (p) => {
@@ -73,12 +73,7 @@ Future<Map<String, dynamic>> adminMarkPackageVisibility(
   required String? state,
 
   /// The updates to apply during the transaction.
-  required Future<void> Function(
-    TransactionWrapper tx,
-    Package v,
-    bool valueToSet,
-  )
-  whenUpdating,
+  required Future<void> Function(Package v, bool valueToSet) whenUpdating,
 
   /// The debug information to return.
   required Map Function(Package v) valueFn,
@@ -102,25 +97,32 @@ Future<Map<String, dynamic>> adminMarkPackageVisibility(
       break;
   }
 
-  final p = await packageBackend.lookupPackage(package!);
+  final p = await primaryDatabase.withRetry(
+    (db) => packageBackend.lookupPackageDraft(db, package!),
+  );
   if (p == null) {
-    throw NotFoundException.resource(package);
+    throw NotFoundException.resource(package!);
   }
 
   Package? p2;
   if (valueToSet != null) {
-    p2 = await withRetryTransaction(dbService, (tx) async {
-      final pkg = await tx.lookupValue<Package>(p.key);
-      await whenUpdating(tx, pkg, valueToSet!);
-      tx.insert(pkg);
+    p2 = await primaryDatabase.transactWithRetry(serializable: true, (
+      db,
+    ) async {
+      final pkg = await packageBackend.lookupPackageDraft(db, package!);
+      if (pkg == null) {
+        throw NotFoundException.resource(package);
+      }
+      await whenUpdating(pkg, valueToSet!);
+      await packageBackend.writePackageDraft(db, pkg);
       return pkg;
     });
-    await packageBackend.mirrorPackageToSql(p2!);
+    await packageBackend.mirrorPackageToDatastore(package!);
     await afterUpdate?.call(valueToSet);
 
     await triggerPackagePostUpdates(package, exportForceDelete: true).future;
 
-    await purgeScorecardData(package, p2.latestVersion!, isLatest: true);
+    await purgeScorecardData(package, p2!.latestVersion!, isLatest: true);
   }
 
   return {

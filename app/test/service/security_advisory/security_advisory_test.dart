@@ -883,27 +883,25 @@ void main() {
     );
 
     testWithProfile(
-      'mirrorPackageToSql keeps a newer SQL latestAdvisoryAt',
+      'writing a package draft keeps a newer SQL latestAdvisoryAt',
       fn: () async {
         final syncTime = clock.now();
         await securityAdvisoryBackend.ingestSecurityAdvisory(
           testOsv('123'),
           syncTime,
         );
-        // `mirrorPackageToSql` re-reads the entity from Datastore, so the stale
-        // state must be committed there. The `isDiscontinued` toggle verifies
-        // that the upsert did run and only the advisory timestamp was kept.
+        // `isDiscontinued` verifies that the upsert did run, while the
+        // advisory timestamp was kept.
         final staleAdvisoryAts = [
           syncTime.subtract(const Duration(hours: 1)),
           null,
         ];
         for (final (i, staleAt) in staleAdvisoryAts.indexed) {
-          final stale = (await packageBackend.lookupPackage('oxygen'))!;
-          stale.latestAdvisory = staleAt;
-          stale.isDiscontinued = i.isEven;
-          stale.updated = clock.now().toUtc();
-          await dbService.commit(inserts: [stale]);
-          await packageBackend.mirrorPackageToSql(stale);
+          await packageBackend.updatePackageDraft('oxygen', (p) {
+            p.latestAdvisory = staleAt;
+            p.isDiscontinued = i.isEven;
+            return true;
+          });
 
           final row = (await primaryDatabase.withRetry(
             (db) => db.packages.byKey('oxygen').fetch(),

@@ -2,7 +2,6 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:_pub_shared/data/account_api.dart';
@@ -19,7 +18,6 @@ import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/fake/backend/fake_pub_worker.dart';
 import 'package:pub_dev/package/backend.dart';
-import 'package:pub_dev/package/model_properties.dart';
 import 'package:pub_dev/package/models.dart';
 import 'package:pub_dev/scorecard/backend.dart';
 import 'package:pub_dev/search/backend.dart';
@@ -507,192 +505,45 @@ void main() {
           return rows.map((a) => a.version).toSet();
         }
 
-        // the upload has already mirrored the assets, remove them to exercise
-        // the backfill
         expect(await sqlAssetVersions(), containsAll(['1.0.0', '1.2.0']));
-        await packageBackend.deletePackageVersionAssetsFromSql('oxygen');
-        expect(await sqlAssetVersions(), isEmpty);
+        await expectPackageInSqlMatchesDatastore('oxygen');
 
-        expect(
-          await packageBackend.backfillPackageVersionAssetsSqlFromDatastore(),
-          greaterThan(0),
-        );
-        expect(await sqlAssetVersions(), containsAll(['1.0.0', '1.2.0']));
-        expect(
-          await packageBackend.backfillPackageVersionAssetsSqlFromDatastore(),
-          0,
-        );
-
-        // stale rows are refreshed (and NUL bytes are stripped for Postgres)
+        // the backfill restores the Datastore entities
+        expect(await packageBackend.backfillDatastoreFromSql(), 0);
         final oxygenReadmeKey = dbService.emptyKey.append(
           PackageVersionAsset,
           id: 'oxygen/1.2.0/readme',
         );
-        final oxygenReadme = await dbService.lookupValue<PackageVersionAsset>(
+        await dbService.commit(deletes: [oxygenReadmeKey]);
+        expect(await packageBackend.backfillDatastoreFromSql(), 1);
+        final restoredReadme = await dbService.lookupValue<PackageVersionAsset>(
           oxygenReadmeKey,
         );
-        oxygenReadme.textContent = 'before\u0000after';
-        oxygenReadme.updated = clock.now().toUtc();
-        await dbService.commit(inserts: [oxygenReadme]);
-        expect(
-          await packageBackend.backfillPackageVersionAssetsSqlFromDatastore(),
-          1,
-        );
-        final refreshedReadme = await primaryDatabase.withRetry(
-          (db) => db.packageVersionAssets
-              .byKey('oxygen', '1.2.0', 'readme')
-              .fetch(),
-        );
-        expect(refreshedReadme?.textContent, 'beforeafter');
+        expect(restoredReadme.textContent, isNotEmpty);
+        expect(await packageBackend.backfillDatastoreFromSql(), 0);
 
-        // rows without a Datastore entity are removed
-        await primaryDatabase.withRetry(
-          (db) => db.packageVersionAssets
-              .insertValue(
-                package: 'oxygen',
-                version: '1.2.0',
-                kind: 'orphan',
-                updatedAt: DateTime.utc(2000, 1, 1),
-                path: 'README.md',
-                textContent: 'orphan',
-              )
-              .execute(),
-        );
-        expect(
-          await packageBackend.backfillPackageVersionAssetsSqlFromDatastore(),
-          1,
-        );
-        expect(
-          await primaryDatabase.withRetry(
-            (db) => db.packageVersionAssets
-                .byKey('oxygen', '1.2.0', 'orphan')
-                .fetch(),
-          ),
-          isNull,
-        );
-
-        // the upload has already mirrored the package and its versions, remove
-        // them to exercise the backfill
-        await expectPackageInSqlMatchesDatastore('oxygen');
-        await packageBackend.deletePackageFromSql('oxygen');
-        expect(
-          await packageBackend.backfillPackagesSqlFromDatastore(),
-          greaterThan(0),
-        );
-        await expectPackageInSqlMatchesDatastore('oxygen');
-        expect(await packageBackend.backfillPackagesSqlFromDatastore(), 0);
-
-        // deleting the package cascaded to its assets, restore them
-        expect(await sqlAssetVersions(), isEmpty);
-        expect(
-          await packageBackend.backfillPackageVersionAssetsSqlFromDatastore(),
-          greaterThan(0),
-        );
-        expect(await sqlAssetVersions(), containsAll(['1.0.0', '1.2.0']));
-
-        // stale rows are refreshed, and their versions reconciled
-        await primaryDatabase.withRetry(
-          (db) => db.packages
-              .where((p) => p.name.equalsValue('oxygen'))
-              .update(
-                (p, set) => set(updatedAt: toExpr(DateTime.utc(2000, 1, 1))),
-              )
-              .execute(),
-        );
-        await primaryDatabase.withRetry(
-          (db) => db.packageVersions
-              .insertValue(
-                package: 'oxygen',
-                version: '9.9.9',
-                createdAt: DateTime.utc(2000, 1, 1),
-                pubspecJson: JsonValue({}),
-                librariesJson: JsonValue([]),
-                uploader: 'orphan',
-                isRetracted: false,
-                isModerated: false,
-                isAdminDeleted: false,
-              )
-              .execute(),
-        );
-        expect(await packageBackend.backfillPackagesSqlFromDatastore(), 1);
+        // diverged Datastore state is overwritten
+        final oxygen = (await packageBackend.lookupPackage('oxygen'))!;
+        oxygen.isDiscontinued = true;
+        oxygen.updated = clock.now().toUtc().add(const Duration(seconds: 1));
+        await dbService.commit(inserts: [oxygen]);
+        final oxygenV = (await packageBackend.datastoreVersionsOfPackage(
+          'oxygen',
+        )).firstWhere((v) => v.version == '1.2.0');
+        oxygenV.isRetracted = true;
+        await dbService.commit(inserts: [oxygenV]);
+        expect(await packageBackend.backfillDatastoreFromSql(), 1);
         await expectPackageInSqlMatchesDatastore('oxygen');
 
-        // NUL characters are stripped from the pubspec for Postgres
-        Future<void> updatePubspec(
-          Map<String, dynamic> Function(Map<String, dynamic>) fn,
-        ) async {
-          final pkgKey = dbService.emptyKey.append(Package, id: 'oxygen');
-          final pvKey = pkgKey.append(PackageVersion, id: '1.2.0');
-          final [p as Package, pv as PackageVersion] = await dbService.lookup([
-            pkgKey,
-            pvKey,
-          ]);
-          pv.pubspec = Pubspec(
-            json.encode(
-              fn(json.decode(pv.pubspec!.jsonString) as Map<String, dynamic>),
-            ),
-          );
-          p.updated = clock.now().toUtc();
-          await dbService.commit(inserts: [p, pv]);
-        }
-
-        final originalPubspec = json.decode(
-          (await packageBackend.lookupPackageVersion(
-            'oxygen',
-            '1.2.0',
-          ))!.pubspec.jsonString,
-        );
-        await updatePubspec((m) => {...m, 'description': 'before\u0000after'});
-        expect(await packageBackend.backfillPackagesSqlFromDatastore(), 1);
-        final nulRow = await primaryDatabase.withRetry(
-          (db) => db.packageVersions.byKey('oxygen', '1.2.0').fetch(),
-        );
-        expect(
-          (nulRow!.pubspecJson.value as Map)['description'],
-          'beforeafter',
-        );
-        await updatePubspec((_) => originalPubspec as Map<String, dynamic>);
-        expect(await packageBackend.backfillPackagesSqlFromDatastore(), 1);
-        await expectPackageInSqlMatchesDatastore('oxygen');
-
-        // rows without a Datastore entity are removed
-        await primaryDatabase.withRetry(
-          (db) => db.packages
-              .insertValue(
-                name: 'orphan',
-                createdAt: DateTime.utc(2000, 1, 1),
-                updatedAt: DateTime.utc(2000, 1, 1),
-                lastVersionPublishedAt: DateTime.utc(2000, 1, 1),
-                latestVersion: '1.0.0',
-                versionsCount: 1,
-                likesCount: 0,
-                isDiscontinued: false,
-                isUnlisted: false,
-                isModerated: false,
-                isAdminDeleted: false,
-                assignedTagsJson: JsonValue([]),
-                deletedVersionsJson: JsonValue([]),
-              )
-              .execute(),
-        );
-        final someUser = (await primaryDatabase.withRetry(
-          (db) => db.users.limit(1).fetch(),
-        )).single;
-        await primaryDatabase.withRetry(
-          (db) => db.packageUploaders
-              .insertValue(package: 'orphan', userId: someUser.userId)
-              .execute(),
-        );
-        expect(await packageBackend.backfillPackagesSqlFromDatastore(), 1);
+        // orphaned Datastore entities are removed
+        final orphan = (await packageBackend.lookupPackage('oxygen'))!
+          ..id = 'orphan'
+          ..name = 'orphan'
+          ..parentKey = dbService.emptyKey;
+        await dbService.commit(inserts: [orphan]);
+        expect(await packageBackend.backfillDatastoreFromSql(), 1);
+        expect(await packageBackend.lookupPackage('orphan'), isNull);
         await expectPackageInSqlMatchesDatastore('orphan');
-        expect(
-          await primaryDatabase.withRetry(
-            (db) => db.packageUploaders
-                .where((u) => u.package.equalsValue('orphan'))
-                .fetch(),
-          ),
-          isEmpty,
-        );
 
         // delete old version
         await accountBackend.withBearerToken(siteAdminToken, () async {

@@ -3,11 +3,10 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:clock/clock.dart';
+import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/package/backend.dart';
-import 'package:pub_dev/package/models.dart';
 import 'package:pub_dev/publisher/backend.dart';
-import 'package:pub_dev/shared/datastore.dart';
 
 import 'actions.dart';
 
@@ -30,7 +29,7 @@ final packagePublisherSet = AdminAction(
       throw InvalidInputException('Missing --publisher argument.');
     }
 
-    final package = await packageBackend.lookupPackage(packageName);
+    final package = await packageBackend.lookupPackageRow(packageName);
     if (package == null) {
       throw NotFoundException.resource(packageName);
     }
@@ -42,14 +41,16 @@ final packagePublisherSet = AdminAction(
     }
     final currentPublisherId = package.publisherId;
     if (currentPublisherId != publisherId) {
-      final updated = await withRetryTransaction(dbService, (tx) async {
-        final pkg = await tx.lookupValue<Package>(package.key);
+      await primaryDatabase.transactWithRetry(serializable: true, (db) async {
+        final pkg = await packageBackend.lookupPackageDraft(db, packageName);
+        if (pkg == null) {
+          throw NotFoundException.resource(packageName);
+        }
         pkg.publisherId = publisherId;
         pkg.updated = clock.now().toUtc();
-        tx.insert(pkg);
-        return pkg;
+        await packageBackend.writePackageDraft(db, pkg);
       });
-      await packageBackend.mirrorPackageToSql(updated);
+      await packageBackend.mirrorPackageToDatastore(packageName);
       await purgePublisherCache(publisherId);
       triggerPackagePostUpdates(
         packageName,
@@ -61,7 +62,7 @@ final packagePublisherSet = AdminAction(
       }
     }
 
-    final pkg = await packageBackend.lookupPackage(packageName);
+    final pkg = await packageBackend.lookupPackageRow(packageName);
     return {
       'before': {'publisherId': currentPublisherId},
       'after': {'publisherId': pkg!.publisherId},

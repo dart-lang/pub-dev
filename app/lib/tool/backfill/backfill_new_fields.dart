@@ -25,13 +25,11 @@ Future<void> backfillNewFields() async {
   _logger.info('Backfilling publishers and publisher members...');
   await publisherBackend.syncPublishersToDatastore();
 
-  // NOTE: Keep this around until Package and PackageVersion are migrated to use SQL.
-  _logger.info('Backfilling packages and package versions...');
-  await packageBackend.backfillPackagesSqlFromDatastore();
-
-  // NOTE: Keep this around until PackageVersionAsset is migrated to use SQL.
-  _logger.info('Backfilling package version assets...');
-  await packageBackend.backfillPackageVersionAssetsSqlFromDatastore();
+  // NOTE: Keep this around until the Package Datastore copies are removed.
+  _logger.info(
+    'Backfilling packages, package versions and assets in Datastore...',
+  );
+  await packageBackend.backfillDatastoreFromSql();
 
   // NOTE: Keep this around until the Like Datastore copy is removed.
   _logger.info('Backfilling package likes in Datastore...');

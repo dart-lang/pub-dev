@@ -4,10 +4,9 @@
 
 import 'package:clock/clock.dart';
 import 'package:pub_dev/admin/actions/actions.dart';
+import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/package/backend.dart';
-import 'package:pub_dev/package/models.dart';
-import 'package:pub_dev/shared/datastore.dart';
 
 final mergePackageTombstoneIntoExisting = AdminAction(
   name: 'merge-package-tombstone-into-existing',
@@ -44,14 +43,16 @@ Fails if that package has no existing Package entity.
     );
     final tombstoneVersions = tombstone!.versions;
 
-    final updated = await withRetryTransaction(dbService, (tx) async {
+    await primaryDatabase.transactWithRetry(serializable: true, (db) async {
       // check Package existence
-      final pKey = dbService.emptyKey.append(Package, id: packageName);
-      final p = await tx.lookupOrNull<Package>(pKey);
+      final p = await packageBackend.lookupPackageDraft(db, packageName);
       InvalidInputException.check(p != null, 'Package does not exists.');
 
       // update deleted version list
-      final versionList = await tx.query<PackageVersion>(pKey).run().toList();
+      final versionList = await packageBackend.listVersionDrafts(
+        db,
+        packageName,
+      );
       final existingVersions = versionList.map((v) => v.version!).toSet();
       final deletedVersions = tombstoneVersions
           .where((v) => !existingVersions.contains(v))
@@ -65,11 +66,9 @@ Fails if that package has no existing Package entity.
 
       // always bump updated
       p!.updated = clock.now().toUtc();
-      tx.insert(p);
-
-      return p;
+      await packageBackend.writePackageDraft(db, p);
     });
-    await packageBackend.mirrorPackageToSql(updated);
+    await packageBackend.mirrorPackageToDatastore(packageName);
     await packageBackend.deletePackageTombstone(packageName);
     await triggerPackagePostUpdates(packageName).future;
 

@@ -5,11 +5,12 @@
 import 'dart:convert';
 
 import 'package:_pub_shared/data/package_api.dart';
+import 'package:clock/clock.dart';
+import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/package/models.dart';
 import 'package:pub_dev/service/async_queue/async_queue.dart';
-import 'package:pub_dev/shared/datastore.dart';
 import 'package:pub_dev/tool/test_profile/models.dart';
 import 'package:test/test.dart';
 
@@ -98,10 +99,9 @@ void main() {
           recentlyRetracted: [],
         );
 
-        final pv = await _lookupEntity('oxygen', '1.0.0');
-        pv.created = pv.created!.subtract(Duration(days: 7));
-        await dbService.commit(inserts: [pv]);
-        await _mirror('oxygen', pv);
+        await _updateVersion('oxygen', '1.0.0', (pv) {
+          pv.created = pv.created!.subtract(Duration(days: 7));
+        });
         await expectVersions(
           retractable: ['1.2.0', '2.0.0-dev'],
           recentlyRetracted: [],
@@ -143,10 +143,9 @@ void main() {
           recentlyRetracted: ['1.2.0'],
         );
 
-        final pv2 = await _lookupEntity('oxygen', '1.2.0');
-        pv2.retracted = pv2.created!.subtract(Duration(days: 8));
-        await dbService.commit(inserts: [pv2]);
-        await _mirror('oxygen', pv2);
+        await _updateVersion('oxygen', '1.2.0', (pv) {
+          pv.retracted = pv.created!.subtract(Duration(days: 8));
+        });
         await expectVersions(
           retractable: ['1.0.0', '2.0.0-dev'],
           recentlyRetracted: [],
@@ -461,15 +460,18 @@ void main() {
   });
 }
 
-Future<PackageVersion> _lookupEntity(String package, String version) async {
-  return await dbService.lookupValue<PackageVersion>(
-    dbService.emptyKey
-        .append(Package, id: package)
-        .append(PackageVersion, id: version),
-  );
-}
-
-Future<void> _mirror(String package, PackageVersion pv) async {
-  final p = await packageBackend.lookupPackage(package);
-  await packageBackend.mirrorPackageToSql(p!, versions: [pv]);
+Future<void> _updateVersion(
+  String package,
+  String version,
+  void Function(PackageVersion pv) update,
+) async {
+  await primaryDatabase.transactWithRetry(serializable: true, (db) async {
+    final pv = (await packageBackend.lookupVersionDraft(db, package, version))!;
+    update(pv);
+    await packageBackend.writeVersionDraft(db, pv);
+    final p = (await packageBackend.lookupPackageDraft(db, package))!;
+    p.updated = clock.now().toUtc();
+    await packageBackend.writePackageDraft(db, p);
+  });
+  await packageBackend.mirrorPackageToDatastore(package, versions: [version]);
 }
