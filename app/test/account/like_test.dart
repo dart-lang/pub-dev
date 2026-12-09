@@ -239,20 +239,24 @@ void main() {
         await client.likePackage(pkg1);
         expect(await packageBackend.lookupLikesCount(pkg1), 1);
 
-        // Stale snapshot (old count), but with a newer `updated`.
+        // Stale snapshot (old count), but with a newer `updated`, committed
+        // to Datastore.
         stale.updated = clock.now().toUtc().add(Duration(seconds: 1));
+        await withRetryTransaction(dbService, (tx) async {
+          tx.insert(stale);
+        });
         await packageBackend.mirrorPackageToSql(stale);
+        // SQL keeps its likes count, Datastore holds the stale one.
         expect(await packageBackend.lookupLikesCount(pkg1), 1);
-        expect((await packageBackend.lookupPackage(pkg1))!.likes, 1);
+        expect((await packageBackend.lookupPackage(pkg1))!.likes, 0);
         final updatedBefore = (await packageBackend.lookupPackage(
           pkg1,
         ))!.updated;
         expect(await likeBackend.reconcileLikesCount(pkg1), isFalse);
-        // Matching `likes` short-circuits the sync, `updated` stays.
-        expect(
-          (await packageBackend.lookupPackage(pkg1))!.updated,
-          updatedBefore,
-        );
+        // The mirror is restored from SQL, the newer `updated` stays.
+        final restored = (await packageBackend.lookupPackage(pkg1))!;
+        expect(restored.likes, 1);
+        expect(restored.updated, updatedBefore);
       },
     );
 

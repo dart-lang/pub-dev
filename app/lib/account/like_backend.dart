@@ -232,6 +232,11 @@ class LikeBackend {
       int? likesCount;
       await withRetryTransaction(_db, (tx) async {
         row = await getPackageLikeStatus(userId, package);
+        // The entity is read before SQL: a concurrent copy update committed
+        // after this read conflicts with this transaction.
+        final current = await tx.lookupOrNull<Package>(
+          _db.emptyKey.append(Package, id: package),
+        );
         likesCount = await packageBackend.lookupLikesCount(package);
         final likeKey = _db.emptyKey
             .append(User, id: userId)
@@ -243,7 +248,7 @@ class LikeBackend {
         } else {
           inserts.add(_likeEntity(row!));
         }
-        final p = await _updatedPackageEntity(tx, package, likesCount);
+        final p = _withLikesCount(current, likesCount);
         if (p != null) inserts.add(p);
         tx.queueMutations(inserts: inserts, deletes: deletes);
       });
@@ -271,19 +276,13 @@ class LikeBackend {
     ..created = row.createdAt
     ..packageName = row.package;
 
-  /// Returns the [Package] entity updated with the SQL [likesCount], or `null`
-  /// if unchanged. The `updated` field is not touched.
+  /// Returns the [p] entity updated with the SQL [likesCount], or `null` if
+  /// unchanged.
   ///
-  /// SQL is read outside the Datastore transaction, callers re-check after.
-  Future<Package?> _updatedPackageEntity(
-    TransactionWrapper tx,
-    String package,
-    int? likesCount,
-  ) async {
+  /// The caller must read [p] in the Datastore transaction before reading the
+  /// SQL count, so that concurrent updates of the entity conflict.
+  Package? _withLikesCount(Package? p, int? likesCount) {
     if (likesCount == null) return null;
-    final p = await tx.lookupOrNull<Package>(
-      _db.emptyKey.append(Package, id: package),
-    );
     if (p == null || p.likes == likesCount) return null;
     p.likes = likesCount;
     return p;
@@ -304,9 +303,11 @@ class LikeBackend {
     var changed = false;
     await withRetryTransaction(_db, (tx) async {
       changed = false;
-      final updatedPackage = await _updatedPackageEntity(
-        tx,
-        package,
+      final p = await tx.lookupOrNull<Package>(
+        _db.emptyKey.append(Package, id: package),
+      );
+      final updatedPackage = _withLikesCount(
+        p,
         await packageBackend.lookupLikesCount(package),
       );
       if (updatedPackage == null) return;
