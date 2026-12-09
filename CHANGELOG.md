@@ -2,6 +2,8 @@ Important changes to data models, configuration, and migrations between each
 AppEngine version, listed here to ease deployment and troubleshooting.
 
 ## Next Release (replace with git tag when deployed)
+
+## `20261209t104000-all`
  * Bump runtimeVersion to `2026.12.09`.
  * Upgrade dependencies (inc. `postgres` and `ulid`).
  * Note: reverted `SERIALIZABLE` transaction isolation level to a selected few operations, excluding tasks among others.
