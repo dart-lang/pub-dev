@@ -194,8 +194,7 @@ class LikeBackend {
     await purgeAccountCache(userId: toUserId);
   }
 
-  /// Adjusts `likesCount` of the SQL package row (and moves `updatedAt`
-  /// forward).
+  /// Adjusts `likesCount` of the SQL package row.
   Future<void> _updateLikesCount(
     Database<PrimarySchema> db,
     String package,
@@ -205,38 +204,6 @@ class LikeBackend {
         .where((p) => p.name.equalsValue(package))
         .update((p, set) => set(likesCount: p.likesCount + delta.asExpr))
         .execute();
-    await _advanceUpdatedAt(db, package);
-  }
-
-  /// Sets `updatedAt` of the SQL package row to now, unless it is already
-  /// later: the timestamp must never move backwards.
-  Future<void> _advanceUpdatedAt(
-    Database<PrimarySchema> db,
-    String package,
-  ) async {
-    final updatedAt = clock.now().toUtc();
-    await db.packages
-        .where(
-          (p) =>
-              p.name.equalsValue(package) &
-              p.updatedAt.isBeforeValue(updatedAt),
-        )
-        .update((p, set) => set(updatedAt: updatedAt.asExpr))
-        .execute();
-  }
-
-  /// Returns the SQL likes count and `updatedAt` of the [package].
-  Future<({int likesCount, DateTime updatedAt})?> _lookupSqlState(
-    String package,
-  ) async {
-    final row = await primaryDatabase.withRetry(
-      (db) => db.packages
-          .byKey(package)
-          .select((p) => (p.likesCount, p.updatedAt))
-          .fetch(),
-    );
-    if (row == null) return null;
-    return (likesCount: row.$1, updatedAt: row.$2);
   }
 
   /// Writes the Datastore copy, logging failures (see
@@ -265,8 +232,7 @@ class LikeBackend {
       int? likesCount;
       await withRetryTransaction(_db, (tx) async {
         row = await getPackageLikeStatus(userId, package);
-        final state = await _lookupSqlState(package);
-        likesCount = state?.likesCount;
+        likesCount = await packageBackend.lookupLikesCount(package);
         final likeKey = _db.emptyKey
             .append(User, id: userId)
             .append(Like, id: package);
@@ -277,7 +243,7 @@ class LikeBackend {
         } else {
           inserts.add(_likeEntity(row!));
         }
-        final p = await _updatedPackageEntity(tx, package, state);
+        final p = await _updatedPackageEntity(tx, package, likesCount);
         if (p != null) inserts.add(p);
         tx.queueMutations(inserts: inserts, deletes: deletes);
       });
@@ -305,24 +271,21 @@ class LikeBackend {
     ..created = row.createdAt
     ..packageName = row.package;
 
-  /// Returns the [Package] entity updated from the SQL [state], or `null` if
-  /// unchanged. The `updated` field is never moved backwards.
+  /// Returns the [Package] entity updated with the SQL [likesCount], or `null`
+  /// if unchanged. The `updated` field is not touched.
   ///
   /// SQL is read outside the Datastore transaction, callers re-check after.
   Future<Package?> _updatedPackageEntity(
     TransactionWrapper tx,
     String package,
-    ({int likesCount, DateTime updatedAt})? state,
+    int? likesCount,
   ) async {
-    if (state == null) return null;
+    if (likesCount == null) return null;
     final p = await tx.lookupOrNull<Package>(
       _db.emptyKey.append(Package, id: package),
     );
-    if (p == null) return null;
-    final updatedBehind = p.updated?.isBefore(state.updatedAt) ?? true;
-    if (p.likes == state.likesCount && !updatedBehind) return null;
-    p.likes = state.likesCount;
-    if (updatedBehind) p.updated = state.updatedAt;
+    if (p == null || p.likes == likesCount) return null;
+    p.likes = likesCount;
     return p;
   }
 
@@ -344,7 +307,7 @@ class LikeBackend {
       final updatedPackage = await _updatedPackageEntity(
         tx,
         package,
-        await _lookupSqlState(package),
+        await packageBackend.lookupLikesCount(package),
       );
       if (updatedPackage == null) return;
       tx.queueMutations(inserts: [updatedPackage]);
@@ -377,9 +340,6 @@ class LikeBackend {
           .update((p, set) => set(likesCount: counted.asExpr))
           .returnUpdated()
           .executeAndFetch();
-      if (updated.isNotEmpty) {
-        await _advanceUpdatedAt(db, package);
-      }
       if (updated.isEmpty) {
         _logger.info(
           'Skipped updating likes for package "$package": '
