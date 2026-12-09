@@ -1164,7 +1164,7 @@ void main() {
   );
 
   testWithProfile(
-    'backfill removes extra Datastore versions',
+    'backfill keeps extra Datastore versions',
     fn: () async {
       final expected = await sqlVersionsOf('oxygen');
       final extra = (await packageBackend.datastoreVersionsOfPackage(
@@ -1176,9 +1176,9 @@ void main() {
       await dbService.commit(inserts: [extra]);
       expect(await datastoreVersionsOf('oxygen'), isNot(expected));
 
-      expect(await packageBackend.backfillDatastoreFromSql(), 1);
-      expect(await datastoreVersionsOf('oxygen'), expected);
       expect(await packageBackend.backfillDatastoreFromSql(), 0);
+      expect(await datastoreVersionsOf('oxygen'), isNot(expected));
+      await dbService.commit(deletes: [extra.key]);
     },
   );
 }

@@ -862,10 +862,16 @@ class PackageBackend {
               .run()
               .map((a) => a.key)
               .toList();
+      final keys = [...versions, ...infos, ...assets];
+      for (var i = 0; i < keys.length; i += _mirrorChunkSize) {
+        await withRetryTransaction(db, (tx) async {
+          tx.queueMutations(
+            deletes: keys.skip(i).take(_mirrorChunkSize).toList(),
+          );
+        });
+      }
       await withRetryTransaction(db, (tx) async {
-        tx.queueMutations(
-          deletes: [packageKey, ...versions, ...infos, ...assets],
-        );
+        tx.queueMutations(deletes: [packageKey]);
       });
       return;
     }
@@ -971,22 +977,16 @@ class PackageBackend {
     final sqlNames = <String>{};
     await for (final name in allPackageNames()) {
       sqlNames.add(name);
-      if (await _isDatastoreInSync(name)) continue;
-      final versions = await primaryDatabase.withRetry(
-        (db) => db.packageVersions
-            .where((v) => v.package.equalsValue(name))
-            .select((v) => (v.version,))
-            .fetch(),
-      );
-      final datastoreVersions = await datastoreVersionsOfPackage(name);
-      for (final v in datastoreVersions) {
-        if (!versions.contains(v.version)) {
-          _logger.warning(
-            'Skipping Datastore-only version "$name/${v.version}".',
-          );
-        }
+      final drift = await _datastoreDrift(name);
+      if (drift == null) continue;
+      final versions = drift.toList();
+      // Chunked to stay below the Datastore transaction size limit.
+      for (var i = 0; i == 0 || i < versions.length; i += _mirrorChunkSize) {
+        await mirrorPackageToDatastore(
+          name,
+          versions: versions.skip(i).take(_mirrorChunkSize),
+        );
       }
-      await mirrorPackageToDatastore(name, versions: versions);
       count++;
     }
     await for (final name in datastoreAllPackageNames()) {
@@ -996,7 +996,9 @@ class PackageBackend {
     return count;
   }
 
-  Future<bool> _isDatastoreInSync(String name) async {
+  /// Returns the versions of [name] that differ from SQL in Datastore (empty if
+  /// only the package differs), or `null` if everything is in sync.
+  Future<Set<String>?> _datastoreDrift(String name) async {
     final snapshot = await primaryDatabase.withRetry((db) async {
       final row = await db.packages.byKey(name).fetch();
       if (row == null) return null;
@@ -1012,39 +1014,55 @@ class PackageBackend {
           .fetch();
       return (row, versions, assets);
     });
-    if (snapshot == null) return false;
+    if (snapshot == null) return null;
     final (row, versions, assets) = snapshot;
+
     final p = await lookupPackage(name);
-    if (p == null) return false;
     // Advisory updates bump only the Datastore `updated`, see
     // https://github.com/dart-lang/pub-dev/issues/9849
-    final updatedMatches =
-        p.updated!.isAtSameMomentAs(row.updatedAt) ||
-        (p.updated!.isAfter(row.updatedAt) &&
-            p.latestAdvisory == row.latestAdvisoryAt);
-    if (!updatedMatches || p.likes != row.likesCount) return false;
+    final packageInSync =
+        p != null &&
+        (p.updated!.isAtSameMomentAs(row.updatedAt) ||
+            (p.updated!.isAfter(row.updatedAt) &&
+                p.latestAdvisory == row.latestAdvisoryAt)) &&
+        p.likes == row.likesCount;
 
     final datastoreFlags = <String, _VersionFlags>{
       for (final v in await datastoreVersionsOfPackage(name))
         v.version!: (v.isRetracted, v.isModerated, v.isAdminDeleted),
     };
-    final sqlFlags = <String, _VersionFlags>{
-      for (final (version, retracted, moderated, deleted) in versions)
-        version: (retracted, moderated, deleted),
-    };
-    if (!_versionFlagsEquality.equals(sqlFlags, datastoreFlags)) return false;
-
     final datastoreAssets = <(String, String), DateTime>{};
     final query = db.query<PackageVersionAsset>()..filter('package =', name);
     await for (final a in query.run()) {
       datastoreAssets[(a.version!, a.kind!)] = a.updated!;
     }
-    if (datastoreAssets.length != assets.length) return false;
-    for (final (version, kind, updatedAt) in assets) {
-      final stored = datastoreAssets[(version, kind)];
-      if (stored == null || !stored.isAtSameMomentAs(updatedAt)) return false;
+
+    final drifted = <String>{};
+    final sqlAssetKeys = <(String, String)>{};
+    for (final (version, retracted, moderated, deleted) in versions) {
+      if (datastoreFlags[version] != (retracted, moderated, deleted)) {
+        drifted.add(version);
+      }
     }
-    return true;
+    for (final (version, kind, updatedAt) in assets) {
+      sqlAssetKeys.add((version, kind));
+      final stored = datastoreAssets[(version, kind)];
+      if (stored == null || !stored.isAtSameMomentAs(updatedAt)) {
+        drifted.add(version);
+      }
+    }
+    final sqlVersions = {for (final v in versions) v.$1};
+    for (final key in datastoreAssets.keys) {
+      if (sqlVersions.contains(key.$1) && !sqlAssetKeys.contains(key)) {
+        drifted.add(key.$1);
+      }
+    }
+    for (final v in datastoreFlags.keys) {
+      if (!sqlVersions.contains(v)) {
+        _logger.warning('Skipping Datastore-only version "$name/$v".');
+      }
+    }
+    return packageInSync && drifted.isEmpty ? null : drifted;
   }
 
   /// Looks up a package by name.
@@ -3600,4 +3618,4 @@ enum ContentMatchStatus { missing, different, same }
 /// (isRetracted, isModerated, isAdminDeleted) of a version row.
 typedef _VersionFlags = (bool, bool, bool);
 
-const _versionFlagsEquality = MapEquality<String, _VersionFlags>();
+const _mirrorChunkSize = 20;
