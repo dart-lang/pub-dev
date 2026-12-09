@@ -614,7 +614,7 @@ class PackageBackend {
       // concurrent mirrors conflict (and retry), and the current Datastore
       // state is read after it, so the last writer never carries an older
       // state.
-      await db.packages.byKey(package.name!).fetch();
+      final existingRow = await db.packages.byKey(package.name!).fetch();
       final current = await lookupPackage(package.name!);
       if (current == null) {
         // The package was removed from Datastore (e.g. by a concurrent
@@ -653,7 +653,7 @@ class PackageBackend {
         }
       }
 
-      await _upsertPackage(db, current);
+      await _upsertPackage(db, current, existingRow?.latestAdvisoryAt);
       for (final version in deletedVersions) {
         await db.packageVersions.delete(package.name!, version).execute();
       }
@@ -670,15 +670,17 @@ class PackageBackend {
   ///
   /// The likes count is set on insert only.
   ///
-  /// The existing `latestAdvisoryAt` is kept if it is more recent than the one
-  /// of [p]. This needs a serializable transaction: concurrent advisory updates
+  /// The [existingAdvisoryAt] is the `latestAdvisoryAt` of the current row (if
+  /// any), it is kept if it is more recent than the one of [p]. This needs a serializable transaction: concurrent advisory updates
   /// of the same row make one side retry.
   ///
   /// The existing row is overwritten only if it is not newer than [p], so
   /// concurrent mirror calls with stale snapshots don't overwrite newer state.
-  Future<void> _upsertPackage(Database<PrimarySchema> db, Package p) async {
-    final existingAdvisoryAt =
-        (await db.packages.byKey(p.name!).fetch())?.latestAdvisoryAt;
+  Future<void> _upsertPackage(
+    Database<PrimarySchema> db,
+    Package p,
+    DateTime? existingAdvisoryAt,
+  ) async {
     final latestAdvisoryAt =
         existingAdvisoryAt != null &&
             (p.latestAdvisory == null ||
@@ -885,7 +887,8 @@ class PackageBackend {
         continue;
       }
       await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-        await _upsertPackage(db, p);
+        final existingRow = await db.packages.byKey(name).fetch();
+        await _upsertPackage(db, p, existingRow?.latestAdvisoryAt);
         final versionNames = <String>{};
         for (final v in versions) {
           await _upsertPackageVersion(db, v);

@@ -151,10 +151,10 @@ class SecurityAdvisoryBackend {
 
     final affectedPackages = osv.affectedPubPackages;
     // Packages removed from an updated advisory need to be refreshed too.
-    final packagesToRefresh = {
+    final packagesToRefresh = _limitAffectedPackages(osv.id, {
       ...affectedPackages,
       ...?oldAdvisory?.affectedPackages,
-    };
+    });
 
     // The Datastore `latestAdvisory` is updated before the SQL transaction:
     // whether the advisory is already ingested is decided from SQL, so if the
@@ -238,7 +238,7 @@ class SecurityAdvisoryBackend {
             .execute();
       }
 
-      await _updateSqlLatestAdvisory(db, id, packagesToRefresh, syncTime);
+      await _updateSqlLatestAdvisory(db, packagesToRefresh, syncTime);
 
       return (await db.securityAdvisories.byKey(id).fetch())!;
     });
@@ -248,7 +248,10 @@ class SecurityAdvisoryBackend {
   /// updated.
   static const _maxAffectedPackages = 50;
 
-  void _logAffectedPackagesLimit(String advisoryId) {
+  /// Returns [packages] if it is within [_maxAffectedPackages], otherwise logs
+  /// (once) and returns an empty set.
+  Set<String> _limitAffectedPackages(String advisoryId, Set<String> packages) {
+    if (packages.length <= _maxAffectedPackages) return packages;
     // This is very unlikely to happen, since a security advisory typically
     // affects one or a few packages. We log this to keep an eye out. If
     // it turns out that this becomes a problem we need to consider other
@@ -257,6 +260,7 @@ class SecurityAdvisoryBackend {
       'Failed to update `latestAdvisory` field for packages affected by'
       ' `$advisoryId`. Too many (>$_maxAffectedPackages) affected packages.',
     );
+    return const {};
   }
 
   /// Sets `latestAdvisoryAt` on the SQL rows of [packageNames] (at most
@@ -266,17 +270,11 @@ class SecurityAdvisoryBackend {
   /// The `updatedAt` column is intentionally left untouched.
   Future<void> _updateSqlLatestAdvisory(
     Database<PrimarySchema> db,
-    String advisoryId,
     Iterable<String> packageNames,
     DateTime syncTime,
   ) async {
     final names = packageNames.toSet();
     if (names.isEmpty) return;
-    if (names.length > _maxAffectedPackages) {
-      // Same limit as in the Datastore update, to keep the two in sync.
-      _logAffectedPackagesLimit(advisoryId);
-      return;
-    }
     await db.packages
         .where(
           (p) =>
@@ -310,10 +308,6 @@ class SecurityAdvisoryBackend {
   ) async {
     final packageNames = affectedPackageNames.toSet().toList();
     if (packageNames.isEmpty) return const [];
-    if (packageNames.length > _maxAffectedPackages) {
-      _logAffectedPackagesLimit(advisoryId);
-      return const [];
-    }
     return await withRetryTransaction(_db, (tx) async {
       final packages = await _lookupAffectedPackages(
         advisoryId,
@@ -382,7 +376,10 @@ class SecurityAdvisoryBackend {
     // The Datastore is updated first: if the SQL transaction fails, the
     // advisory is still present in SQL, and the next sync retries both. The
     // affected packages are removed through the cascading foreign key.
-    final packages = advisory.affectedPackages.toSet();
+    final packages = _limitAffectedPackages(
+      id,
+      advisory.affectedPackages.toSet(),
+    );
     final affectedPackageNames = await _updateDatastoreLatestAdvisory(
       id,
       packages,
@@ -390,7 +387,7 @@ class SecurityAdvisoryBackend {
     );
     await primaryDatabase.transactWithRetry(serializable: true, (db) async {
       await db.securityAdvisories.delete(id).execute();
-      await _updateSqlLatestAdvisory(db, id, packages, syncTime);
+      await _updateSqlLatestAdvisory(db, packages, syncTime);
     });
     await _postUpdatePackages(affectedPackageNames);
   }

@@ -785,5 +785,144 @@ void main() {
         expect(entities, isEmpty);
       },
     );
+
+    Future<DateTime?> sqlLatestAdvisoryAt(String name) async {
+      final row = await primaryDatabase.withRetry(
+        (db) => db.packages.byKey(name).fetch(),
+      );
+      return row!.latestAdvisoryAt?.toUtc();
+    }
+
+    testWithProfile(
+      'multiple advisories for the same package with the same syncTime',
+      fn: () async {
+        final syncTime = clock.now();
+        await securityAdvisoryBackend.ingestSecurityAdvisory(
+          testOsv('123'),
+          syncTime,
+        );
+        await securityAdvisoryBackend.ingestSecurityAdvisory(
+          testOsv('456'),
+          syncTime,
+        );
+        expect(await sqlLatestAdvisoryAt('oxygen'), syncTime.toUtc());
+        expect(
+          (await packageBackend.lookupPackage(
+            'oxygen',
+          ))!.latestAdvisory?.toUtc(),
+          syncTime.toUtc(),
+        );
+        expect(
+          (await securityAdvisoryBackend.lookupSecurityAdvisories(
+            'oxygen',
+            skipCache: true,
+          )).map((a) => a.advisory.id),
+          unorderedEquals(['123', '456']),
+        );
+
+        await securityAdvisoryBackend.deleteAdvisory('123', syncTime);
+        await securityAdvisoryBackend.deleteAdvisory('456', syncTime);
+        expect(await sqlLatestAdvisoryAt('oxygen'), syncTime.toUtc());
+        expect(
+          await securityAdvisoryBackend.lookupSecurityAdvisories(
+            'oxygen',
+            skipCache: true,
+          ),
+          isEmpty,
+        );
+        await expectPackageInSqlMatchesDatastore(
+          'oxygen',
+          datastoreUpdatedMayBeNewer: true,
+        );
+      },
+    );
+
+    testWithProfile(
+      'delete and ingest a replacement with the same syncTime',
+      fn: () async {
+        final syncTime = clock.now();
+        await securityAdvisoryBackend.ingestSecurityAdvisory(
+          testOsv('123'),
+          syncTime,
+        );
+        await securityAdvisoryBackend.deleteAdvisory('123', syncTime);
+        await securityAdvisoryBackend.ingestSecurityAdvisory(
+          testOsv('456'),
+          syncTime,
+        );
+        expect(
+          (await securityAdvisoryBackend.lookupSecurityAdvisories(
+            'oxygen',
+            skipCache: true,
+          )).map((a) => a.advisory.id),
+          ['456'],
+        );
+        expect(await sqlLatestAdvisoryAt('oxygen'), syncTime.toUtc());
+      },
+    );
+
+    testWithProfile(
+      'mirrorPackageToSql keeps a newer SQL latestAdvisoryAt',
+      fn: () async {
+        final syncTime = clock.now();
+        await securityAdvisoryBackend.ingestSecurityAdvisory(
+          testOsv('123'),
+          syncTime,
+        );
+        // Make the Datastore snapshot stale.
+        final stale = (await packageBackend.lookupPackage('oxygen'))!;
+        stale.latestAdvisory = syncTime.subtract(const Duration(hours: 1));
+        await packageBackend.mirrorPackageToSql(stale);
+        expect(await sqlLatestAdvisoryAt('oxygen'), syncTime.toUtc());
+
+        stale.latestAdvisory = null;
+        await packageBackend.mirrorPackageToSql(stale);
+        expect(await sqlLatestAdvisoryAt('oxygen'), syncTime.toUtc());
+      },
+    );
+
+    testWithProfile(
+      'older syncTime does not move latestAdvisoryAt backwards',
+      fn: () async {
+        final syncTime = clock.now();
+        await securityAdvisoryBackend.ingestSecurityAdvisory(
+          testOsv('123'),
+          syncTime,
+        );
+        final before = (await primaryDatabase.withRetry(
+          (db) => db.packages.byKey('oxygen').fetch(),
+        ))!;
+        await securityAdvisoryBackend.ingestSecurityAdvisory(
+          testOsv('456'),
+          syncTime.subtract(const Duration(hours: 1)),
+        );
+        final after = (await primaryDatabase.withRetry(
+          (db) => db.packages.byKey('oxygen').fetch(),
+        ))!;
+        expect(after.latestAdvisoryAt?.toUtc(), syncTime.toUtc());
+        // SQL updatedAt is not touched by the advisory update.
+        expect(after.updatedAt, before.updatedAt);
+      },
+    );
+
+    testWithProfile(
+      'too many affected packages: advisory is stored, packages untouched',
+      expectedLogMessages: [
+        RegExp(r'SHOUT Failed to update `latestAdvisory` field .* `123`\.'),
+      ],
+      fn: () async {
+        final names = [for (var i = 0; i < 51; i++) 'pkg$i'];
+        await securityAdvisoryBackend.ingestSecurityAdvisory(
+          testOsv('123', affectedPackages: ['oxygen', ...names]),
+          clock.now(),
+        );
+        expect(await securityAdvisoryBackend.lookupById('123'), isNotNull);
+        expect(await sqlLatestAdvisoryAt('oxygen'), isNull);
+        expect(
+          (await packageBackend.lookupPackage('oxygen'))!.latestAdvisory,
+          isNull,
+        );
+      },
+    );
   });
 }
