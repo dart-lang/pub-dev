@@ -535,15 +535,15 @@ void main() {
         expect(await packageBackend.backfillDatastoreFromSql(), 1);
         await expectPackageInSqlMatchesDatastore('oxygen');
 
-        // orphaned Datastore entities are removed
+        // Datastore-only entities are kept
         final orphan = (await packageBackend.lookupPackage('oxygen'))!
           ..id = 'orphan'
           ..name = 'orphan'
           ..parentKey = dbService.emptyKey;
         await dbService.commit(inserts: [orphan]);
-        expect(await packageBackend.backfillDatastoreFromSql(), 1);
-        expect(await packageBackend.lookupPackage('orphan'), isNull);
-        await expectPackageInSqlMatchesDatastore('orphan');
+        expect(await packageBackend.backfillDatastoreFromSql(), 0);
+        expect(await packageBackend.lookupPackage('orphan'), isNotNull);
+        await dbService.commit(deletes: [orphan.key]);
 
         // delete old version
         await accountBackend.withBearerToken(siteAdminToken, () async {

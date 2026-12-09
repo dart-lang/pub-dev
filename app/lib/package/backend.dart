@@ -960,8 +960,10 @@ class PackageBackend {
     );
   }
 
-  /// Re-copies the out-of-sync packages to Datastore, and removes the
-  /// Datastore packages that no longer exist.
+  /// Re-copies the out-of-sync packages to Datastore.
+  ///
+  /// Datastore-only packages and versions are logged and kept, as they may be
+  /// uploads of the previous (Datastore-first) runtime not yet mirrored to SQL.
   ///
   /// Returns the number of packages that were updated.
   Future<int> backfillDatastoreFromSql() async {
@@ -977,20 +979,19 @@ class PackageBackend {
             .fetch(),
       );
       final datastoreVersions = await datastoreVersionsOfPackage(name);
-      await mirrorPackageToDatastore(
-        name,
-        versions: versions,
-        deletedVersions: [
-          for (final v in datastoreVersions)
-            if (!versions.contains(v.version)) v.version!,
-        ],
-      );
+      for (final v in datastoreVersions) {
+        if (!versions.contains(v.version)) {
+          _logger.warning(
+            'Skipping Datastore-only version "$name/${v.version}".',
+          );
+        }
+      }
+      await mirrorPackageToDatastore(name, versions: versions);
       count++;
     }
     await for (final name in datastoreAllPackageNames()) {
       if (sqlNames.contains(name)) continue;
-      await mirrorPackageToDatastore(name);
-      count++;
+      _logger.warning('Skipping Datastore-only package "$name".');
     }
     return count;
   }
