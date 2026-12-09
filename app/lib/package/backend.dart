@@ -668,7 +668,7 @@ class PackageBackend {
 
   /// Upserts the [p] row and syncs its uploaders.
   ///
-  /// The likes count is set on insert only, SQL owns it afterwards.
+  /// The likes count is set on insert only.
   ///
   /// The existing row is overwritten only if it is not newer than [p]:
   /// concurrent mirror calls may carry stale snapshots, and they must not

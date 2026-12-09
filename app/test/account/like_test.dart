@@ -230,6 +230,54 @@ void main() {
     );
 
     testWithProfile(
+      'Stale Datastore mirror does not overwrite the SQL likes count',
+      fn: () async {
+        final stale = (await packageBackend.lookupPackage(pkg1))!;
+        final client = await createFakeAuthPubApiClient(
+          email: userAtPubDevEmail,
+        );
+        await client.likePackage(pkg1);
+        expect(await packageBackend.lookupLikesCount(pkg1), 1);
+
+        // Stale snapshot (old count), but with a newer `updated`.
+        stale.updated = clock.now().toUtc().add(Duration(seconds: 1));
+        await packageBackend.mirrorPackageToSql(stale);
+        expect(await packageBackend.lookupLikesCount(pkg1), 1);
+        expect((await packageBackend.lookupPackage(pkg1))!.likes, 1);
+        final updatedBefore = (await packageBackend.lookupPackage(
+          pkg1,
+        ))!.updated;
+        expect(await likeBackend.reconcileLikesCount(pkg1), isFalse);
+        // Matching `likes` short-circuits the sync, `updated` stays.
+        expect(
+          (await packageBackend.lookupPackage(pkg1))!.updated,
+          updatedBefore,
+        );
+      },
+    );
+
+    testWithProfile(
+      'Reconcile fixes a wrong Datastore mirror from SQL',
+      fn: () async {
+        final client = await createFakeAuthPubApiClient(
+          email: userAtPubDevEmail,
+        );
+        await client.likePackage(pkg1);
+        await withRetryTransaction(dbService, (tx) async {
+          final p = await tx.lookupValue<Package>(
+            dbService.emptyKey.append(Package, id: pkg1),
+          );
+          p.likes = 5;
+          tx.insert(p);
+        });
+        expect(await likeBackend.syncPackageEntity(pkg1), isTrue);
+        expect((await packageBackend.lookupPackage(pkg1))!.likes, 1);
+        expect(await packageBackend.lookupLikesCount(pkg1), 1);
+        expect(await likeBackend.syncPackageEntity(pkg1), isFalse);
+      },
+    );
+
+    testWithProfile(
       'Unlike non-existing package',
       fn: () async {
         final client = await createFakeAuthPubApiClient(
