@@ -2367,10 +2367,11 @@ class PackageBackend {
         if (package!.isNotVisible) {
           throw PackageRejectedException.isBlocked();
         }
-        // The uploader may have been removed.
-        if (agent is AuthenticatedUser &&
-            package!.publisherId == null &&
-            !package!.containsUploader(agent.user.userId)) {
+        // The uploader may have been removed, or the package transferred.
+        if (package!.publisherId != existingPackage.publisherId ||
+            (agent is AuthenticatedUser &&
+                package!.publisherId == null &&
+                !package!.containsUploader(agent.user.userId))) {
           throw AuthorizationException.userCannotUploadNewVersion(
             agent.displayId,
             package!.name!,
