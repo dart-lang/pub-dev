@@ -52,9 +52,9 @@ abstract class ConsentKind {
 class ConsentBackend {
   final DatastoreDB _db;
   late final _actions = <String, ConsentAction>{
-    ConsentKind.packageUploader: _PackageUploaderAction(_db),
-    ConsentKind.publisherContact: _PublisherContactAction(_db),
-    ConsentKind.publisherMember: _PublisherMemberAction(_db),
+    ConsentKind.packageUploader: _PackageUploaderAction(),
+    ConsentKind.publisherContact: _PublisherContactAction(),
+    ConsentKind.publisherMember: _PublisherMemberAction(),
   };
 
   ConsentBackend(this._db);
@@ -97,7 +97,10 @@ class ConsentBackend {
     final c = await _lookupAndCheck(consentId, authenticatedUser.email);
     InvalidInputException.checkNotNull(result.granted, 'granted');
     if (result.granted) {
-      await _delete(c, (a) => a.onAccept(c));
+      await _delete(c, (a) async {
+        await a.onAccept(c);
+        return null;
+      });
       return api.ConsentResult(granted: true);
     } else {
       await _delete(
@@ -371,19 +374,28 @@ class ConsentBackend {
     );
   }
 
+  /// Runs [fn] and removes the [consent].
+  ///
+  /// When [fn] returns an audit log record, it is stored in the same SQL
+  /// transaction that deletes the consent row. The record is created only once,
+  /// so retries upsert the same record.
   Future<void> _delete(
     ConsentRow consent,
-    Future Function(ConsentAction action) fn,
+    Future<AuditLogRecord?> Function(ConsentAction action) fn,
   ) async {
     final action = _actions[consent.kind];
+    AuditLogRecord? record;
     await retry(() async {
-      if (action != null) await fn(action);
+      if (action != null) record ??= await fn(action);
       // The Datastore copy is removed first, otherwise the previous release could
       // re-create the SQL row from it.
       await _db.commit(deletes: [_db.emptyKey.append(Consent, id: consent.id)]);
-      await primaryDatabase.withRetry(
-        (db) => db.consents.byKey(consent.id).delete().execute(),
-      );
+      await primaryDatabase.transactWithRetry((db) async {
+        if (record != null) {
+          await auditBackend.upsertIntoSql(db, record!);
+        }
+        await db.consents.byKey(consent.id).delete().execute();
+      });
     }, maxAttempts: 3);
   }
 
@@ -527,14 +539,16 @@ abstract class ConsentAction {
   Future<void> onAccept(ConsentRow consent);
 
   /// Callback on rejecting the consent.
-  Future<void> onReject(
+  ///
+  /// Returns the audit log record to be stored when the consent is removed.
+  Future<AuditLogRecord> onReject(
     ConsentRow consent, {
     String? userId,
     String? userEmail,
   });
 
   /// Callback on timeout of the consent.
-  Future<void> onExpire(ConsentRow consent);
+  Future<AuditLogRecord> onExpire(ConsentRow consent);
 
   /// Whether the user accepting the consent can have a different e-mail than
   /// the one the consent request was sent to.
@@ -567,9 +581,6 @@ abstract class ConsentAction {
 
 /// Callbacks for package uploader consents.
 class _PackageUploaderAction extends ConsentAction {
-  final DatastoreDB _db;
-  _PackageUploaderAction(this._db);
-
   @override
   Future<void> onAccept(ConsentRow consent) async {
     final packageName = consent.args[0];
@@ -589,7 +600,7 @@ class _PackageUploaderAction extends ConsentAction {
   }
 
   @override
-  Future<void> onReject(
+  Future<AuditLogRecord> onReject(
     ConsentRow consent, {
     String? userId,
     String? userEmail,
@@ -601,24 +612,18 @@ class _PackageUploaderAction extends ConsentAction {
       uploaderEmail: userEmail ?? consent.email,
       userId: userId,
     );
-    await withRetryTransaction(_db, (tx) async {
-      tx.insert(record);
-    });
-    await auditBackend.migrateToSql(record);
+    return record;
   }
 
   @override
-  Future<void> onExpire(ConsentRow consent) async {
+  Future<AuditLogRecord> onExpire(ConsentRow consent) async {
     final packageName = consent.args[0];
     final record = await AuditLogRecord.uploaderInviteExpired(
       fromAgent: consent.fromAgent,
       package: packageName,
       uploaderEmail: consent.email,
     );
-    await withRetryTransaction(_db, (tx) async {
-      tx.insert(record);
-    });
-    await auditBackend.migrateToSql(record);
+    return record;
   }
 
   @override
@@ -650,9 +655,6 @@ class _PackageUploaderAction extends ConsentAction {
 
 /// Callbacks for requesting permission to use e-mail as publisher contact.
 class _PublisherContactAction extends ConsentAction {
-  final DatastoreDB _db;
-  _PublisherContactAction(this._db);
-
   @override
   Future<void> onAccept(ConsentRow consent) async {
     final publisherId = consent.args[0];
@@ -665,7 +667,7 @@ class _PublisherContactAction extends ConsentAction {
   }
 
   @override
-  Future<void> onReject(
+  Future<AuditLogRecord> onReject(
     ConsentRow consent, {
     String? userId,
     String? userEmail,
@@ -678,24 +680,18 @@ class _PublisherContactAction extends ConsentAction {
       userEmail: userEmail,
       userId: userId,
     );
-    await withRetryTransaction(_db, (tx) async {
-      tx.insert(record);
-    });
-    await auditBackend.migrateToSql(record);
+    return record;
   }
 
   @override
-  Future<void> onExpire(ConsentRow consent) async {
+  Future<AuditLogRecord> onExpire(ConsentRow consent) async {
     final publisherId = consent.args[0];
     final record = await AuditLogRecord.publisherContactInviteExpired(
       fromAgent: consent.fromAgent,
       publisherId: publisherId,
       contactEmail: consent.email,
     );
-    await withRetryTransaction(_db, (tx) async {
-      tx.insert(record);
-    });
-    await auditBackend.migrateToSql(record);
+    return record;
   }
 
   @override
@@ -737,9 +733,6 @@ class _PublisherContactAction extends ConsentAction {
 
 /// Callbacks for publisher member consents.
 class _PublisherMemberAction extends ConsentAction {
-  final DatastoreDB _db;
-  _PublisherMemberAction(this._db);
-
   @override
   Future<void> onAccept(ConsentRow consent) async {
     final publisherId = consent.args[0];
@@ -755,7 +748,7 @@ class _PublisherMemberAction extends ConsentAction {
   }
 
   @override
-  Future<void> onReject(
+  Future<AuditLogRecord> onReject(
     ConsentRow consent, {
     String? userId,
     String? userEmail,
@@ -767,24 +760,18 @@ class _PublisherMemberAction extends ConsentAction {
       memberEmail: userEmail ?? consent.email,
       userId: userId,
     );
-    await withRetryTransaction(_db, (tx) async {
-      tx.insert(record);
-    });
-    await auditBackend.migrateToSql(record);
+    return record;
   }
 
   @override
-  Future<void> onExpire(ConsentRow consent) async {
+  Future<AuditLogRecord> onExpire(ConsentRow consent) async {
     final publisherId = consent.args[0];
     final record = await AuditLogRecord.publisherMemberInviteExpired(
       fromAgent: consent.fromAgent,
       publisherId: publisherId,
       memberEmail: consent.email,
     );
-    await withRetryTransaction(_db, (tx) async {
-      tx.insert(record);
-    });
-    await auditBackend.migrateToSql(record);
+    return record;
   }
 
   @override
