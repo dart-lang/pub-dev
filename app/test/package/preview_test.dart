@@ -5,8 +5,6 @@
 import 'package:_pub_shared/utils/sdk_version_cache.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/package/backend.dart';
-import 'package:pub_dev/package/models.dart';
-import 'package:pub_dev/shared/datastore.dart';
 import 'package:pub_dev/shared/versions.dart';
 import 'package:pub_dev/tool/test_profile/models.dart';
 import 'package:pub_semver/pub_semver.dart';
@@ -144,13 +142,15 @@ void main() {
         ],
       ),
       fn: () async {
-        final pkg = await dbService.lookupValue<Package>(
-          dbService.emptyKey.append(Package, id: 'pkg'),
-        );
-        pkg.latestPreviewVersionKey = null;
-        pkg.latestPreviewPublished = null;
-        pkg.lastVersionPublished = pkg.created;
-        await dbService.commit(inserts: [pkg]);
+        final created = (await packageBackend.lookupPackageRow(
+          'pkg',
+        ))!.createdAt;
+        await packageBackend.updatePackageDraft('pkg', (pkg) {
+          pkg.latestPreviewVersionKey = null;
+          pkg.latestPreviewPublished = null;
+          pkg.lastVersionPublished = pkg.created;
+          return true;
+        });
 
         final u1 = await packageBackend.updateAllPackageVersions(
           dartSdkVersion: currentSdkVersion,
@@ -165,7 +165,7 @@ void main() {
         expect(p1.showPrereleaseVersion, isFalse);
         expect(p1.showPreviewVersion, isTrue);
         expect(p1.latestPreviewPublished, isNotNull);
-        expect(p1.lastVersionPublished, isNot(pkg.created));
+        expect(p1.lastVersionPublished, isNot(created));
       },
     );
 
@@ -186,13 +186,12 @@ void main() {
         ],
       ),
       fn: () async {
-        final pkg = await dbService.lookupValue<Package>(
-          dbService.emptyKey.append(Package, id: 'pkg'),
-        );
-        expect(pkg.latestVersion, '0.2.1-nullsafety.0');
-        pkg.latestPreviewVersionKey = null;
-        pkg.latestPreviewPublished = null;
-        await dbService.commit(inserts: [pkg]);
+        await packageBackend.updatePackageDraft('pkg', (pkg) {
+          expect(pkg.latestVersion, '0.2.1-nullsafety.0');
+          pkg.latestPreviewVersionKey = null;
+          pkg.latestPreviewPublished = null;
+          return true;
+        });
 
         final u1 = await packageBackend.updateAllPackageVersions(
           dartSdkVersion: currentSdkVersion,
@@ -229,15 +228,13 @@ void main() {
         ],
       ),
       fn: () async {
-        final pkg = await dbService.lookupValue<Package>(
-          dbService.emptyKey.append(Package, id: 'pkg'),
-        );
-
         // force-update latest stable to match preview
-        expect(pkg.latestVersion, '1.0.0');
-        pkg.latestVersionKey = pkg.latestPreviewVersionKey;
-        expect(pkg.latestVersion, '1.2.0');
-        await dbService.commit(inserts: [pkg]);
+        await packageBackend.updatePackageDraft('pkg', (pkg) {
+          expect(pkg.latestVersion, '1.0.0');
+          pkg.latestVersionKey = pkg.latestPreviewVersionKey;
+          expect(pkg.latestVersion, '1.2.0');
+          return true;
+        });
 
         // trigger update
         final u1 = await packageBackend.updateAllPackageVersions(

@@ -303,72 +303,30 @@ class Package extends db.ExpandoModel<String> {
         .map((v) => v.version == replaced?.version ? replaced! : v)
         .toList();
 
-    final isAllRetracted = versions.every((v) => v.isRetracted);
-    final noVisibleVersions = versions.every((v) => v.isNotVisible);
-    if (noVisibleVersions) {
-      throw NotAcceptableException('No visible versions left.');
-    }
+    final latest = computeLatestVersions(
+      versions.map(
+        (v) => VersionCandidate(
+          version: v.version!,
+          created: v.created!,
+          isRetracted: v.isRetracted,
+          isVisible: v.isVisible,
+          pubspec: v.pubspec!,
+        ),
+      ),
+      dartSdkVersion: dartSdkVersion,
+      flutterSdkVersion: flutterSdkVersion,
+    );
 
-    // reset field values
-    latestVersionKey = null;
-    latestPublished = null;
-    latestPreviewVersionKey = null;
-    latestPreviewPublished = null;
-    latestPrereleaseVersionKey = null;
-    latestPrereleasePublished = null;
-    lastVersionPublished = null;
-    versionCount = 0;
-
-    for (final pv in versions) {
-      // Skip all moderated versions.
-      if (pv.isNotVisible) {
-        continue;
-      }
-
-      versionCount++;
-
-      // `lastVersionPublished` is updated regardless of its retracted status.
-      if (lastVersionPublished == null ||
-          lastVersionPublished!.isBefore(pv.created!)) {
-        lastVersionPublished = pv.created;
-      }
-
-      // Skip retracted versions if there is a non-retracted version,
-      // otherwise process all of the retracted ones.
-      if (pv.isRetracted && !isAllRetracted) {
-        continue;
-      }
-
-      final newVersion = pv.semanticVersion;
-      final isOnPreviewSdk = pv.pubspec!.isPreviewForCurrentSdk(
-        dartSdkVersion: dartSdkVersion,
-        flutterSdkVersion: flutterSdkVersion,
-      );
-      final isOnStableSdk = !isOnPreviewSdk;
-
-      if (latestVersionKey == null ||
-          (isNewer(latestSemanticVersion, newVersion, pubSorted: true) &&
-              (latestSemanticVersion.isPreRelease || isOnStableSdk))) {
-        latestVersionKey = pv.key;
-        latestPublished = pv.created;
-      }
-
-      if (latestPreviewVersionKey == null ||
-          isNewer(latestPreviewSemanticVersion!, newVersion, pubSorted: true)) {
-        latestPreviewVersionKey = pv.key;
-        latestPreviewPublished = pv.created;
-      }
-
-      if (latestPrereleaseVersionKey == null ||
-          isNewer(
-            latestPrereleaseSemanticVersion!,
-            newVersion,
-            pubSorted: false,
-          )) {
-        latestPrereleaseVersionKey = pv.key;
-        latestPrereleasePublished = pv.created;
-      }
-    }
+    final keys = {for (final v in versions) v.version!: v.key};
+    db.Key? keyOf(String? version) => version == null ? null : keys[version];
+    latestVersionKey = keyOf(latest.stable);
+    latestPublished = latest.stablePublished;
+    latestPreviewVersionKey = keyOf(latest.preview);
+    latestPreviewPublished = latest.previewPublished;
+    latestPrereleaseVersionKey = keyOf(latest.prerelease);
+    latestPrereleasePublished = latest.prereleasePublished;
+    lastVersionPublished = latest.lastVersionPublished;
+    versionCount = latest.versionCount;
 
     final unchanged =
         oldStableVersion == latestVersionKey &&
@@ -427,6 +385,130 @@ bool shouldShowPrereleaseVersion({
   final prereleaseVersion = Version.parse(prerelease);
   return Version.parse(stable) < prereleaseVersion &&
       (preview == null || Version.parse(preview) < prereleaseVersion);
+}
+
+/// The input of [computeLatestVersions].
+class VersionCandidate {
+  final String version;
+  final DateTime created;
+  final bool isRetracted;
+  final bool isVisible;
+  final Pubspec pubspec;
+
+  VersionCandidate({
+    required this.version,
+    required this.created,
+    required this.isRetracted,
+    required this.isVisible,
+    required this.pubspec,
+  });
+}
+
+/// The package fields that are derived from the set of versions.
+class LatestVersions {
+  final String stable;
+  final DateTime stablePublished;
+  final String? prerelease;
+  final DateTime? prereleasePublished;
+  final String? preview;
+  final DateTime? previewPublished;
+  final DateTime lastVersionPublished;
+  final int versionCount;
+
+  LatestVersions({
+    required this.stable,
+    required this.stablePublished,
+    required this.prerelease,
+    required this.prereleasePublished,
+    required this.preview,
+    required this.previewPublished,
+    required this.lastVersionPublished,
+    required this.versionCount,
+  });
+}
+
+/// Selects the stable, prerelease and preview versions of a package from all
+/// of its [versions], using the current Dart and Flutter SDK versions.
+///
+/// Throws [NotAcceptableException] if there are no visible versions.
+LatestVersions computeLatestVersions(
+  Iterable<VersionCandidate> versions, {
+  required Version dartSdkVersion,
+  required Version flutterSdkVersion,
+}) {
+  final all = versions.toList();
+  final isAllRetracted = all.every((v) => v.isRetracted);
+  if (all.every((v) => !v.isVisible)) {
+    throw NotAcceptableException('No visible versions left.');
+  }
+
+  VersionCandidate? stable;
+  VersionCandidate? preview;
+  VersionCandidate? prerelease;
+  DateTime? lastVersionPublished;
+  var versionCount = 0;
+
+  for (final pv in all) {
+    if (!pv.isVisible) {
+      continue;
+    }
+
+    versionCount++;
+
+    // `lastVersionPublished` is updated regardless of its retracted status.
+    if (lastVersionPublished == null ||
+        lastVersionPublished.isBefore(pv.created)) {
+      lastVersionPublished = pv.created;
+    }
+
+    // Skip retracted versions if there is a non-retracted version,
+    // otherwise process all of the retracted ones.
+    if (pv.isRetracted && !isAllRetracted) {
+      continue;
+    }
+
+    final newVersion = Version.parse(pv.version);
+    final isOnPreviewSdk = pv.pubspec.isPreviewForCurrentSdk(
+      dartSdkVersion: dartSdkVersion,
+      flutterSdkVersion: flutterSdkVersion,
+    );
+    final isOnStableSdk = !isOnPreviewSdk;
+
+    if (stable == null) {
+      stable = pv;
+    } else {
+      final current = Version.parse(stable.version);
+      if (isNewer(current, newVersion, pubSorted: true) &&
+          (current.isPreRelease || isOnStableSdk)) {
+        stable = pv;
+      }
+    }
+
+    if (preview == null ||
+        isNewer(Version.parse(preview.version), newVersion, pubSorted: true)) {
+      preview = pv;
+    }
+
+    if (prerelease == null ||
+        isNewer(
+          Version.parse(prerelease.version),
+          newVersion,
+          pubSorted: false,
+        )) {
+      prerelease = pv;
+    }
+  }
+
+  return LatestVersions(
+    stable: stable!.version,
+    stablePublished: stable.created,
+    prerelease: prerelease?.version,
+    prereleasePublished: prerelease?.created,
+    preview: preview?.version,
+    previewPublished: preview?.created,
+    lastVersionPublished: lastVersionPublished!,
+    versionCount: versionCount,
+  );
 }
 
 /// Whether the preview version is newer than the stable version.

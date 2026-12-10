@@ -15,7 +15,6 @@ import 'package:pub_dev/audit/models.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/package/backend.dart';
-import 'package:pub_dev/package/models.dart';
 import 'package:pub_dev/publisher/backend.dart';
 import 'package:pub_dev/shared/datastore.dart';
 import 'package:pub_dev/shared/exceptions.dart';
@@ -161,48 +160,53 @@ class UserMerger {
     );
 
     // Package
-    await _processConcurrently(
-      _db.query<Package>()..filter('uploaders =', fromUserId),
-      (Package m) async {
-        final updated = await withRetryTransaction(_db, (tx) async {
-          final p = await tx.lookupValue<Package>(m.key);
-          if (p.containsUploader(fromUserId)) {
-            p.removeUploader(fromUserId);
-            p.addUploader(toUserId);
-            p.updated = clock.now().toUtc();
-            tx.insert(p);
-            return p;
-          }
-          return null;
-        });
-        if (updated != null) {
-          await packageBackend.mirrorPackageToSql(updated);
-        }
-      },
-    );
+    final packageNames = await packageBackend
+        .streamPackagesWhereUserIsUploader(fromUserId)
+        .toList();
+    await _processNamesConcurrently(packageNames, (String name) async {
+      await packageBackend.updatePackageDraft(name, (p) {
+        if (!p.containsUploader(fromUserId)) return false;
+        p.removeUploader(fromUserId);
+        p.addUploader(toUserId);
+        return true;
+      });
+    });
 
     // PackageVersion
-    await _processConcurrently(
-      _db.query<PackageVersion>()..filter('uploader =', fromUserId),
-      (PackageVersion m) async {
-        final updated = await withRetryTransaction(_db, (tx) async {
-          final pv = await tx.lookupValue<PackageVersion>(m.key);
-          if (pv.uploader == fromUserId) {
-            pv.uploader = toUserId;
-            // bump Package.updated, so the SQL backfill detects the change
-            final p = await tx.lookupValue<Package>(m.packageKey!);
-            p.updated = clock.now().toUtc();
-            tx.queueMutations(inserts: [p, pv]);
-            return (p, pv);
-          }
-          return null;
-        });
-        if (updated != null) {
-          final (p, pv) = updated;
-          await packageBackend.mirrorPackageToSql(p, versions: [pv]);
-        }
-      },
+    final versionKeys = await primaryDatabase.withRetry(
+      (db) => db.packageVersions
+          .where((v) => v.uploader.equalsValue(fromUserId))
+          .select((v) => (v.package, v.version))
+          .fetch(),
     );
+    await _processNamesConcurrently(versionKeys, ((String, String) key) async {
+      final (package, version) = key;
+      final changed = await primaryDatabase.transactWithRetry(
+        serializable: true,
+        (db) async {
+          final pv = await packageBackend.lookupVersionDraft(
+            db,
+            package,
+            version,
+          );
+          if (pv == null || pv.uploader != fromUserId) return false;
+          pv.uploader = toUserId;
+          // bump Package.updated, so the exports pick up the change
+          final p = await packageBackend.lookupPackageDraft(db, package);
+          if (p == null) return false;
+          p.updated = clock.now().toUtc();
+          await packageBackend.writePackageDraft(db, p);
+          await packageBackend.writeVersionDraft(db, pv);
+          return true;
+        },
+      );
+      if (changed) {
+        await packageBackend.mirrorPackageToDatastore(
+          package,
+          versions: [version],
+        );
+      }
+    });
 
     // Like
     await likeBackend.transferLikes(fromUserId, toUserId);
@@ -247,6 +251,19 @@ class UserMerger {
 
     await purgeAccountCache(userId: fromUserId);
     await purgeAccountCache(userId: toUserId);
+  }
+
+  Future<void> _processNamesConcurrently<T>(
+    List<T> items,
+    Future<void> Function(T) fn,
+  ) async {
+    final pool = Pool(_concurrency!);
+    final futures = <Future>[];
+    for (final item in items) {
+      futures.add(pool.withResource(() => fn(item)));
+    }
+    await Future.wait(futures);
+    await pool.close();
   }
 
   Future<void> _processConcurrently<T extends Model>(

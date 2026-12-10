@@ -35,7 +35,7 @@ To undo a deletion run the same command with `state: false`.
       package,
       version,
       state: state,
-      whenUpdating: (tx, v, valueToSet) async {
+      whenUpdating: (v, valueToSet) async {
         v.updateIsAdminDeleted(isAdminDeleted: valueToSet);
       },
       valueFn: (v) => {

@@ -8,7 +8,6 @@ library;
 import 'dart:async';
 
 import 'package:_pub_shared/data/package_api.dart';
-import 'package:clock/clock.dart';
 import 'package:gcloud/db.dart';
 import 'package:pub_dev/account/backend.dart';
 import 'package:pub_dev/audit/backend.dart';
@@ -648,10 +647,11 @@ void main() {
         'cannot remove self',
         fn: () async {
           // adding extra uploader for the scope of this test
-          final pkg = (await packageBackend.lookupPackage('oxygen'))!;
           final user = await accountBackend.lookupUserByEmail('user@pub.dev');
-          pkg.addUploader(user.userId);
-          await dbService.commit(inserts: [pkg]);
+          await packageBackend.updatePackageDraft('oxygen', (p) {
+            p.addUploader(user.userId);
+            return true;
+          });
 
           await withFakeAuthRequestContext(adminAtPubDevEmail, () async {
             final rs = packageBackend.removeUploader('oxygen', 'admin@pub.dev');
@@ -673,10 +673,11 @@ void main() {
         'successful',
         fn: () async {
           // adding extra uploader for the scope of this test
-          final pkg = (await packageBackend.lookupPackage('oxygen'))!;
           final user = await accountBackend.lookupUserByEmail('user@pub.dev');
-          pkg.addUploader(user.userId);
-          await dbService.commit(inserts: [pkg]);
+          await packageBackend.updatePackageDraft('oxygen', (p) {
+            p.addUploader(user.userId);
+            return true;
+          });
 
           // verify before change
           final pkg2 = (await packageBackend.lookupPackage('oxygen'))!;
@@ -1041,48 +1042,39 @@ void main() {
   });
 
   testWithProfile(
-    'stale package snapshot does not overwrite newer SQL state',
+    'concurrent draft writes keep updatedAt monotonic',
     fn: () async {
-      final stale = (await packageBackend.lookupPackage('oxygen'))!;
-      final newer = (await packageBackend.lookupPackage('oxygen'))!
-        ..updated = clock.now().toUtc().add(const Duration(minutes: 1))
-        ..isDiscontinued = true;
-      await dbService.commit(inserts: [newer]);
-      await packageBackend.mirrorPackageToSql(newer);
-      await packageBackend.mirrorPackageToSql(stale);
-
-      final row = await primaryDatabase.withRetry(
-        (db) => db.packages.byKey('oxygen').fetch(),
-      );
-      expect(row!.isDiscontinued, true);
-      expect(row.updatedAt.isAtSameMomentAs(newer.updated!), true);
+      final before = (await packageBackend.lookupPackageRow('oxygen'))!;
+      // The draft is stamped with a time that is older than the stored one.
+      await primaryDatabase.transactWithRetry(serializable: true, (db) async {
+        final p = (await packageBackend.lookupPackageDraft(db, 'oxygen'))!;
+        p.isDiscontinued = true;
+        p.updated = before.updatedAt.subtract(const Duration(minutes: 1));
+        await packageBackend.writePackageDraft(db, p);
+      });
+      final row = (await packageBackend.lookupPackageRow('oxygen'))!;
+      expect(row.isDiscontinued, true);
+      expect(row.updatedAt.isAfter(before.updatedAt), true);
+      await packageBackend.mirrorPackageToDatastore('oxygen');
+      await expectPackageInSqlMatchesDatastore('oxygen');
     },
   );
 
-  group('package admin checks with diverged SQL and Datastore', () {
+  group('package admin checks', () {
     Future<String> userIdOf(String email) async =>
         (await accountBackend.lookupUserByEmail(email)).userId;
 
-    /// Updates only the Datastore entity of [package] (SQL stays as it was).
-    Future<void> updateDatastoreOnly(
-      String package,
-      void Function(Package p) fn,
-    ) async {
-      final p = (await packageBackend.lookupPackage(package))!;
-      fn(p);
-      await dbService.commit(inserts: [p]);
-    }
-
-    /// Checks both variants of the admin check against the current state.
     Future<void> expectAdmin(
       String package,
       String userId,
       bool expected,
     ) async {
-      final entity = (await packageBackend.lookupPackage(package))!;
+      final entity = await primaryDatabase.withRetry(
+        (db) => packageBackend.lookupPackageDraft(db, package),
+      );
       final row = (await packageBackend.lookupPackageRow(package))!;
       expect(
-        await packageBackend.isPackageAdmin(entity, userId),
+        await packageBackend.isPackageAdmin(entity!, userId),
         expected,
         reason: 'isPackageAdmin',
       );
@@ -1094,7 +1086,7 @@ void main() {
     }
 
     testWithProfile(
-      'consistent state: uploader and publisher admin are granted',
+      'uploader and publisher admin are granted',
       fn: () async {
         final adminId = await userIdOf(adminAtPubDevEmail);
         final userId = await userIdOf(userAtPubDevEmail);
@@ -1106,84 +1098,30 @@ void main() {
     );
 
     testWithProfile(
-      'SQL grants, Datastore moderated: denied',
+      'moderated package: denied',
       fn: () async {
         final adminId = await userIdOf(adminAtPubDevEmail);
         for (final name in ['oxygen', 'neon']) {
-          await updateDatastoreOnly(name, (p) {
-            p.isModerated = true;
-            p.moderatedAt = clock.now().toUtc();
+          await packageBackend.updatePackageDraft(name, (p) {
+            p.updateIsModerated(isModerated: true);
+            return true;
           });
-          final row = (await packageBackend.lookupPackageRow(name))!;
-          expect(row.isModerated, false);
-          expect(await packageBackend.isPackageRowAdmin(row, adminId), false);
+          await expectAdmin(name, adminId, false);
         }
       },
     );
 
     testWithProfile(
-      'SQL grants uploader, Datastore moved to a publisher: denied',
-      fn: () async {
-        final adminId = await userIdOf(adminAtPubDevEmail);
-        // package-publisher-set does not clear the uploaders
-        await updateDatastoreOnly('oxygen', (p) => p.publisherId = 'other.com');
-        final row = (await packageBackend.lookupPackageRow('oxygen'))!;
-        expect(row.publisherId, isNull);
-        expect(await packageBackend.isPackageRowAdmin(row, adminId), false);
-      },
-    );
-
-    testWithProfile(
-      'SQL grants uploader, Datastore removed the uploader: denied',
+      'removed uploader: denied',
       fn: () async {
         final adminId = await userIdOf(adminAtPubDevEmail);
         final userId = await userIdOf(userAtPubDevEmail);
-        await updateDatastoreOnly('oxygen', (p) => p.uploaders = [userId]);
-        final row = (await packageBackend.lookupPackageRow('oxygen'))!;
-        expect(await packageBackend.lookupPackageUploaders('oxygen'), [
-          adminId,
-        ]);
-        expect(await packageBackend.isPackageRowAdmin(row, adminId), false);
-      },
-    );
-
-    testWithProfile(
-      'SQL grants publisher admin, Datastore moved to another publisher: denied',
-      fn: () async {
-        final adminId = await userIdOf(adminAtPubDevEmail);
-        await updateDatastoreOnly('neon', (p) => p.publisherId = 'other.com');
-        final row = (await packageBackend.lookupPackageRow('neon'))!;
-        expect(row.publisherId, 'example.com');
-        expect(await packageBackend.isPackageRowAdmin(row, adminId), false);
-      },
-    );
-
-    testWithProfile(
-      'SQL grants publisher admin, Datastore removed from publisher: denied',
-      fn: () async {
-        final adminId = await userIdOf(adminAtPubDevEmail);
-        final userId = await userIdOf(userAtPubDevEmail);
-        await updateDatastoreOnly('neon', (p) {
-          p.publisherId = null;
+        await packageBackend.updatePackageDraft('oxygen', (p) {
           p.uploaders = [userId];
+          return true;
         });
-        final row = (await packageBackend.lookupPackageRow('neon'))!;
-        expect(row.publisherId, 'example.com');
-        expect(await packageBackend.isPackageRowAdmin(row, adminId), false);
-      },
-    );
-
-    testWithProfile(
-      'SQL denies, Datastore grants: denied',
-      fn: () async {
-        final userId = await userIdOf(userAtPubDevEmail);
-        await updateDatastoreOnly('oxygen', (p) => p.uploaders = [userId]);
-        final row = (await packageBackend.lookupPackageRow('oxygen'))!;
-        expect(
-          await packageBackend.lookupPackageUploaders('oxygen'),
-          isNot(contains(userId)),
-        );
-        expect(await packageBackend.isPackageRowAdmin(row, userId), false);
+        await expectAdmin('oxygen', adminId, false);
+        await expectAdmin('oxygen', userId, true);
       },
     );
   });
@@ -1205,54 +1143,42 @@ void main() {
   }
 
   testWithProfile(
-    'mirroring a package missing from SQL mirrors all of its versions',
+    'backfill restores missing versions in Datastore',
     fn: () async {
-      await packageBackend.deletePackageFromSql('oxygen');
-      expect(await sqlVersionsOf('oxygen'), isEmpty);
-
-      final p = (await packageBackend.lookupPackage('oxygen'))!;
-      await packageBackend.mirrorPackageToSql(p);
-
-      final expected = await datastoreVersionsOf('oxygen');
+      final expected = await sqlVersionsOf('oxygen');
       expect(expected.length, greaterThan(1));
-      expect(await sqlVersionsOf('oxygen'), expected);
-    },
-  );
-
-  testWithProfile(
-    'backfill restores missing versions of an up-to-date package',
-    fn: () async {
-      await primaryDatabase.withRetry(
-        (db) => db.packageVersions
-            .where((v) => v.package.equalsValue('oxygen'))
-            .delete()
-            .execute(),
-      );
-      expect(await sqlVersionsOf('oxygen'), isEmpty);
-
-      await packageBackend.backfillPackagesSqlFromDatastore();
-
-      expect(
-        await sqlVersionsOf('oxygen'),
-        await datastoreVersionsOf('oxygen'),
-      );
-    },
-  );
-
-  testWithProfile(
-    'backfill removes extra and restores flagged version rows',
-    fn: () async {
-      final expected = await datastoreVersionsOf('oxygen');
       final first = expected.first;
-      await primaryDatabase.withRetry(
-        (db) => db.packageVersions.delete('oxygen', first).execute(),
+      await dbService.commit(
+        deletes: [
+          dbService.emptyKey
+              .append(Package, id: 'oxygen')
+              .append(PackageVersion, id: first),
+        ],
       );
-      expect(await sqlVersionsOf('oxygen'), isNot(expected));
+      expect(await datastoreVersionsOf('oxygen'), isNot(expected));
 
-      await packageBackend.backfillPackagesSqlFromDatastore();
-      expect(await sqlVersionsOf('oxygen'), expected);
-      // a second run has nothing to do
-      expect(await packageBackend.backfillPackagesSqlFromDatastore(), 0);
+      expect(await packageBackend.backfillDatastoreFromSql(), 1);
+      expect(await datastoreVersionsOf('oxygen'), expected);
+      expect(await packageBackend.backfillDatastoreFromSql(), 0);
+    },
+  );
+
+  testWithProfile(
+    'backfill keeps extra Datastore versions',
+    fn: () async {
+      final expected = await sqlVersionsOf('oxygen');
+      final extra = (await packageBackend.datastoreVersionsOfPackage(
+        'oxygen',
+      )).first;
+      extra
+        ..id = '9.9.9'
+        ..version = '9.9.9';
+      await dbService.commit(inserts: [extra]);
+      expect(await datastoreVersionsOf('oxygen'), isNot(expected));
+
+      expect(await packageBackend.backfillDatastoreFromSql(), 0);
+      expect(await datastoreVersionsOf('oxygen'), isNot(expected));
+      await dbService.commit(deletes: [extra.key]);
     },
   );
 }

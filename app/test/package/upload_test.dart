@@ -451,11 +451,12 @@ void main() {
               ),
             );
           });
-          final pkg = await packageBackend.lookupPackage('oxygen');
-          pkg!.publishingConfig!.gcpLock = GcpPublishingLock(
-            oauthUserId: 'other-user-id',
-          );
-          await dbService.commit(inserts: [pkg]);
+          await packageBackend.updatePackageDraft('oxygen', (p) {
+            p.publishingConfig!.gcpLock = GcpPublishingLock(
+              oauthUserId: 'other-user-id',
+            );
+            return true;
+          });
           final token = createFakeServiceAccountToken(
             email: 'admin@x.gserviceaccount.com',
           );
@@ -777,12 +778,13 @@ void main() {
                 ),
               );
             });
-            final pkg = await packageBackend.lookupPackage('oxygen');
-            pkg!.publishingConfig!.githubLock = GitHubPublishingLock(
-              repositoryOwnerId: 'x',
-              repositoryId: 'y',
-            );
-            await dbService.commit(inserts: [pkg]);
+            await packageBackend.updatePackageDraft('oxygen', (p) {
+              p.publishingConfig!.githubLock = GitHubPublishingLock(
+                repositoryOwnerId: 'x',
+                repositoryId: 'y',
+              );
+              return true;
+            });
           }
 
           final badTokens = [

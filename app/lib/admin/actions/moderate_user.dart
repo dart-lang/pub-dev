@@ -2,16 +2,12 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'package:clock/clock.dart';
-
 import '../../account/agent.dart';
 import '../../account/backend.dart';
 import '../../account/models.dart';
 import '../../database/schema.dart' show UserRow, UserRowExt;
 import '../../package/backend.dart';
-import '../../package/models.dart';
 import '../../publisher/backend.dart';
-import '../../shared/datastore.dart';
 
 import '../backend.dart';
 
@@ -91,20 +87,11 @@ The active web sessions of the user will be expired.
         await for (final p in packageBackend.streamPackagesWhereUserIsUploader(
           user.userId,
         )) {
-          final updated = await withRetryTransaction(dbService, (tx) async {
-            final key = dbService.emptyKey.append(Package, id: p);
-            final pkg = await tx.lookupOrNull<Package>(key);
-            if (pkg == null || pkg.isDiscontinued || pkg.uploaderCount != 1) {
-              return null;
-            }
+          await packageBackend.updatePackageDraft(p, (pkg) {
+            if (pkg.isDiscontinued || pkg.uploaderCount != 1) return false;
             pkg.isDiscontinued = true;
-            pkg.updated = clock.now().toUtc();
-            tx.insert(pkg);
-            return pkg;
+            return true;
           });
-          if (updated != null) {
-            await packageBackend.mirrorPackageToSql(updated);
-          }
         }
 
         final publishers = await publisherBackend.listPublishersForUser(
@@ -131,23 +118,14 @@ The active web sessions of the user will be expired.
             continue;
           }
 
-          final query = dbService.query<Package>()
-            ..filter('publisherId =', e.publisherId);
-          await for (final p in query.run()) {
-            if (p.isDiscontinued) continue;
-            final updated = await withRetryTransaction(dbService, (tx) async {
-              final pkg = await tx.lookupOrNull<Package>(p.key);
-              if (pkg == null || pkg.isDiscontinued) {
-                return null;
-              }
+          for (final name in await packageBackend.packageNamesOfPublisher(
+            e.publisherId,
+          )) {
+            await packageBackend.updatePackageDraft(name, (pkg) {
+              if (pkg.isDiscontinued) return false;
               pkg.isDiscontinued = true;
-              pkg.updated = clock.now().toUtc();
-              tx.insert(pkg);
-              return pkg;
+              return true;
             });
-            if (updated != null) {
-              await packageBackend.mirrorPackageToSql(updated);
-            }
           }
         }
       }

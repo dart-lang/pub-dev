@@ -7,7 +7,7 @@ import 'package:pub_dev/account/models.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
-import 'package:pub_dev/package/models.dart';
+import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/shared/datastore.dart';
 import 'package:pub_dev/tool/maintenance/remove_orphaned_likes.dart';
 import 'package:test/test.dart';
@@ -39,24 +39,19 @@ void main() {
           email: userAtPubDevEmail,
         );
         await client.likePackage('oxygen');
-        await dbService.commit(
-          deletes: [dbService.emptyKey.append(Package, id: 'oxygen')],
-        );
+        await packageBackend.deletePackageFromSql('oxygen');
+        await packageBackend.mirrorPackageToDatastore('oxygen');
         final counts = await removeOrphanedLikes(
           minAgeThreshold: Duration.zero,
         );
         expect(counts.found, 1);
         expect(counts.deleted, 1);
-
-        // The SQL assets of the package would be orphaned otherwise,
-        // TODO: remove after the foreign key with cascade is migrated
-        await primaryDatabase.adapterForTesting.script(
-          'DELETE FROM "package_version_assets" WHERE "package" = \'oxygen\'',
-        );
       },
       // The deleted package is referenced from multiple places.
       // This is the first integrity issue returned.
-      integrityProblem: 'Package "oxygen" is missing.',
+      integrityProblem: RegExp(
+        r'SQL AuditLogRecord .* has missing package "oxygen"',
+      ),
     );
 
     testWithProfile(

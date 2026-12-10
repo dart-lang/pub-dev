@@ -193,7 +193,7 @@ Future<shelf.Response> handleDartDoc(
           return (DocPageStatus.redirect(redirectPath), null);
         }
 
-        final pkg = await packageBackend.lookupPackage(package);
+        final pkg = await packageBackend.lookupPackageRow(package);
         final html = page.render(
           DartDocPageOptions(
             package: package,

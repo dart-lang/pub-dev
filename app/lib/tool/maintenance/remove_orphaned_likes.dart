@@ -43,8 +43,7 @@ Future<DeleteCounts> removeOrphanedLikes({
     if (existingPackages.contains(package)) {
       return false;
     }
-    final p = await packageBackend.lookupPackage(package);
-    if (p != null) {
+    if (await packageBackend.packageExists(package)) {
       existingPackages.add(package);
       return false;
     } else {

@@ -31,7 +31,7 @@ To undo a deletion run the same command with `state: false`.
     return await adminMarkPackageVisibility(
       package,
       state: state,
-      whenUpdating: (tx, p, valueToSet) async {
+      whenUpdating: (p, valueToSet) async {
         p.updateIsAdminDeleted(isAdminDeleted: valueToSet);
       },
       valueFn: (p) => {

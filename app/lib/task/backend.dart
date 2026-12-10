@@ -278,8 +278,7 @@ class TaskBackend {
     }
     final packagesToDelete = <String>{};
     for (final package in candidates) {
-      if (await packageBackend.packageExists(package) ||
-          await packageBackend.lookupPackage(package) != null) {
+      if (await packageBackend.packageExists(package)) {
         continue;
       }
       packagesToDelete.add(package);
