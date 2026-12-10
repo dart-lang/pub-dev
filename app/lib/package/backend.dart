@@ -43,7 +43,6 @@ import '../audit/models.dart';
 import '../publisher/backend.dart';
 import '../service/email/backend.dart';
 import '../service/email/email_templates.dart';
-import '../service/email/models.dart';
 import '../service/secret/backend.dart';
 import '../shared/configuration.dart';
 import '../shared/datastore.dart';
@@ -1815,14 +1814,14 @@ class PackageBackend {
       ...newPublisherAdminEmails.nonNulls,
     };
 
-    OutgoingEmail? email;
+    String? emailId;
     String? currentPublisherId;
     var changed = false;
     final rs = await primaryDatabase.transactWithRetry(serializable: true, (
       db,
     ) async {
       changed = false;
-      email = null;
+      emailId = null;
       currentPublisherId = null;
       final package = await lookupPackageDraft(db, packageName);
       if (package == null) {
@@ -1849,7 +1848,8 @@ class PackageBackend {
         ),
       );
 
-      email = emailBackend.prepareEntity(
+      emailId = await emailBackend.enqueue(
+        db,
         createPackageTransferEmail(
           packageName: packageName,
           activeUserEmail: user.email!,
@@ -1860,7 +1860,6 @@ class PackageBackend {
               .toList(),
         ),
       );
-      await emailBackend.insertIntoSql(db, email!);
       changed = true;
       return _asPackagePublisherInfo(package);
     });
@@ -1869,8 +1868,8 @@ class PackageBackend {
     }
     await purgePublisherCache(newPublisherId);
 
-    if (email != null) {
-      await emailBackend.trySendOutgoingEmail(email!);
+    if (emailId != null) {
+      await emailBackend.trySendOutgoingEmail(emailId!);
     }
     if (currentPublisherId != null) {
       await purgePublisherCache(currentPublisherId!);
@@ -2310,7 +2309,7 @@ class PackageBackend {
     // and the notification email).
     final (
       pv,
-      outgoingEmail,
+      outgoingEmailId,
     ) = await primaryDatabase.transactWithRetry(serializable: true, (db) async {
       _logger.info('Starting SQL transaction.');
       // The transaction may be retried, the state must be created only from
@@ -2467,7 +2466,6 @@ class PackageBackend {
         githubRefType: ghPayload?.refType,
         githubActor: ghPayload?.actor,
       );
-      final outgoingEmail = emailBackend.prepareEntity(email);
 
       _logger.info('Trying to commit SQL changes.');
       await writePackageDraft(db, package!);
@@ -2475,8 +2473,9 @@ class PackageBackend {
       for (final a in entities.assets) {
         await _upsertAsset(db, a);
       }
+      String? outgoingEmailId;
       if (activeConfiguration.isPublishedEmailNotificationEnabled) {
-        await emailBackend.insertIntoSql(db, outgoingEmail);
+        outgoingEmailId = await emailBackend.enqueue(db, email);
       }
       if (createsPackage) {
         await auditBackend.upsertIntoSql(
@@ -2500,7 +2499,7 @@ class PackageBackend {
           publisherId: package!.publisherId,
         ),
       );
-      return (newVersion, outgoingEmail);
+      return (newVersion, outgoingEmailId);
     });
     await mirrorPackageToDatastore(
       newVersion.package,
@@ -2517,7 +2516,7 @@ class PackageBackend {
     // The operations should either be non-critical, or should be retried
     // automatically.
     asyncQueue.addAsyncFn(
-      () => _postUploadTasks(package, newVersion, outgoingEmail),
+      () => _postUploadTasks(package, newVersion, outgoingEmailId),
     );
     if (isNew && agent is AuthenticatedUser) {
       asyncQueue.addAsyncFn(
@@ -2583,12 +2582,12 @@ class PackageBackend {
   Future<void> _postUploadTasks(
     Package? package,
     PackageVersion newVersion,
-    OutgoingEmail outgoingEmail,
+    String? outgoingEmailId,
   ) async {
     try {
       await Future.wait([
-        if (activeConfiguration.isPublishedEmailNotificationEnabled)
-          emailBackend.trySendOutgoingEmail(outgoingEmail),
+        if (outgoingEmailId != null)
+          emailBackend.trySendOutgoingEmail(outgoingEmailId),
         apiExporter.synchronizeAllPackagesAtomFeed(),
       ]);
     } catch (e, st) {
