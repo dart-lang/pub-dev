@@ -147,6 +147,35 @@ void main() {
     );
 
     testWithProfile(
+      'Uploader invite rejected concurrently writes a single audit record',
+      fn: () async {
+        final consentId = await inviteUploader();
+        final client = await createFakeAuthPubApiClient(
+          email: userAtPubDevEmail,
+        );
+        await Future.wait([
+          for (var i = 0; i < 2; i++)
+            client
+                .resolveConsent(
+                  consentId!,
+                  account_api.ConsentResult(granted: false),
+                )
+                .then<void>((_) {}, onError: (_) {}),
+        ]);
+
+        final page = await auditBackend.listRecordsForPackage('oxygen');
+        expect(
+          page.records.where(
+            (e) =>
+                e.summary ==
+                '`user@pub.dev` rejected uploader invite for package `oxygen`.',
+          ),
+          hasLength(1),
+        );
+      },
+    );
+
+    testWithProfile(
       'Uploader invite accessed with a different account',
       fn: () async {
         final consentId = await inviteUploader();
