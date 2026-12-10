@@ -377,8 +377,8 @@ class ConsentBackend {
   /// Runs [fn] and removes the [consent].
   ///
   /// When [fn] returns an audit log record, it is stored in the same SQL
-  /// transaction that deletes the consent row. The record is created only once,
-  /// so retries upsert the same record.
+  /// transaction that deletes the consent row, and only if that transaction
+  /// removed the row. Concurrent resolutions therefore store at most one record.
   Future<void> _delete(
     ConsentRow consent,
     Future<AuditLogRecord?> Function(ConsentAction action) fn,
@@ -391,10 +391,15 @@ class ConsentBackend {
       // re-create the SQL row from it.
       await _db.commit(deletes: [_db.emptyKey.append(Consent, id: consent.id)]);
       await primaryDatabase.transactWithRetry((db) async {
-        if (record != null) {
+        final deleted = await db.consents
+            .byKey(consent.id)
+            .delete()
+            .returnDeleted()
+            .executeAndFetch();
+        // Only the caller that actually removed the row stores the record.
+        if (deleted != null && record != null) {
           await auditBackend.upsertIntoSql(db, record!);
         }
-        await db.consents.byKey(consent.id).delete().execute();
       });
     }, maxAttempts: 3);
   }
