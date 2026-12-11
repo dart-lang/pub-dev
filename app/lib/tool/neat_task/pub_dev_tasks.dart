@@ -29,7 +29,6 @@ import '../../task/backend.dart';
 import '../../task/cloudcompute/googlecloudcompute.dart';
 import '../../task/global_lock.dart';
 import '../../tool/backfill/backfill_new_fields.dart';
-import '../maintenance/remove_orphaned_likes.dart';
 import '../maintenance/update_package_likes.dart';
 import 'database_status_provider.dart';
 
@@ -162,14 +161,7 @@ List<NeatPeriodicTaskScheduler> createPeriodicTaskSchedulers({
       task: () => deleteOldNeatTaskStatuses(),
     ),
 
-    // Deletes orphaned like entities that are missing a reference.
-    _weekly(
-      name: 'remove-orphaned-likes',
-      isRuntimeVersioned: false,
-      task: removeOrphanedLikes,
-    ),
-
-    // Updates Package.likes with the correct new value.
+    // Updates the SQL packages.likesCount with the correct new value.
     _weekly(
       name: 'update-package-likes',
       isRuntimeVersioned: false,

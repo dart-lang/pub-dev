@@ -497,7 +497,7 @@ class PackageBackend {
 
   /// Upserts the [p] row and syncs its uploaders.
   ///
-  /// The likes count is set on insert only.
+  /// The likes count starts at zero on insert and is never overwritten.
   ///
   /// The [existingAdvisoryAt] is the `latestAdvisoryAt` of the current row (if
   /// any), it is kept if it is more recent than the one of [p]. This needs a serializable transaction: concurrent advisory updates
@@ -530,7 +530,7 @@ class PackageBackend {
           latestPreviewPublishedAt: p.latestPreviewPublished,
           publisherId: p.publisherId,
           versionsCount: p.versionCount,
-          likesCount: p.likes,
+          likesCount: 0,
           isDiscontinued: p.isDiscontinued,
           replacedBy: p.replacedBy,
           isUnlisted: p.isUnlisted,
@@ -749,7 +749,6 @@ class PackageBackend {
       ..name = row.name
       ..created = row.createdAt
       ..updated = row.updatedAt
-      ..likes = row.likesCount
       ..lastVersionPublished = row.lastVersionPublishedAt
       ..latestVersionKey = versionKey(row.latestVersion)
       ..latestPublished = row.latestPublishedAt
@@ -1049,8 +1048,7 @@ class PackageBackend {
             : advisoryAt != null &&
                   p.latestAdvisory!.isAtSameMomentAs(advisoryAt)) &&
         (p.updated!.isAtSameMomentAs(row.updatedAt) ||
-            (p.updated!.isAfter(row.updatedAt) && advisoryAt != null)) &&
-        p.likes == row.likesCount;
+            (p.updated!.isAfter(row.updatedAt) && advisoryAt != null));
 
     final datastoreFlags = <String, _VersionFlags>{
       for (final v in await datastoreVersionsOfPackage(name))

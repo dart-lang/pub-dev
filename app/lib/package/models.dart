@@ -58,14 +58,6 @@ class Package extends db.ExpandoModel<String> {
   @db.DateTimeProperty(required: true)
   DateTime? updated;
 
-  /// Number of `User`s for which a `Like` entity of this package exists.
-  ///
-  /// Should be set zero when [Package] is created, and always updated in a
-  /// transaction with a `Like` entity being created or removed, or by a
-  /// background job correcting `Like` counts.
-  @db.IntProperty(required: true)
-  int likes = 0;
-
   /// [DateTime] when the most recently uploaded [PackageVersion] was published,
   /// regardless of the retracted status of that version.
   @db.DateTimeProperty(required: true)
@@ -192,7 +184,6 @@ class Package extends db.ExpandoModel<String> {
       ..lastVersionPublished = version.created
       ..uploaders = [version.uploader!]
       ..versionCount = 0
-      ..likes = 0
       ..isDiscontinued = false
       ..isUnlisted = false
       ..isModerated = false

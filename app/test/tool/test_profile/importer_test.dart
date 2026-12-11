@@ -119,8 +119,7 @@ void main() {
       ),
       fn: () async {
         // Has 10 likes.
-        final p = await packageBackend.lookupPackage('sample');
-        expect(p!.likes, 10);
+        expect(await packageBackend.lookupLikesCount('sample'), 10);
 
         // Has 10 users.
         final users = await dbService.query<User>().run().toList();

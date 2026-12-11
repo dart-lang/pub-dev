@@ -4,7 +4,7 @@
 
 import 'package:logging/logging.dart';
 import 'package:pub_dev/account/backend.dart';
-import 'package:pub_dev/account/like_backend.dart';
+import 'package:pub_dev/account/models.dart';
 import 'package:pub_dev/admin/backend.dart';
 import 'package:pub_dev/audit/models.dart';
 import 'package:pub_dev/package/backend.dart';
@@ -35,9 +35,9 @@ Future<void> backfillNewFields() async {
   );
   await packageBackend.backfillDatastoreFromSql();
 
-  // NOTE: Keep this around until the Like Datastore copy is removed.
-  _logger.info('Backfilling package likes in Datastore...');
-  await likeBackend.backfillDatastoreFromSql();
+  // NOTE: Keep this around until the Like Datastore entities are gone.
+  _logger.info('Deleting Like entities from Datastore...');
+  await dbService.deleteWithQuery<Like>(dbService.query<Like>());
 
   // NOTE: Keep this around until the ModerationCase Datastore copy is removed.
   _logger.info('Backfilling moderation cases in Datastore...');
