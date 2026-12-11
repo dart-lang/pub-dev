@@ -46,7 +46,6 @@ Future<String> executeDeleteAllStaging(List<String> args) async {
     dbService.query<OAuthUserID>(): 500,
     dbService.query<User>(): 500,
     dbService.query<Like>(): 500,
-    dbService.query<PackageVersionInfo>(): 500,
     dbService.query<PackageVersionAsset>(): 100,
     dbService.query<PackageVersion>(): 500,
     dbService.query<Package>(): 500,

@@ -858,17 +858,12 @@ class PackageBackend {
           .run()
           .map((v) => v.key)
           .toList();
-      final infos =
-          await (db.query<PackageVersionInfo>()..filter('package =', package))
-              .run()
-              .map((i) => i.key)
-              .toList();
       final assets =
           await (db.query<PackageVersionAsset>()..filter('package =', package))
               .run()
               .map((a) => a.key)
               .toList();
-      final keys = [...versions, ...infos, ...assets];
+      final keys = [...versions, ...assets];
       for (var i = 0; i < keys.length; i += _deleteChunkSize) {
         await withRetryTransaction(db, (tx) async {
           tx.queueMutations(
@@ -905,36 +900,10 @@ class PackageBackend {
             );
           }
         }
-        final infoKey = db.emptyKey.append(
-          PackageVersionInfo,
-          id: key.qualifiedVersion,
-        );
-        final derived = PackageVersionInfo()
-          ..versionCreated = v.createdAt
-          ..libraries = v.libraries
-          ..assets = assets.map((a) => a.kind).toList();
-        final existingInfo = await tx.lookupOrNull<PackageVersionInfo>(infoKey);
-        if (existingInfo == null) {
-          inserts.add(
-            PackageVersionInfo()
-              ..initFromKey(key)
-              ..versionCreated = derived.versionCreated
-              ..updated = clock.now().toUtc()
-              ..libraries = derived.libraries
-              ..libraryCount = derived.libraries!.length
-              ..assets = derived.assets
-              ..assetCount = derived.assets.length,
-          );
-        } else if (existingInfo.updateIfChanged(derived)) {
-          inserts.add(existingInfo);
-        }
       }
       for (final version in touched.difference(present)) {
         final key = QualifiedVersionKey(package: package, version: version);
         deletes.add(packageKey.append(PackageVersion, id: version));
-        deletes.add(
-          db.emptyKey.append(PackageVersionInfo, id: key.qualifiedVersion),
-        );
         for (final kind in _allAssetKinds) {
           deletes.add(
             db.emptyKey.append(PackageVersionAsset, id: key.assetId(kind)),
@@ -3380,10 +3349,9 @@ class _UploadEntities {
 }
 
 class DerivedPackageVersionEntities {
-  final PackageVersionInfo packageVersionInfo;
   final List<PackageVersionAsset> assets;
 
-  DerivedPackageVersionEntities(this.packageVersionInfo, this.assets);
+  DerivedPackageVersionEntities(this.assets);
 }
 
 /// Creates entities from [archive] summary.
@@ -3480,16 +3448,7 @@ DerivedPackageVersionEntities derivePackageVersionEntities({
       ),
   ];
 
-  final versionInfo = PackageVersionInfo()
-    ..initFromKey(key)
-    ..versionCreated = versionCreated
-    ..updated = clock.now().toUtc()
-    ..libraries = archive.libraries
-    ..libraryCount = archive.libraries!.length
-    ..assets = assets.map((a) => a.kind!).toList()
-    ..assetCount = assets.length;
-
-  return DerivedPackageVersionEntities(versionInfo, assets);
+  return DerivedPackageVersionEntities(assets);
 }
 
 /// The GCS object name of an temporary object [guid] - excluding leading '/'.

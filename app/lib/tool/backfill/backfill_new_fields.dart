@@ -60,6 +60,11 @@ Future<void> backfillNewFields() async {
   _logger.info('Deleting User entities from Datastore...');
   await dbService.deleteWithQuery<User>(dbService.query<User>());
 
+  _logger.info('Deleting PackageVersionInfo entities from Datastore...');
+  await dbService.deleteWithQuery<PackageVersionInfo>(
+    dbService.query<PackageVersionInfo>(),
+  );
+
   _logger.info('Deleting SecurityAdvisory entities from Datastore...');
   await dbService.deleteWithQuery<SecurityAdvisory>(
     dbService.query<SecurityAdvisory>(),
