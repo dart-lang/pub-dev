@@ -100,38 +100,14 @@ class OAuthUserID extends db.ExpandoModel<String> {
   String get userId => userIdKey!.id as String;
 }
 
-/// Data model for [Like] entities.
+/// Legacy Datastore entity, no longer written or read.
 ///
-/// Key properties:
-///  * `id`: name of the package that is liked.
-///  * `parentKey`: key of the user that liked the package.
-///
-/// A [Like] entity is created when [userId] likes [package].
-/// When a user unlikes a package the [Like] entity is deleted
+/// TODO: remove after the Datastore entities have been deleted by
+/// `backfill_new_fields`.
 @db.Kind(name: 'Like', idType: db.IdType.String)
-class Like extends db.ExpandoModel<String> {
-  String get userId => parentKey!.id! as String;
-  String get package => id!;
+class Like extends db.Model {}
 
-  @db.DateTimeProperty()
-  DateTime? created;
-
-  /// Same as [id]. This is added to enable filtering on queries.
-  @db.StringProperty()
-  String? packageName;
-
-  /// Returns a new [Like] object with a new parent.
-  /// Should be used only for merging users.
-  Like changeParentUser(db.Key newParentKey) {
-    return Like()
-      ..parentKey = newParentKey
-      ..id = package
-      ..created = created
-      ..packageName = packageName;
-  }
-}
-
-/// The cacheable version of [Like].
+/// The cacheable version of a package like.
 @JsonSerializable()
 class LikeData {
   final String? userId;

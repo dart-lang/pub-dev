@@ -11,9 +11,6 @@ import 'package:typed_sql/typed_sql.dart' hide AuthenticationException;
 
 import '../database/database.dart';
 import '../database/schema.dart';
-import '../package/backend.dart' show packageBackend;
-import '../package/models.dart';
-import '../shared/datastore.dart';
 import '../shared/exceptions.dart';
 import '../shared/redis_cache.dart' show cache;
 
@@ -31,8 +28,7 @@ LikeBackend get likeBackend => ss.lookup(#_likeBackend) as LikeBackend;
 
 /// Represents the backend for the like handling.
 class LikeBackend {
-  final DatastoreDB _db;
-  LikeBackend(this._db);
+  LikeBackend();
 
   /// Returns the [PackageLike] if [userId] likes [package], otherwise returns
   /// `null`.
@@ -69,7 +65,7 @@ class LikeBackend {
     }))!;
   }
 
-  /// Likes the [package] for [userId] (SQL first, then the Datastore copy).
+  /// Likes the [package] for [userId].
   ///
   /// Returns the time of the like.
   Future<DateTime> likePackage(String userId, String package) async {
@@ -98,7 +94,6 @@ class LikeBackend {
       final existing = await db.packageLikes.byKey(userId, package).fetch();
       return existing?.createdAt ?? clock.now().toUtc();
     });
-    await _tryWriteCopy(userId, package);
     await cache.packageView(package).purge();
     await purgeAccountCache(userId: userId);
     return created;
@@ -111,15 +106,6 @@ class LikeBackend {
       }
       await _deleteRow(db, userId, package);
     });
-    await _afterRemove(userId, package);
-  }
-
-  /// Removes the like from SQL and Datastore (a failed Datastore delete is
-  /// repaired by the backfill).
-  Future<void> removeLike(String userId, String package) async {
-    await primaryDatabase.transactWithRetry(
-      (db) => _deleteRow(db, userId, package),
-    );
     await _afterRemove(userId, package);
   }
 
@@ -141,7 +127,6 @@ class LikeBackend {
   }
 
   Future<void> _afterRemove(String userId, String package) async {
-    await _tryWriteCopy(userId, package);
     await cache.packageView(package).purge();
     await purgeAccountCache(userId: userId);
   }
@@ -185,10 +170,6 @@ class LikeBackend {
       if (countChanged) {
         await cache.packageView(package).purge();
       }
-      // SQL is already updated: a failed copy update is repaired by the
-      // backfill.
-      await _tryWriteCopy(fromUserId, package);
-      await _tryWriteCopy(toUserId, package);
     }
     await purgeAccountCache(userId: fromUserId);
     await purgeAccountCache(userId: toUserId);
@@ -206,119 +187,8 @@ class LikeBackend {
         .execute();
   }
 
-  /// Writes the Datastore copy, logging failures (see
-  /// [backfillDatastoreFromSql]).
-  Future<void> _tryWriteCopy(String userId, String package) async {
-    try {
-      await _writeCopy(userId, package);
-    } catch (e, st) {
-      _logger.severe(
-        'Failed to update the Datastore copy of the like of "$userId" on '
-        '"$package".',
-        e,
-        st,
-      );
-    }
-  }
-
-  /// Makes the Datastore entities of the like match SQL.
-  ///
-  /// SQL is re-checked after the commit and the write is repeated if it
-  /// changed, so a concurrent like/unlike cannot leave a stale copy behind.
-  Future<void> _writeCopy(String userId, String package) async {
-    const maxAttempts = 5;
-    for (var attempt = 1; ; attempt++) {
-      PackageLike? row;
-      int? likesCount;
-      await withRetryTransaction(_db, (tx) async {
-        row = await getPackageLikeStatus(userId, package);
-        // The entity is read before SQL: a concurrent copy update committed
-        // after this read conflicts with this transaction.
-        final current = await tx.lookupOrNull<Package>(
-          _db.emptyKey.append(Package, id: package),
-        );
-        likesCount = await packageBackend.lookupLikesCount(package);
-        final likeKey = _db.emptyKey
-            .append(User, id: userId)
-            .append(Like, id: package);
-        final inserts = <Model>[];
-        final deletes = <Key>[];
-        if (row == null) {
-          deletes.add(likeKey);
-        } else {
-          inserts.add(_likeEntity(row!));
-        }
-        final p = _withLikesCount(current, likesCount);
-        if (p != null) inserts.add(p);
-        tx.queueMutations(inserts: inserts, deletes: deletes);
-      });
-
-      final currentRow = await getPackageLikeStatus(userId, package);
-      final currentCount = await packageBackend.lookupLikesCount(package);
-      final unchanged =
-          currentCount == likesCount &&
-          currentRow?.createdAt == row?.createdAt &&
-          (currentRow == null) == (row == null);
-      if (unchanged) return;
-      if (attempt >= maxAttempts) {
-        _logger.warning(
-          'Datastore copy of the like of "$userId" on "$package" kept '
-          'changing, giving up after $attempt attempts.',
-        );
-        return;
-      }
-    }
-  }
-
-  Like _likeEntity(PackageLike row) => Like()
-    ..parentKey = _db.emptyKey.append(User, id: row.userId)
-    ..id = row.package
-    ..created = row.createdAt
-    ..packageName = row.package;
-
-  /// Returns the [p] entity updated with the SQL [likesCount], or `null` if
-  /// unchanged.
-  ///
-  /// The caller must read [p] in the Datastore transaction before reading the
-  /// SQL count, so that concurrent updates of the entity conflict.
-  Package? _withLikesCount(Package? p, int? likesCount) {
-    if (likesCount == null) return null;
-    if (p == null || p.likes == likesCount) return null;
-    p.likes = likesCount;
-    return p;
-  }
-
-  /// Updates the likes count of the [Package] entity from SQL, returns whether
-  /// it was changed.
-  ///
-  /// When the caller already knows the SQL [likesCount], it is used to skip
-  /// the Datastore transaction if the entity is up-to-date. The transaction
-  /// always works from the current SQL value.
-  Future<bool> syncPackageEntity(String package, {int? likesCount}) async {
-    likesCount ??= await packageBackend.lookupLikesCount(package);
-    if (likesCount == null) return false;
-    final current = await packageBackend.lookupPackage(package);
-    if (current == null || current.likes == likesCount) return false;
-
-    var changed = false;
-    await withRetryTransaction(_db, (tx) async {
-      changed = false;
-      final p = await tx.lookupOrNull<Package>(
-        _db.emptyKey.append(Package, id: package),
-      );
-      final updatedPackage = _withLikesCount(
-        p,
-        await packageBackend.lookupLikesCount(package),
-      );
-      if (updatedPackage == null) return;
-      tx.queueMutations(inserts: [updatedPackage]);
-      changed = true;
-    });
-    return changed;
-  }
-
-  /// Recalculates `packages.likesCount` from the like rows and syncs the
-  /// Datastore copy. Returns whether the SQL count was changed.
+  /// Recalculates `packages.likesCount` from the like rows. Returns whether
+  /// the SQL count was changed.
   Future<bool> reconcileLikesCount(String package) async {
     final changed = await primaryDatabase.transactWithRetry((db) async {
       final stored = await db.packages
@@ -354,50 +224,9 @@ class LikeBackend {
       );
       return true;
     });
-    await syncPackageEntity(package);
     if (changed) {
       await cache.packageView(package).purge();
     }
     return changed;
-  }
-
-  /// Syncs the Datastore like entities and counts with SQL (entities without
-  /// a SQL row are deleted). Returns the number of changes.
-  Future<int> backfillDatastoreFromSql() async {
-    var count = 0;
-    final sqlPackages = await primaryDatabase.withRetry(
-      (db) => db.packages.select((p) => (p.name, p.likesCount)).fetch(),
-    );
-    for (final (package, likesCount) in sqlPackages) {
-      final entities = <String, DateTime?>{};
-      final query = _db.query<Like>()..filter('packageName =', package);
-      await for (final like in query.run()) {
-        entities[like.userId] = like.created;
-      }
-
-      final rows = await primaryDatabase.withRetry(
-        (db) => db.packageLikes
-            .where((l) => l.package.equalsValue(package))
-            .fetch(),
-      );
-      for (final row in rows) {
-        final created = entities[row.userId];
-        if (created != null && created.isAtSameMomentAs(row.createdAt)) {
-          continue;
-        }
-        await _writeCopy(row.userId, package);
-        count++;
-      }
-
-      final sqlUsers = {for (final row in rows) row.userId};
-      for (final userId in entities.keys) {
-        if (sqlUsers.contains(userId)) continue;
-        await _writeCopy(userId, package);
-        count++;
-      }
-
-      if (await syncPackageEntity(package, likesCount: likesCount)) count++;
-    }
-    return count;
   }
 }

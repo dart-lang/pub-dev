@@ -156,7 +156,6 @@ class IntegrityChecker extends _BaseIntegrityChecker {
   final _invalidUsers = <String>{};
   final _blockedUsers = <String>{};
   final _packages = <String>{};
-  final _packageLikes = <String, int>{};
   final _tombstonedPackages = <String>{};
   final _packagesWithIsModeratedFlag = <String>{};
   final _packageReplacedBys = <String, String>{};
@@ -552,10 +551,6 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     if (assignedTags.length != assignedTags.toSet().length) {
       yield 'Package "${p.name}" has an `assignedTags` property which contains duplicates.';
     }
-    if (p.likes < 0) {
-      yield 'Package "${p.name}" has a `likes` property which is not a non-negative integer.';
-    }
-    _packageLikes[p.name!] = p.likes;
     final uploaders = p.uploaders;
     if (uploaders != null) {
       for (final userId in uploaders) {
@@ -829,22 +824,6 @@ class IntegrityChecker extends _BaseIntegrityChecker {
   Stream<String> _checkLikes() async* {
     _logger.info('Scanning Likes...');
 
-    yield* _queryWithPool<Like>((like) async* {
-      if (like.packageName == null) {
-        yield 'Like entity for user "${like.userId}" and package "${like.package}" has a '
-            '`packageName` property which is not a string.';
-      } else if (like.packageName != like.package) {
-        yield 'Like entity for user "${like.userId}" and package "${like.package}"'
-            ' has a `packageName` property which is not the same as `package`/`id`.';
-      }
-
-      yield* _checkUserValid(like.userId, entityType: 'Like');
-
-      if (await _packageMissing(like.package)) {
-        yield 'User "${like.userId}" likes missing package "${like.package}".';
-      }
-    });
-
     // The counts are based on the SQL rows, which are the source of truth.
     final counts = {
       for (final (package, count) in await primaryDatabase.withRetry(
@@ -876,20 +855,6 @@ class IntegrityChecker extends _BaseIntegrityChecker {
         continue;
       }
       yield 'Package "$package" has like count difference in SQL: observed: $counted != stored: $updatedStored.';
-    }
-
-    // The Datastore `likes` is a mirror of the SQL `likesCount`.
-    for (final (package, sqlStored) in sqlLikes) {
-      final originalMirrored = _packageLikes[package];
-      if (originalMirrored == null || originalMirrored == sqlStored) continue;
-      final sqlCount = await packageBackend.lookupLikesCount(package);
-      if (sqlCount == null) continue;
-      final p = await packageBackend.lookupPackage(package);
-      if (p == null) continue;
-      final mirrored = p.likes;
-      if (sqlCount == mirrored) continue;
-      if (_isLikeDiffTolerable(sqlCount, mirrored)) continue;
-      yield 'Package "$package" has like count difference in the Datastore mirror: SQL: $sqlCount != Datastore: $mirrored.';
     }
   }
 

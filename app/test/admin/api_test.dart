@@ -10,7 +10,7 @@ import 'package:_pub_shared/data/package_api.dart';
 import 'package:clock/clock.dart';
 import 'package:gcloud/db.dart';
 import 'package:pub_dev/account/backend.dart';
-import 'package:pub_dev/account/models.dart';
+import 'package:pub_dev/account/like_backend.dart';
 import 'package:pub_dev/admin/backend.dart';
 import 'package:pub_dev/audit/backend.dart';
 import 'package:pub_dev/database/database.dart';
@@ -305,15 +305,12 @@ void main() {
           );
           await userClient.likePackage('oxygen');
 
-          late Key likeKey;
-          await withFakeAuthRequestContext(userAtPubDevEmail, () async {
-            final user = await requireAuthenticatedWebUser();
-            likeKey = dbService.emptyKey
-                .append(User, id: user.userId)
-                .append(Like, id: 'oxygen');
-            final like = await dbService.lookupOrNull<Like>(likeKey);
-            expect(like, isNotNull);
-          });
+          Future<List<PackageLike>> oxygenLikes() => primaryDatabase.withRetry(
+            (db) => db.packageLikes
+                .where((l) => l.package.equalsValue('oxygen'))
+                .fetch(),
+          );
+          expect(await oxygenLikes(), isNotEmpty);
 
           expect(await packageBackend.lookupPackageTombstone('oxygen'), isNull);
 
@@ -344,8 +341,7 @@ void main() {
           final versionsAfterRemoval = await versionsQuery.run().toList();
           expect(versionsAfterRemoval, isEmpty);
 
-          final likeAfterRemoval = await dbService.lookupOrNull<Like>(likeKey);
-          expect(likeAfterRemoval, isNull);
+          expect(await oxygenLikes(), isEmpty);
 
           final row = await primaryDatabase.withRetry(
             (db) => db.packageTombstones.byKey('oxygen').fetch(),
@@ -515,15 +511,12 @@ void main() {
           );
           await userClient.likePackage('oxygen');
 
-          late Key likeKey;
-          await withFakeAuthRequestContext(userAtPubDevEmail, () async {
-            final user = await requireAuthenticatedWebUser();
-            likeKey = dbService.emptyKey
-                .append(User, id: user.userId)
-                .append(Like, id: 'oxygen');
-            final like = await dbService.lookupOrNull<Like>(likeKey);
-            expect(like, isNotNull);
-          });
+          Future<List<PackageLike>> oxygenLikes() => primaryDatabase.withRetry(
+            (db) => db.packageLikes
+                .where((l) => l.package.equalsValue('oxygen'))
+                .fetch(),
+          );
+          expect(await oxygenLikes(), isNotEmpty);
 
           expect(await packageBackend.lookupPackageTombstone('oxygen'), isNull);
 
@@ -600,8 +593,7 @@ void main() {
           expect(missingVersion, removeVersion);
           await expectPackageInSqlMatchesDatastore('oxygen');
 
-          final likeAfterRemoval = await dbService.lookupOrNull<Like>(likeKey);
-          expect(likeAfterRemoval, isNotNull);
+          expect(await oxygenLikes(), isNotEmpty);
 
           expect(await packageBackend.lookupPackageTombstone('oxygen'), isNull);
 
@@ -674,20 +666,16 @@ void main() {
           final r2 = await client.getPackageLikes('oxygen');
           expect(r2.likes, 1);
 
-          final likeKey = dbService.emptyKey
-              .append(User, id: user.userId)
-              .append(Like, id: 'oxygen');
-
-          Like? like = await dbService.lookupOrNull<Like>(likeKey);
-          expect(like, isNotNull);
+          Future<PackageLike?> oxygenLike() =>
+              likeBackend.getPackageLikeStatus(user.userId, 'oxygen');
+          expect(await oxygenLike(), isNotNull);
 
           await client.adminRemoveUser(user.userId);
 
           final r3 = await client.getPackageLikes('oxygen');
           expect(r3.likes, 0);
 
-          like = await dbService.lookupOrNull<Like>(likeKey);
-          expect(like, null);
+          expect(await oxygenLike(), isNull);
           await expectPackageInSqlMatchesDatastore('oxygen');
         },
       );

@@ -21,7 +21,6 @@ import 'package:ulid/ulid.dart';
 import '../account/backend.dart';
 import '../account/consent_backend.dart';
 import '../account/like_backend.dart';
-import '../account/models.dart';
 import '../admin/models.dart' hide ModerationActionLog;
 import '../admin/models.dart' as models show ModerationActionLog;
 import '../audit/backend.dart';
@@ -281,7 +280,6 @@ class AdminBackend {
       int deletedPackageVersions,
       int deletedPackageVersionInfos,
       int deletedPackageVersionAssets,
-      int deletedLikes,
       int replacedByFixes,
     })
   >
@@ -342,11 +340,6 @@ class AdminBackend {
       _db.query<PackageVersionAsset>()..filter('package =', packageName),
     );
 
-    _logger.info('Removing package from Like ...');
-    final deletedLikes = await _db.deleteWithQuery(
-      _db.query<Like>()..filter('packageName =', packageName),
-    );
-
     _logger.info('Removing package from AuditLogRecord...');
     await auditBackend.deleteSqlRecordsForPackage(packageName);
 
@@ -396,7 +389,6 @@ class AdminBackend {
       deletedPackageVersions: versions.length,
       deletedPackageVersionInfos: deletedPackageVersionInfos.deleted,
       deletedPackageVersionAssets: deletedPackageVersionAssets.deleted,
-      deletedLikes: deletedLikes.deleted,
       replacedByFixes: replacedByFixes,
     );
   }
