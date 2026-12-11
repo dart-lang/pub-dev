@@ -974,7 +974,8 @@ class PackageVersionAsset extends db.ExpandoModel {
 /// TODO: remove after the Datastore entities have been deleted by
 /// `backfill_new_fields`.
 @db.Kind(name: 'ModeratedPackage', idType: db.IdType.String)
-class ModeratedPackage extends db.Model<String> {}
+@Deprecated('No longer in use.')
+class ModeratedPackage extends db.ExpandoModel<String> {}
 
 /// An identifier to point to a specific [package] and [version].
 class QualifiedVersionKey {
