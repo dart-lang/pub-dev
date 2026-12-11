@@ -8,6 +8,7 @@ import 'package:pub_dev/account/like_backend.dart';
 import 'package:pub_dev/admin/backend.dart';
 import 'package:pub_dev/audit/models.dart';
 import 'package:pub_dev/package/backend.dart';
+import 'package:pub_dev/package/models.dart';
 import 'package:pub_dev/publisher/backend.dart';
 import 'package:pub_dev/service/email/models.dart';
 import 'package:pub_dev/shared/datastore.dart';
@@ -50,5 +51,11 @@ Future<void> backfillNewFields() async {
   _logger.info('Deleting AuditLogRecord entities from Datastore...');
   await dbService.deleteWithQuery<AuditLogRecord>(
     dbService.query<AuditLogRecord>(),
+  );
+
+  // NOTE: Keep this around until the ModeratedPackage Datastore entities are gone.
+  _logger.info('Deleting ModeratedPackage entities from Datastore...');
+  await dbService.deleteWithQuery<ModeratedPackage>(
+    dbService.query<ModeratedPackage>(),
   );
 }

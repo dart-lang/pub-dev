@@ -4,6 +4,7 @@ AppEngine version, listed here to ease deployment and troubleshooting.
 ## Next Release (replace with git tag when deployed)
  * Note: `OutgoingEmail` Datastore entities are no longer written, read or migrated.
  * Note: `AuditLogRecord` Datastore entities are no longer written, read or migrated (deleted by `backfill-new-fields`).
+ * Note: `ModeratedPackage` Datastore entities are no longer written, read or migrated, Datastore entities are removed.
 
 ## `20261210t124300-all`
  * Bump runtimeVersion to `2026.12.10`.

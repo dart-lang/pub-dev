@@ -907,6 +907,20 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     for (final row in rows) {
       final packageName = row.name;
       _tombstonedPackages.add(packageName);
+      final uploaders = row.uploadersJson.value;
+      if (uploaders is! List || uploaders.any((e) => e is! String)) {
+        yield 'Package tombstone "$packageName" has invalid uploaders.';
+      } else {
+        for (final userId in uploaders.cast<String>()) {
+          yield* _checkUserValid(
+            userId,
+            entityType: 'PackageTombstone',
+            entityId: packageName,
+            // the user may have been deleted after the package was removed
+            isRetainedRecord: true,
+          );
+        }
+      }
       if (await _packageExists(packageName)) {
         // double check actual status to prevent misreports on cache race conditions
         final p = await packageBackend.lookupPackage(packageName);
