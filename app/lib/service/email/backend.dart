@@ -89,7 +89,7 @@ class EmailBackend {
     for (final id in ids) {
       if (stopAfter != null && sw.elapsed > stopAfter) break;
       if (emailSender.shouldBackoff) break;
-      successful += await _trySendOutgoingEmail(id);
+      successful += await trySendOutgoingEmail(id);
     }
     return successful;
   }
@@ -102,14 +102,6 @@ class EmailBackend {
   ///
   /// Returns the number of emails that were sent successfully.
   Future<int> trySendOutgoingEmail(String id) async {
-    return await _trySendOutgoingEmail(id);
-  }
-
-  /// Tries to send email with the given [id], working only against the SQL
-  /// row. The row will be deleted after the email was sent successfully.
-  ///
-  /// Returns the number of emails that were sent successfully.
-  Future<int> _trySendOutgoingEmail(String id) async {
     if (emailSender.shouldBackoff) {
       return 0;
     }

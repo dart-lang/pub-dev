@@ -20,6 +20,4 @@ const outgoingEmailClaimExpiration = Duration(hours: 8);
 /// TODO: remove after the Datastore entities have been deleted by
 /// `backfill_new_fields`.
 @db.Kind(name: 'OutgoingEmail', idType: db.IdType.String)
-class OutgoingEmail extends db.Model {
-  String get uuid => id as String;
-}
+class OutgoingEmail extends db.Model {}
