@@ -10,14 +10,25 @@ import 'package:_pub_shared/search/search_form.dart';
 import 'package:_pub_shared/search/tags.dart';
 import 'package:json_annotation/json_annotation.dart';
 import 'package:path/path.dart' as p;
+import 'package:pub_dev/fake/backend/fake_pub_worker.dart';
 import 'package:pub_dev/frontend/dom/dom.dart' as d;
 import 'package:pub_dev/frontend/static_files.dart';
 import 'package:pub_dev/frontend/templates/views/pkg/index.dart';
 import 'package:pub_dev/frontend/templates/views/shared/search_banner.dart';
+import 'package:pub_dev/scorecard/backend.dart';
 import 'package:pub_dev/search/mem_index.dart';
+import 'package:pub_dev/search/search_client.dart';
 import 'package:pub_dev/search/search_service.dart';
+import 'package:pub_dev/search/updater.dart';
 import 'package:pub_dev/service/platforms/models.dart';
+import 'package:pub_dev/service/topics/count_topics.dart';
 import 'package:test/test.dart';
+
+import '../../frontend/handlers/_utils.dart';
+import '../../package/backend_test_utils.dart';
+import '../../shared/handlers_test_utils.dart';
+import '../../shared/test_models.dart';
+import '../../shared/test_services.dart';
 
 void main() {
   test('isValidPlatformKey', () {
@@ -314,6 +325,138 @@ platforms:
           expect(html, contains('data-tag="platform:${entry.platform}"'));
           expect(html, contains('>${entry.displayName}<'));
         }
+      },
+    );
+
+    testWithProfile(
+      'upload, fake analysis, and search index update with custom platforms',
+      fn: () async {
+        final registry = RegisteredPlatformsFileContent(
+          platforms: [
+            ...registeredPlatforms.platforms,
+            RegisteredPlatform(
+              platform: 'tizen',
+              displayName: 'Tizen',
+              homepage: 'https://example.com/tizen',
+            ),
+          ],
+        );
+
+        await withRegisteredPlatforms(registry, () async {
+          final client = createPubApiClient(authToken: userClientToken);
+
+          // Valid top-level `platforms:` declaring registered and unregistered keys.
+          final pkgPubspec =
+              '${generatePubspecYaml('custom_platform_pkg', '1.0.0')}\n'
+              'platforms:\n'
+              '  tizen:\n'
+              '  unregistered_os:\n';
+          final pkgUpload = await client.uploadPackageBytes(
+            await packageArchiveBytes(pubspecContent: pkgPubspec),
+          );
+          expect(pkgUpload.success.message, contains('Successfully uploaded'));
+
+          // Valid `flutter.plugin.platforms:` declaring custom keys.
+          final pluginPubspec = '''
+name: custom_plugin_pkg
+version: 1.0.0
+description: Flutter plugin targeting custom out-of-tree platforms.
+homepage: https://github.com/example/custom_plugin_pkg
+environment:
+  sdk: '^3.0.0'
+  flutter: '>=3.0.0'
+flutter:
+  plugin:
+    platforms:
+      tizen:
+        pluginClass: TizenPlugin
+      unregistered_os:
+        pluginClass: OtherPlugin
+''';
+          final pluginUpload = await client.uploadPackageBytes(
+            await packageArchiveBytes(pubspecContent: pluginPubspec),
+          );
+          expect(
+            pluginUpload.success.message,
+            contains('Successfully uploaded'),
+          );
+
+          // Malformed top-level `platforms:` key is rejected at upload time.
+          final badPubspec =
+              '${generatePubspecYaml('bad_platform_pkg', '1.0.0')}\n'
+              'platforms:\n'
+              '  InvalidPlatform:\n';
+          await expectApiException(
+            client.uploadPackageBytes(
+              await packageArchiveBytes(pubspecContent: badPubspec),
+            ),
+            status: 400,
+            code: 'PackageRejected',
+            message: 'Unsupported platform key: `InvalidPlatform`.',
+          );
+
+          await processTasksWithFakePanaAndDartdoc();
+          await indexUpdater.updateAllPackages();
+
+          // Raw derived tags keep both registered and unregistered platforms.
+          for (final pkg in ['custom_platform_pkg', 'custom_plugin_pkg']) {
+            final score = await scoreCardBackend.getVersionScore(pkg);
+            expect(
+              score.tags,
+              containsAll(['platform:tizen', 'platform:unregistered_os']),
+              reason: pkg,
+            );
+          }
+
+          // Registered custom platform is searchable (positive and negated).
+          final tizenHits = await searchClient.search(
+            ServiceSearchQuery.parse(query: 'platform:tizen'),
+            skipCache: true,
+          );
+          expect(
+            tizenHits.packageHits.map((h) => h.package),
+            unorderedEquals(['custom_platform_pkg', 'custom_plugin_pkg']),
+          );
+
+          final excludedHits = await searchClient.search(
+            ServiceSearchQuery.parse(query: '-platform:tizen'),
+            skipCache: true,
+          );
+          final excludedPackages = excludedHits.packageHits
+              .map((h) => h.package)
+              .toList();
+          expect(excludedPackages, contains('oxygen'));
+          expect(
+            excludedPackages,
+            isNot(
+              anyElement(isIn(['custom_platform_pkg', 'custom_plugin_pkg'])),
+            ),
+          );
+
+          // Unregistered custom platform is filtered out of the search index.
+          final unregisteredHits = await searchClient.search(
+            ServiceSearchQuery.parse(query: 'platform:unregistered_os'),
+            skipCache: true,
+          );
+          expect(unregisteredHits.packageHits, isEmpty);
+
+          // Search input completion lists registered custom platforms only.
+          await countTopics();
+          final completionRs = await issueGet(
+            '/api/search-input-completion-data',
+            headers: {'accept': 'application/json'},
+          );
+          expect(completionRs.statusCode, 200);
+          final completion = CompletionData.fromJson(
+            json.decode(await completionRs.readAsString())
+                as Map<String, Object?>,
+          );
+          final platformRule = completion.completions.firstWhere(
+            (r) => r.match.contains('platform:'),
+          );
+          expect(platformRule.options, contains('tizen'));
+          expect(platformRule.options, isNot(contains('unregistered_os')));
+        });
       },
     );
   });

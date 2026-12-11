@@ -2,20 +2,37 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:_pub_shared/search/tags.dart';
 import 'package:json_annotation/json_annotation.dart';
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:pub_dev/frontend/static_files.dart';
 import 'package:yaml/yaml.dart';
 
 part 'models.g.dart';
 
-final registeredPlatforms = RegisteredPlatformsFileContent.fromYaml(
+const _registeredPlatformsZoneKey = #_registeredPlatforms;
+
+final _defaultRegisteredPlatforms = RegisteredPlatformsFileContent.fromYaml(
   File(p.join(resolveAppDir(), '../doc/platforms.yaml')).readAsStringSync(),
 );
+
+/// Active registered platform definitions.
+RegisteredPlatformsFileContent get registeredPlatforms =>
+    (Zone.current[_registeredPlatformsZoneKey]
+        as RegisteredPlatformsFileContent?) ??
+    _defaultRegisteredPlatforms;
+
+/// Runs [fn] with [platforms] overriding [registeredPlatforms].
+@visibleForTesting
+R withRegisteredPlatforms<R>(
+  RegisteredPlatformsFileContent platforms,
+  R Function() fn,
+) => runZoned(fn, zoneValues: {_registeredPlatformsZoneKey: platforms});
 
 @JsonSerializable(
   checked: true,
