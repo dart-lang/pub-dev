@@ -14,7 +14,7 @@ import '../shared/exceptions.dart';
 
 import 'models.dart';
 
-/// The maximum number of entities to be loaded from Datastore in one batch.
+/// The maximum number of records to be loaded in one batch.
 const _maxAuditLogBatchSize = 1000;
 
 final _shortBeforeFormat = RegExp(r'^([0-9]{4})-([0-9]{2})-([0-9]{2})$');

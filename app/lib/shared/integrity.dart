@@ -917,10 +917,10 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     }
   }
 
-  /// Checks the SQL audit log records (`auditLogRecords` +
+  /// Checks the audit log records (`auditLogRecords` +
   /// `auditLogAssociation`).
   Stream<String> _checkAuditLogsSql() async* {
-    _logger.info('Scanning SQL AuditLogRecords...');
+    _logger.info('Scanning AuditLogRecords...');
     await for (final (row, associations)
         in fetchAllPaginated<
           (AuditLogRecordRow, List<AuditLogAssociation>),
