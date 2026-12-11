@@ -1,3 +1,5 @@
 app/.pub
 .git
 .dart_tool/
+pkg/signature_verifier/dist/
+pkg/signature_verifier/.build.lock
