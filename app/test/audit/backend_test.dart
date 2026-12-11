@@ -3,7 +3,6 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:clock/clock.dart';
-import 'package:fake_gcloud/mem_datastore.dart';
 import 'package:pub_dev/account/agent.dart';
 import 'package:pub_dev/account/backend.dart';
 import 'package:pub_dev/audit/backend.dart';
@@ -13,7 +12,6 @@ import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/service/openid/gcp_openid.dart';
 import 'package:pub_dev/service/openid/github_openid.dart';
 import 'package:pub_dev/service/openid/jwt.dart';
-import 'package:pub_dev/shared/datastore.dart';
 import 'package:pub_dev/shared/utils.dart' show createUuid;
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
@@ -21,13 +19,13 @@ import 'package:typed_sql/typed_sql.dart';
 import '../shared/test_models.dart';
 import '../shared/test_services.dart';
 
-AuditLogRecord _testRecord({
+AuditLogEntry _testRecord({
   required String userId,
   required List<String> packages,
   DateTime? expires,
 }) {
   final now = clock.now().toUtc();
-  return AuditLogRecord()
+  return AuditLogEntry()
     ..id = createUuid()
     ..created = now
     ..expires = expires ?? now.add(Duration(days: 30))
@@ -41,9 +39,12 @@ AuditLogRecord _testRecord({
     ..publishers = <String>[];
 }
 
+Future<void> _writeRecord(AuditLogEntry record) => primaryDatabase
+    .transactWithRetry((db) => auditBackend.upsertIntoSql(db, record));
+
 void main() {
   group('before parameter parse and format', () {
-    final backend = AuditBackend(DatastoreDB(MemDatastore()));
+    final backend = AuditBackend();
 
     test('nearby timestamps', () {
       final t1 = clock.now().toUtc();
@@ -69,7 +70,7 @@ void main() {
       'user uploads a package',
       fn: () async {
         final user = await accountBackend.lookupUserByEmail('user@pub.dev');
-        final r = AuditLogRecord.packagePublished(
+        final r = AuditLogEntry.packagePublished(
           created: clock.now(),
           package: 'pkg',
           version: '1.0.0',
@@ -109,7 +110,7 @@ void main() {
         },
         signature: [],
       );
-      final r = AuditLogRecord.packagePublished(
+      final r = AuditLogEntry.packagePublished(
         created: clock.now(),
         package: 'pkg',
         version: '1.2.0',
@@ -148,7 +149,7 @@ void main() {
         },
         signature: [],
       );
-      final r = AuditLogRecord.packagePublished(
+      final r = AuditLogEntry.packagePublished(
         created: clock.now(),
         package: 'pkg',
         version: '1.2.0',
@@ -170,14 +171,13 @@ void main() {
     });
   });
 
-  group('SQL migration', () {
+  group('SQL records', () {
     testWithProfile(
-      'migrateToSql writes row and associations',
+      'upsertIntoSql writes row and associations',
       fn: () async {
         final user = await accountBackend.lookupUserByEmail(adminAtPubDevEmail);
         final record = _testRecord(userId: user.userId, packages: ['oxygen']);
-        await dbService.commit(inserts: [record]);
-        await auditBackend.migrateToSql(record);
+        await _writeRecord(record);
 
         final row = await primaryDatabase.withRetry(
           (db) => db.auditLogRecords.byKey(record.id!).fetch(),
@@ -202,13 +202,12 @@ void main() {
     );
 
     testWithProfile(
-      'migrateToSql is idempotent',
+      'upsertIntoSql is idempotent',
       fn: () async {
         final user = await accountBackend.lookupUserByEmail(adminAtPubDevEmail);
         final record = _testRecord(userId: user.userId, packages: ['oxygen']);
-        await dbService.commit(inserts: [record]);
-        await auditBackend.migrateToSql(record);
-        await auditBackend.migrateToSql(record);
+        await _writeRecord(record);
+        await _writeRecord(record);
 
         final rows = await primaryDatabase.withRetry(
           (db) => db.auditLogRecords
@@ -227,42 +226,7 @@ void main() {
     );
 
     testWithProfile(
-      'migrateFromDatastore moves old entities to SQL',
-      fn: () async {
-        final user = await accountBackend.lookupUserByEmail(adminAtPubDevEmail);
-        final record = _testRecord(userId: user.userId, packages: ['oxygen']);
-        record.created = clock.now().toUtc().subtract(Duration(minutes: 5));
-        final recent = _testRecord(userId: user.userId, packages: ['oxygen']);
-        await dbService.commit(inserts: [record, recent]);
-
-        var row = await primaryDatabase.withRetry(
-          (db) => db.auditLogRecords.byKey(record.id!).fetch(),
-        );
-        expect(row, isNull);
-
-        final count = await auditBackend.migrateFromDatastore();
-        expect(count, 1);
-        expect(await dbService.lookup<AuditLogRecord>([record.key]), [null]);
-
-        // recent entity is left untouched
-        expect(await dbService.lookup<AuditLogRecord>([recent.key]), [
-          isNotNull,
-        ]);
-        final recentRow = await primaryDatabase.withRetry(
-          (db) => db.auditLogRecords.byKey(recent.id!).fetch(),
-        );
-        expect(recentRow, isNull);
-        await dbService.commit(deletes: [recent.key]);
-
-        row = await primaryDatabase.withRetry(
-          (db) => db.auditLogRecords.byKey(record.id!).fetch(),
-        );
-        expect(row, isNotNull);
-      },
-    );
-
-    testWithProfile(
-      'deleteExpiredSqlRecords removes only expired rows',
+      'deleteExpiredRecords removes only expired rows',
       fn: () async {
         final user = await accountBackend.lookupUserByEmail(adminAtPubDevEmail);
         final expired = _testRecord(
@@ -271,11 +235,10 @@ void main() {
           expires: clock.now().toUtc().subtract(Duration(days: 1)),
         );
         final live = _testRecord(userId: user.userId, packages: ['oxygen']);
-        await dbService.commit(inserts: [expired, live]);
-        await auditBackend.migrateToSql(expired);
-        await auditBackend.migrateToSql(live);
+        await _writeRecord(expired);
+        await _writeRecord(live);
 
-        await auditBackend.deleteExpiredSqlRecords();
+        await auditBackend.deleteExpiredRecords();
 
         final expiredRow = await primaryDatabase.withRetry(
           (db) => db.auditLogRecords.byKey(expired.id!).fetch(),
@@ -292,8 +255,6 @@ void main() {
           (db) => db.auditLogRecords.byKey(live.id!).fetch(),
         );
         expect(liveRow, isNotNull);
-
-        expect(await dbService.lookup<AuditLogRecord>([expired.key]), [null]);
       },
     );
 
@@ -302,8 +263,7 @@ void main() {
       fn: () async {
         final user = await accountBackend.lookupUserByEmail(adminAtPubDevEmail);
         final record = _testRecord(userId: user.userId, packages: ['oxygen']);
-        await dbService.commit(inserts: [record]);
-        await auditBackend.migrateToSql(record);
+        await _writeRecord(record);
 
         await auditBackend.deleteSqlRecordsForPackage('oxygen');
 
@@ -311,8 +271,6 @@ void main() {
           (db) => db.auditLogRecords.byKey(record.id!).fetch(),
         );
         expect(row, isNull);
-
-        expect(await dbService.lookup<AuditLogRecord>([record.key]), [null]);
       },
     );
   });
@@ -324,18 +282,15 @@ void main() {
         final user = await accountBackend.lookupUserByEmail(adminAtPubDevEmail);
 
         final r1 = _testRecord(userId: user.userId, packages: []);
-        await dbService.commit(inserts: [r1]);
-        await auditBackend.migrateToSql(r1);
+        await _writeRecord(r1);
 
         clockControl.elapse(minutes: 1);
         final r2 = _testRecord(userId: user.userId, packages: []);
-        await dbService.commit(inserts: [r2]);
-        await auditBackend.migrateToSql(r2);
+        await _writeRecord(r2);
 
         clockControl.elapse(minutes: 1);
         final r3 = _testRecord(userId: user.userId, packages: []);
-        await dbService.commit(inserts: [r3]);
-        await auditBackend.migrateToSql(r3);
+        await _writeRecord(r3);
 
         final page = await auditBackend.listRecordsForUserId(user.userId);
         final ids = page.records.map((r) => r.recordId).toList();
@@ -350,18 +305,15 @@ void main() {
         final user = await accountBackend.lookupUserByEmail(adminAtPubDevEmail);
 
         final r1 = _testRecord(userId: user.userId, packages: []);
-        await dbService.commit(inserts: [r1]);
-        await auditBackend.migrateToSql(r1);
+        await _writeRecord(r1);
 
         clockControl.elapse(minutes: 1);
         final r2 = _testRecord(userId: user.userId, packages: []);
-        await dbService.commit(inserts: [r2]);
-        await auditBackend.migrateToSql(r2);
+        await _writeRecord(r2);
 
         clockControl.elapse(minutes: 1);
         final r3 = _testRecord(userId: user.userId, packages: []);
-        await dbService.commit(inserts: [r3]);
-        await auditBackend.migrateToSql(r3);
+        await _writeRecord(r3);
 
         final page = await auditBackend.listRecordsForUserId(
           user.userId,

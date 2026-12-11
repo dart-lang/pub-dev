@@ -50,7 +50,7 @@ If the publisher has no members, the package will end up without uploaders.
     final currentPublisherMembers = (await publisherBackend
         .listPublisherMembers(currentPublisherId));
 
-    final auditLogRecord = await AuditLogRecord.packageRemovedFromPublisher(
+    final auditLogRecord = await AuditLogEntry.packageRemovedFromPublisher(
       package: packageName,
       fromPublisherId: currentPublisherId,
     );

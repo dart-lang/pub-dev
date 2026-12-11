@@ -22,7 +22,6 @@ import '../account/agent.dart';
 import '../account/models.dart';
 import '../admin/backend.dart';
 import '../admin/models.dart' hide ModerationActionLog;
-import '../audit/models.dart';
 import '../package/backend.dart';
 import '../package/model_properties.dart';
 import '../package/models.dart';
@@ -41,7 +40,7 @@ import 'utils.dart' show canonicalizeVersion, ByteArrayEqualsExt;
 final _random = math.Random.secure();
 
 /// Grace period before a missing Datastore -> SQL mirror of an entity
-/// ([Consent], [AuditLogRecord]) is reported, to avoid
+/// ([Consent]) is reported, to avoid
 /// false positives while the entity is still being mirrored.
 ///
 /// Note: this is only checked in the Datastore -> SQL direction. A SQL row
@@ -201,7 +200,6 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     yield* _checkVersions();
     yield* _checkLikes();
     yield* _checkPackageTombstones();
-    yield* _checkAuditLogs();
     yield* _checkAuditLogsSql();
     yield* _checkConsents();
     yield* _checkModerationCases();
@@ -919,71 +917,10 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     }
   }
 
-  Stream<String> _checkAuditLogs() async* {
-    _logger.info('Scanning AuditLogRecords...');
-    yield* _queryWithPool<AuditLogRecord>(_checkAuditLogRecord);
-  }
-
-  Stream<String> _checkAuditLogRecord(AuditLogRecord r) async* {
-    yield* _checkAgentValid(
-      r.agent!,
-      entityType: 'AuditLogRecord',
-      entityId: r.id,
-      isRetainedRecord: r.isNotExpired,
-    );
-
-    final users = r.users;
-    if (users == null || users.isEmpty) {
-      if (looksLikeServiceAgent(r.agent!)) {
-        // agent-initiated log records may not have users
-      } else {
-        yield 'AuditLogRecord "${r.id}" has no users.';
-      }
-    } else {
-      for (final u in users) {
-        yield* _checkUserValid(
-          u,
-          entityType: 'AuditLogRecord',
-          entityId: r.id,
-          isRetainedRecord: r.isNotExpired,
-        );
-      }
-    }
-
-    for (final p in r.packages ?? const <String>[]) {
-      if (!_tombstonedPackages.contains(p) && await _packageMissing(p)) {
-        yield 'AuditLogRecord "${r.id}" has missing package "$p".';
-      }
-    }
-
-    for (final pv in r.packageVersions ?? const <String>[]) {
-      final parts = pv.split('/');
-      if (parts.length != 2) {
-        yield 'AuditLogRecord "${r.id}" has invalid package version "$pv".';
-        continue;
-      }
-      final p = parts[0];
-      if (!_tombstonedPackages.contains(p) && await _packageMissing(p)) {
-        yield 'AuditLogRecord "${r.id}" has missing package "$p" in package version "$pv".';
-      }
-    }
-
-    // Only check once the record is old enough that the migration should have completed,
-    // to avoid false positives on freshly written records.
-    if (r.created != null && r.created!.isOlderThanSqlMirrorGracePeriod) {
-      final sqlRow = await primaryDatabase.withRetry(
-        (db) => db.auditLogRecords.byKey(r.id!).fetch(),
-      );
-      if (sqlRow == null) {
-        yield 'AuditLogRecord "${r.id}" has not been migrated to SQL.';
-      }
-    }
-  }
-
-  /// Checks the SQL mirror of [AuditLogRecord] (`auditLogRecords` +
+  /// Checks the audit log records (`auditLogRecords` +
   /// `auditLogAssociation`).
   Stream<String> _checkAuditLogsSql() async* {
-    _logger.info('Scanning SQL AuditLogRecords...');
+    _logger.info('Scanning AuditLogRecords...');
     await for (final (row, associations)
         in fetchAllPaginated<
           (AuditLogRecordRow, List<AuditLogAssociation>),
@@ -1031,12 +968,12 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     AuditLogRecordRow row, {
     required List<AuditLogAssociation> associations,
   }) async* {
-    final label = 'SQL AuditLogRecord "${row.id}"';
+    final label = 'AuditLogRecord "${row.id}"';
     final isRetainedRecord = !row.expiresAt.isBefore(clock.now().toUtc());
 
     yield* _checkAgentValid(
       row.agent,
-      entityType: 'SQL AuditLogRecord',
+      entityType: 'AuditLogRecord',
       entityId: row.id,
       isRetainedRecord: isRetainedRecord,
     );
@@ -1062,7 +999,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
       for (final u in users) {
         yield* _checkUserValid(
           u,
-          entityType: 'SQL AuditLogRecord',
+          entityType: 'AuditLogRecord',
           entityId: row.id,
           isRetainedRecord: isRetainedRecord,
         );

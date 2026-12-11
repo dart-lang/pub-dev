@@ -10,21 +10,12 @@ import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:typed_sql/typed_sql.dart';
 
-import '../shared/datastore.dart';
 import '../shared/exceptions.dart';
 
 import 'models.dart';
 
-/// The maximum number of entities to be loaded from Datastore in one batch.
+/// The maximum number of records to be loaded in one batch.
 const _maxAuditLogBatchSize = 1000;
-
-/// The maximum time a single [AuditBackend.migrateFromDatastore] run may take
-/// (the periodic task has a 10-minute timeout).
-const _maxBatchMigrationDuration = Duration(minutes: 8);
-
-/// The minimum age a Datastore [AuditLogRecord] entity must have before
-/// [AuditBackend.migrateFromDatastore] will pick it up for SQL migration.
-const _minBatchMigrationAge = Duration(minutes: 1);
 
 final _shortBeforeFormat = RegExp(r'^([0-9]{4})-([0-9]{2})-([0-9]{2})$');
 
@@ -37,11 +28,8 @@ AuditBackend get auditBackend => ss.lookup(#_auditBackend) as AuditBackend;
 
 /// Represents the backend for the audit handling and authentication.
 class AuditBackend {
-  final DatastoreDB _db;
   var _cachedRecords = _CachedRecords(DateTime(0), []);
   Future<void>? _cacheRecordsUpdateFuture;
-
-  AuditBackend(this._db);
 
   Future<AuditLogRecordPage> _querySql(
     String associationKind,
@@ -212,31 +200,10 @@ class AuditBackend {
     }
   }
 
-  /// Deletes expired log records.
-  Future<void> deleteExpiredRecords() async {
-    await _db.deleteWithQuery<AuditLogRecord>(
-      _db.query<AuditLogRecord>()..filter('expires <', clock.now().toUtc()),
-      where: (r) => r.isExpired,
-    );
-    await deleteExpiredSqlRecords();
-  }
-
-  /// Migrates [record] into SQL, and deletes the Datastore entity.
-  ///
-  /// This should be called right after [record] has been (or would have been)
-  /// written to Datastore, so that SQL becomes the sole store for it.
-  ///
-  /// If this fails, the Datastore entity is left behind and will be picked up
-  /// by [migrateFromDatastore].
-  Future<void> migrateToSql(AuditLogRecord record) async {
-    await primaryDatabase.transactWithRetry((db) => upsertIntoSql(db, record));
-    await withRetryTransaction(_db, (tx) async => tx.delete(record.key));
-  }
-
   /// Writes [record] into SQL using [db].
   Future<void> upsertIntoSql(
     Database<PrimarySchema> db,
-    AuditLogRecord record,
+    AuditLogEntry record,
   ) async {
     final id = record.id!;
     await db.auditLogRecords
@@ -281,39 +248,11 @@ class AuditBackend {
     }
   }
 
-  /// Migrates [AuditLogRecord] entries found in Datastore into SQL, deleting
-  /// each Datastore entity after it has been migrated.
-  ///
-  /// Only entities created more than [_minBatchMigrationAge] ago are considered,
-  /// so that this sweep never races with the eager calls made inline with
-  /// Datastore transactions.
-  ///
-  /// This is a best-effort cleanup of stragglers that were not migrated
-  /// eagerly (e.g. because the process died between the Datastore commit and
-  /// the SQL write), and is expected to be called periodically.
-  ///
-  /// A single run stops after [_maxBatchMigrationDuration], the remaining
-  /// entities will be picked up by the next run.
-  Future<int> migrateFromDatastore() async {
-    final sw = Stopwatch()..start();
-    final cutoff = clock.now().toUtc().subtract(_minBatchMigrationAge);
-    final query = _db.query<AuditLogRecord>()..filter('created <', cutoff);
-    var count = 0;
-    await for (final record in query.run()) {
-      await migrateToSql(record);
-      count++;
-      if (sw.elapsed > _maxBatchMigrationDuration) {
-        break;
-      }
-    }
-    return count;
-  }
-
   /// Deletes expired log records from SQL.
   ///
   /// Associated rows in `auditLogAssociation` are removed via
   /// `ON DELETE CASCADE`.
-  Future<void> deleteExpiredSqlRecords() async {
+  Future<void> deleteExpiredRecords() async {
     await primaryDatabase.withRetry(
       (db) => db.auditLogRecords
           .where((r) => r.expiresAt.isBeforeValue(clock.now().toUtc()))

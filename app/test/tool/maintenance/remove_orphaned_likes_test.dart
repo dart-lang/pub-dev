@@ -50,7 +50,7 @@ void main() {
       // The deleted package is referenced from multiple places.
       // This is the first integrity issue returned.
       integrityProblem: RegExp(
-        r'SQL AuditLogRecord .* has missing package "oxygen"',
+        r'AuditLogRecord .* has missing package "oxygen"',
       ),
     );
 

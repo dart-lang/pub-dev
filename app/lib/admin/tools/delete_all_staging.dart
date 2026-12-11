@@ -6,7 +6,6 @@ import 'package:args/args.dart';
 import 'package:pool/pool.dart';
 
 import '../../account/models.dart';
-import '../../audit/models.dart';
 import '../../package/models.dart';
 import '../../publisher/models.dart';
 import '../../shared/datastore.dart';
@@ -44,7 +43,6 @@ Future<String> executeDeleteAllStaging(List<String> args) async {
   final dryRun = argv['dry-run'] == true;
 
   final entities = <Query, int>{
-    dbService.query<AuditLogRecord>(): 500,
     dbService.query<OAuthUserID>(): 500,
     dbService.query<User>(): 500,
     dbService.query<Like>(): 500,
