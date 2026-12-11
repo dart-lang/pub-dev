@@ -17,10 +17,8 @@ import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/service/entrypoint/analyzer.dart';
 import 'package:pub_dev/service/security_advisories/models.dart';
-import 'package:pub_dev/shared/datastore.dart';
 import 'package:pub_dev/shared/redis_cache.dart';
 import 'package:typed_sql/typed_sql.dart';
-import '../../package/models.dart' show Package;
 
 final _logger = Logger('security_advisories.backend');
 
@@ -33,10 +31,6 @@ SecurityAdvisoryBackend get securityAdvisoryBackend =>
     ss.lookup(#_securityAdvisoryBackend) as SecurityAdvisoryBackend;
 
 class SecurityAdvisoryBackend {
-  final DatastoreDB _db;
-
-  SecurityAdvisoryBackend(this._db);
-
   /// Lists all the advisories, ordered by their id.
   Future<List<SecurityAdvisoryRow>> listAdvisories() async {
     return await primaryDatabase.withRetry(
@@ -156,17 +150,8 @@ class SecurityAdvisoryBackend {
       ...?oldAdvisory?.affectedPackages,
     });
 
-    // The Datastore `latestAdvisory` is updated before the SQL transaction:
-    // whether the advisory is already ingested is decided from SQL, so if the
-    // SQL write fails, the next sync retries both. The SQL `latestAdvisoryAt`
-    // is never moved backwards, and mirroring a package into SQL keeps the more
-    // recent value.
-    final affectedPackageNames = await _updateDatastoreLatestAdvisory(
-      osv.id,
-      packagesToRefresh,
-      syncTime,
-    );
-    final result = await _upsertAdvisory(
+    // The SQL `latestAdvisoryAt` is never moved backwards.
+    final (result, affectedPackageNames) = await _upsertAdvisory(
       osv,
       affectedPackages,
       packagesToRefresh,
@@ -175,7 +160,7 @@ class SecurityAdvisoryBackend {
       syncTime: syncTime,
     );
 
-    // Trigger package post-updates only after both writes, so that any
+    // Trigger package post-updates only after the write, so that any
     // cache repopulation doesn't read stale data.
     await _postUpdatePackages(affectedPackageNames);
     return result;
@@ -183,7 +168,10 @@ class SecurityAdvisoryBackend {
 
   /// Upserts the advisory row, syncs its affected packages and updates the
   /// `latestAdvisoryAt` of the [packagesToRefresh] in a single transaction.
-  Future<SecurityAdvisoryRow> _upsertAdvisory(
+  ///
+  /// Returns the advisory row and the names of the refreshed packages that
+  /// exist.
+  Future<(SecurityAdvisoryRow, List<String>)> _upsertAdvisory(
     OSV osv,
     List<String> affectedPackages,
     Set<String> packagesToRefresh, {
@@ -238,9 +226,14 @@ class SecurityAdvisoryBackend {
             .execute();
       }
 
-      await _updateSqlLatestAdvisory(db, packagesToRefresh, syncTime);
+      final names = await _updateSqlLatestAdvisory(
+        db,
+        id,
+        packagesToRefresh,
+        syncTime,
+      );
 
-      return (await db.securityAdvisories.byKey(id).fetch())!;
+      return ((await db.securityAdvisories.byKey(id).fetch())!, names);
     });
   }
 
@@ -268,75 +261,41 @@ class SecurityAdvisoryBackend {
   /// [syncTime].
   ///
   /// The `updatedAt` column is intentionally left untouched.
-  Future<void> _updateSqlLatestAdvisory(
+  ///
+  /// Returns the names of all the affected packages found, also those that were
+  /// already up-to-date (e.g. when the same [syncTime] is used for multiple
+  /// advisories), so that their post-updates are triggered.
+  Future<List<String>> _updateSqlLatestAdvisory(
     Database<PrimarySchema> db,
+    String advisoryId,
     Iterable<String> packageNames,
     DateTime syncTime,
   ) async {
     final names = packageNames.toSet();
-    if (names.isEmpty) return;
+    if (names.isEmpty) return const [];
+    final matchesName = (Expr<String> name) =>
+        names.map((n) => name.equalsValue(n)).reduce((a, b) => a | b);
     await db.packages
         .where(
           (p) =>
-              names
-                  .map((name) => p.name.equalsValue(name))
-                  .reduce((a, b) => a | b) &
+              matchesName(p.name) &
               (p.latestAdvisoryAt.isNull() |
                   (p.latestAdvisoryAt.asNotNull() < toExpr(syncTime))),
         )
         .update((p, set) => set(latestAdvisoryAt: syncTime.asExpr))
         .execute();
-  }
-
-  /// Sets the Datastore `latestAdvisory` on the [affectedPackageNames]
-  /// affected by [advisoryId].
-  ///
-  /// This is not mirrored into SQL: the caller updates the SQL rows right after.
-  /// `Package.updated` is advanced (never moved backwards), the SQL `updatedAt`
-  /// is not, see https://github.com/dart-lang/pub-dev/issues/9849.
-  ///
-  /// The value is never moved backwards: packages with a `latestAdvisory` at or
-  /// after [syncTime] are left as they are.
-  ///
-  /// Returns the names of all the affected packages found in Datastore, also
-  /// those that were already up-to-date (e.g. when the same [syncTime] is used
-  /// for multiple advisories), so that their post-updates are triggered.
-  Future<List<String>> _updateDatastoreLatestAdvisory(
-    String advisoryId,
-    Iterable<String> affectedPackageNames,
-    DateTime syncTime,
-  ) async {
-    final packageNames = affectedPackageNames.toSet().toList();
-    if (packageNames.isEmpty) return const [];
-    return await withRetryTransaction(_db, (tx) async {
-      final packages = await _lookupAffectedPackages(
-        advisoryId,
-        packageNames,
-        tx,
+    final found =
+        (await db.packages
+                .where((p) => matchesName(p.name))
+                .select((p) => (p.name,))
+                .fetch())
+            .toList();
+    for (final name in names.difference(found.toSet())) {
+      _logger.shout(
+        'Package $name not found, while ingesting advisory $advisoryId.',
       );
-      // Never move the value backwards, same as in SQL.
-      final updated = packages
-          .where(
-            (p) =>
-                p.latestAdvisory == null ||
-                p.latestAdvisory!.isBefore(syncTime),
-          )
-          .toList();
-      // TODO: SQL `updatedAt` is not bumped, see
-      //       https://github.com/dart-lang/pub-dev/issues/9849
-      final updatedAt = clock.now().toUtc();
-      for (final pkg in updated) {
-        pkg.latestAdvisory = syncTime;
-        // Keep `updated` monotonic.
-        if (pkg.updated == null || pkg.updated!.isBefore(updatedAt)) {
-          pkg.updated = updatedAt;
-        }
-      }
-      if (updated.isNotEmpty) {
-        tx.queueMutations(inserts: updated);
-      }
-      return packages.map((p) => p.name!).toList();
-    });
+    }
+    return found;
   }
 
   Future<void> _postUpdatePackages(Iterable<String> packageNames) async {
@@ -373,44 +332,19 @@ class SecurityAdvisoryBackend {
     if (advisory == null) {
       return;
     }
-    // The Datastore is updated first: if the SQL transaction fails, the
-    // advisory is still present in SQL, and the next sync retries both. The
-    // affected packages are removed through the cascading foreign key.
+    // The affected packages are removed through the cascading foreign key.
     final packages = _limitAffectedPackages(
       id,
       advisory.affectedPackages.toSet(),
     );
-    final affectedPackageNames = await _updateDatastoreLatestAdvisory(
-      id,
-      packages,
-      syncTime,
+    final affectedPackageNames = await primaryDatabase.transactWithRetry(
+      serializable: true,
+      (db) async {
+        await db.securityAdvisories.delete(id).execute();
+        return await _updateSqlLatestAdvisory(db, id, packages, syncTime);
+      },
     );
-    await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-      await db.securityAdvisories.delete(id).execute();
-      await _updateSqlLatestAdvisory(db, packages, syncTime);
-    });
     await _postUpdatePackages(affectedPackageNames);
-  }
-
-  Future<List<Package>> _lookupAffectedPackages(
-    String advisoryId,
-    List<String> packageNames,
-    TransactionWrapper tx,
-  ) async {
-    final packages = <Package>[];
-    for (final packageName in packageNames) {
-      final package = await tx.packages.lookupOrNull(packageName);
-      if (package == null) {
-        _logger.shout(
-          'Package $packageName not found, while ingesting advisory '
-          '$advisoryId.',
-        );
-        continue;
-      }
-
-      packages.add(package);
-    }
-    return packages;
   }
 }
 

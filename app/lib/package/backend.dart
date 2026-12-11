@@ -499,23 +499,11 @@ class PackageBackend {
   ///
   /// The likes count starts at zero on insert and is never overwritten.
   ///
-  /// The [existingAdvisoryAt] is the `latestAdvisoryAt` of the current row (if
-  /// any), it is kept if it is more recent than the one of [p]. This needs a serializable transaction: concurrent advisory updates
-  /// of the same row make one side retry.
+  /// The `latestAdvisoryAt` is set to `null` on insert and is never overwritten.
   ///
   /// The existing row is overwritten only if it is not newer than [p], so
   /// concurrent mirror calls with stale snapshots don't overwrite newer state.
-  Future<void> _upsertPackage(
-    Database<PrimarySchema> db,
-    Package p,
-    DateTime? existingAdvisoryAt,
-  ) async {
-    final latestAdvisoryAt =
-        existingAdvisoryAt != null &&
-            (p.latestAdvisory == null ||
-                existingAdvisoryAt.isAfter(p.latestAdvisory!))
-        ? existingAdvisoryAt
-        : p.latestAdvisory;
+  Future<void> _upsertPackage(Database<PrimarySchema> db, Package p) async {
     await db.packages
         .insertValue(
           name: p.name!,
@@ -543,7 +531,7 @@ class PackageBackend {
           publishingConfigJson: p.publishingConfig == null
               ? null
               : JsonValue(p.publishingConfig!.toJson()),
-          latestAdvisoryAt: latestAdvisoryAt,
+          latestAdvisoryAt: null,
         )
         .onConflict(.primaryKey)
         .update(
@@ -569,7 +557,6 @@ class PackageBackend {
             assignedTagsJson: excluded.assignedTagsJson,
             deletedVersionsJson: excluded.deletedVersionsJson,
             publishingConfigJson: excluded.publishingConfigJson,
-            latestAdvisoryAt: excluded.latestAdvisoryAt,
           ),
         )
         .where(
@@ -694,14 +681,14 @@ class PackageBackend {
 
   /// Writes the [p] draft (including its uploaders).
   ///
-  /// The stored likes count and a more recent `latestAdvisoryAt` are kept.
+  /// The stored likes count and `latestAdvisoryAt` are kept.
   /// The `updatedAt` never moves backwards.
   Future<void> writePackageDraft(Database<PrimarySchema> db, Package p) async {
     final existingRow = await db.packages.byKey(p.name!).fetch();
     if (existingRow != null && !p.updated!.isAfter(existingRow.updatedAt)) {
       p.updated = existingRow.updatedAt.add(const Duration(microseconds: 1));
     }
-    await _upsertPackage(db, p, existingRow?.latestAdvisoryAt);
+    await _upsertPackage(db, p);
   }
 
   /// Writes the [v] draft.
@@ -770,8 +757,7 @@ class PackageBackend {
       ..deletedVersions = (row.deletedVersionsJson.value as List)
           .cast<String>()
           .toList()
-      ..publishingConfig = row.publishingConfig
-      ..latestAdvisory = row.latestAdvisoryAt;
+      ..publishingConfig = row.publishingConfig;
   }
 
   PackageVersion _versionFromRow(
@@ -975,8 +961,7 @@ class PackageBackend {
   bool _sameMirroredState(PackageRow? a, PackageRow? b) {
     if (a == null || b == null) return a == b;
     return a.updatedAt.isAtSameMomentAs(b.updatedAt) &&
-        a.likesCount == b.likesCount &&
-        a.latestAdvisoryAt == b.latestAdvisoryAt;
+        a.likesCount == b.likesCount;
   }
 
   /// Deletes the [package] and all of its versions.
@@ -1038,17 +1023,8 @@ class PackageBackend {
     final (row, versions, assets) = snapshot;
 
     final p = await lookupPackage(name);
-    // Advisory updates bump only the Datastore `updated`, see
-    // https://github.com/dart-lang/pub-dev/issues/9849
-    final advisoryAt = row.latestAdvisoryAt;
     final packageInSync =
-        p != null &&
-        (p.latestAdvisory == null
-            ? advisoryAt == null
-            : advisoryAt != null &&
-                  p.latestAdvisory!.isAtSameMomentAs(advisoryAt)) &&
-        (p.updated!.isAtSameMomentAs(row.updatedAt) ||
-            (p.updated!.isAfter(row.updatedAt) && advisoryAt != null));
+        p != null && p.updated!.isAtSameMomentAs(row.updatedAt);
 
     final datastoreFlags = <String, _VersionFlags>{
       for (final v in await datastoreVersionsOfPackage(name))

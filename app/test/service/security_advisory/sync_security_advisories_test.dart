@@ -6,12 +6,14 @@ import 'dart:io';
 
 import 'package:clock/clock.dart';
 import 'package:path/path.dart' as path;
-import 'package:pub_dev/package/backend.dart';
+import 'package:pub_dev/database/database.dart';
+import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/service/security_advisories/backend.dart';
 import 'package:pub_dev/service/security_advisories/models.dart';
 import 'package:pub_dev/service/security_advisories/sync_security_advisories.dart';
 import 'package:pub_dev/tool/test_profile/models.dart';
 import 'package:test/test.dart';
+import 'package:typed_sql/typed_sql.dart';
 
 import '../../database/package_sql_utils.dart';
 import '../../shared/test_services.dart';
@@ -109,8 +111,14 @@ void main() {
       'SHOUT [advisory-malformed] ID: GHSA-5678-5678-5678: Invalid modified date, cannot be a future date.',
     ],
     fn: () async {
-      var pkg = await packageBackend.lookupPackage('oxygen');
-      expect(pkg!.latestAdvisory, isNull);
+      Future<DateTime?> latestAdvisoryAt() async {
+        final row = await primaryDatabase.withRetry(
+          (db) => db.packages.byKey('oxygen').fetch(),
+        );
+        return row!.latestAdvisoryAt;
+      }
+
+      expect(await latestAdvisoryAt(), isNull);
 
       final beforeSyncTime = clock.now();
       final dataDir3 = Directory(
@@ -125,17 +133,14 @@ void main() {
       );
       final (osvs, _) = await loadAdvisoriesFromDir(dataDir3);
       await updateAdvisories(osvs);
-      pkg = await packageBackend.lookupPackage('oxygen');
+      final firstAt = await latestAdvisoryAt();
 
-      expect(pkg!.latestAdvisory, isNotNull);
-      expect(pkg.latestAdvisory!.isAfter(beforeSyncTime), isTrue);
-      await expectPackageInSqlMatchesDatastore(
-        'oxygen',
-        datastoreUpdatedMayBeNewer: true,
-      );
+      expect(firstAt, isNotNull);
+      expect(firstAt!.isAfter(beforeSyncTime), isTrue);
+      await expectPackageInSqlMatchesDatastore('oxygen');
 
       final betweenSyncsTime = clock.now();
-      expect(pkg.latestAdvisory!.isBefore(betweenSyncsTime), isTrue);
+      expect(firstAt.isBefore(betweenSyncsTime), isTrue);
 
       final dataDir4 = Directory(
         path.join(
@@ -149,8 +154,7 @@ void main() {
       );
       final (osvs1, _) = await loadAdvisoriesFromDir(dataDir4);
       await updateAdvisories(osvs1);
-      pkg = await packageBackend.lookupPackage('oxygen');
-      expect(pkg!.latestAdvisory!.isAfter(betweenSyncsTime), isTrue);
+      expect((await latestAdvisoryAt())!.isAfter(betweenSyncsTime), isTrue);
     },
   );
 

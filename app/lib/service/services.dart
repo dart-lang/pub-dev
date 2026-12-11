@@ -334,7 +334,7 @@ Future<R> _withPubServices<R>(FutureOr<R> Function() fn) async {
           ),
         );
         registerScopeExitCallback(taskBackend.stop);
-        registerSecurityAdvisoryBackend(SecurityAdvisoryBackend(dbService));
+        registerSecurityAdvisoryBackend(SecurityAdvisoryBackend());
         registerDownloadCountsBackend(DownloadCountsBackend());
         registerScopeExitCallback(downloadCountsBackend.close);
 
