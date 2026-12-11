@@ -690,9 +690,6 @@ class AccountBackend {
       isModerated: isModerated,
       moderatedReason: moderatedReason,
     );
-    if (await fetchUserRow(userId) == null) {
-      throw NotFoundException.resource('User:$userId');
-    }
     final user = await primaryDatabase.transactWithRetry(serializable: true, (
       db,
     ) async {
@@ -727,9 +724,6 @@ class AccountBackend {
 
   /// Marks the user as deleted, clearing `oauthUserId` and `createdAt`.
   Future<void> markUserDeleted(String userId) async {
-    if (await fetchUserRow(userId) == null) {
-      throw NotFoundException.resource('User:$userId');
-    }
     await primaryDatabase.transactWithRetry(serializable: true, (db) async {
       final row = await db.users.byKey(userId).fetch();
       if (row == null) throw NotFoundException.resource('User:$userId');
