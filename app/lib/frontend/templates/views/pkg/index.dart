@@ -5,6 +5,7 @@
 import 'package:_pub_shared/search/search_form.dart';
 import 'package:_pub_shared/search/tags.dart';
 
+import '../../../../service/platforms/models.dart';
 import '../../../dom/dom.dart' as d;
 import '../../../dom/material.dart' as material;
 import '../../../static_files.dart';
@@ -16,6 +17,7 @@ d.Node packageListingNode({
   required d.Node packageList,
   required d.Node? pagination,
   required Set<String>? openSections,
+  List<RegisteredPlatform>? featuredPlatforms,
 }) {
   final innerContent = d.fragment([
     listingInfo,
@@ -31,6 +33,8 @@ d.Node packageListingNode({
     searchForm: searchForm,
     innerContent: innerContent,
     openSections: openSections ?? const <String>{},
+    featuredPlatforms:
+        featuredPlatforms ?? registeredPlatforms.featuredPlatforms,
   );
 }
 
@@ -38,6 +42,7 @@ d.Node _searchFormContainer({
   required SearchForm searchForm,
   required d.Node innerContent,
   required Set<String> openSections,
+  required List<RegisteredPlatform> featuredPlatforms,
 }) {
   return d.div(
     classes: [
@@ -54,36 +59,12 @@ d.Node _searchFormContainer({
             label: 'Platforms',
             isActive: true,
             children: [
-              _platformCheckbox(
-                platform: PlatformTagValue.android,
-                label: 'Android',
-                searchForm: searchForm,
-              ),
-              _platformCheckbox(
-                platform: PlatformTagValue.ios,
-                label: 'iOS',
-                searchForm: searchForm,
-              ),
-              _platformCheckbox(
-                platform: PlatformTagValue.linux,
-                label: 'Linux',
-                searchForm: searchForm,
-              ),
-              _platformCheckbox(
-                platform: PlatformTagValue.macos,
-                label: 'macOS',
-                searchForm: searchForm,
-              ),
-              _platformCheckbox(
-                platform: PlatformTagValue.web,
-                label: 'Web',
-                searchForm: searchForm,
-              ),
-              _platformCheckbox(
-                platform: PlatformTagValue.windows,
-                label: 'Windows',
-                searchForm: searchForm,
-              ),
+              for (final platform in featuredPlatforms)
+                _platformCheckbox(
+                  platform: platform.platform,
+                  label: platform.displayName,
+                  searchForm: searchForm,
+                ),
             ],
           ),
           _filterSection(

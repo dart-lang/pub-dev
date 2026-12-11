@@ -89,6 +89,7 @@ d.Node searchBannerNode({
 String completionDataJson({
   List<String> topics = const [],
   List<String> licenses = const [],
+  List<String> platforms = const [],
 }) {
   return json.encode(
     CompletionData(
@@ -139,7 +140,7 @@ String completionDataJson({
         CompletionRule(match: {'sdk:', '-sdk:'}, options: ['dart', 'flutter']),
         CompletionRule(
           match: {'platform:', '-platform:'},
-          options: ['android', 'ios', 'linux', 'macos', 'web', 'windows'],
+          options: [...platforms],
         ),
         CompletionRule(
           match: {'runtime:', '-runtime:'},

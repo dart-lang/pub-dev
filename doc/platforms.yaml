@@ -1,0 +1,72 @@
+# Registered platforms
+# ====================
+#
+# Packages published to pub.dev can declare platform support in `pubspec.yaml`
+# under `platforms:` or `flutter.plugin.platforms:`, see:
+#   https://dart.dev/tools/pub/pubspec#platforms
+#   https://docs.flutter.dev/packages-and-plugins/developing-packages#plugin-platforms
+#
+# This file is the registry of canonical platform keys used by pub.dev for
+# `platform:<key>` search indexing, search autocomplete, and (when `featured` is
+# `true`) search sidebar filters.
+#
+#
+# Platform entry format
+# ---------------------
+#
+# Entries in the `platforms` list in this document must have the form:
+#
+# ```yaml
+# platforms:
+# - platform: foo
+#   displayName: Foo OS
+#   homepage: https://example.com/foo
+# ```
+#
+# - `platform`: Required. Canonical platform key matching `^[a-z][a-z0-9_-]*$`.
+#   Must be unique.
+# - `displayName`: Required. Human-readable platform display name.
+# - `homepage`: Required. Public `https://` homepage URL for the platform.
+# - `featured`: Optional boolean (defaults to `false`). Featured platforms
+#   appear as platform filters in the search sidebar. Criteria for setting
+#   `featured: true` on new platforms are reserved for a future design; omit
+#   this field for new entries.
+#
+#
+# Contributing
+# ------------
+#
+# Public community platforms may submit a pull request to claim a canonical
+# platform key and display name. Criteria for inclusion are:
+# - Valid key syntax (`^[a-z][a-z0-9_-]*$`),
+# - No collision with existing registered keys,
+# - A public homepage, and
+# - An active, usable embedder implementation.
+#
+# Entries are listed in presentation order (featured platforms appear in the
+# search sidebar in the order listed here). Please propose one platform per PR!
+platforms:
+- platform: android
+  displayName: Android
+  homepage: https://docs.flutter.dev/platform-integration/android/setup
+  featured: true
+- platform: ios
+  displayName: iOS
+  homepage: https://docs.flutter.dev/platform-integration/ios/setup
+  featured: true
+- platform: linux
+  displayName: Linux
+  homepage: https://docs.flutter.dev/platform-integration/linux/setup
+  featured: true
+- platform: macos
+  displayName: macOS
+  homepage: https://docs.flutter.dev/platform-integration/macos/setup
+  featured: true
+- platform: web
+  displayName: Web
+  homepage: https://docs.flutter.dev/platform-integration/web/setup
+  featured: true
+- platform: windows
+  displayName: Windows
+  homepage: https://docs.flutter.dev/platform-integration/windows/setup
+  featured: true
