@@ -171,6 +171,9 @@ class UserMerger {
       });
     });
 
+    // PackageTombstone
+    await packageBackend.replaceUploaderInTombstones(fromUserId, toUserId);
+
     // PackageVersion
     final versionKeys = await primaryDatabase.withRetry(
       (db) => db.packageVersions

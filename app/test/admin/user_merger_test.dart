@@ -249,6 +249,35 @@ void main() {
   );
 
   testWithProfile(
+    'package tombstone',
+    fn: () async {
+      final user = await accountBackend.lookupUserByEmail('user@pub.dev');
+      final admin = await accountBackend.lookupUserByEmail('admin@pub.dev');
+      await packageBackend.insertPackageTombstone(
+        name: 'removed_pkg',
+        moderatedAt: DateTime(2026, 1, 1),
+        publisherId: null,
+        uploaders: [admin.userId, user.userId],
+        versions: ['1.0.0'],
+      );
+      await packageBackend.insertPackageTombstone(
+        name: 'removed_pkg2',
+        moderatedAt: DateTime(2026, 1, 1),
+        publisherId: null,
+        uploaders: [admin.userId],
+        versions: ['1.0.0'],
+      );
+
+      await _corruptAndFix();
+
+      final t1 = await packageBackend.lookupPackageTombstone('removed_pkg');
+      expect(t1!.uploaders, [user.userId]);
+      final t2 = await packageBackend.lookupPackageTombstone('removed_pkg2');
+      expect(t2!.uploaders, [user.userId]);
+    },
+  );
+
+  testWithProfile(
     'audit log record',
     fn: () async {
       final user = await accountBackend.lookupUserByEmail('user@pub.dev');

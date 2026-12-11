@@ -967,33 +967,15 @@ class PackageVersionAsset extends db.ExpandoModel {
   }
 }
 
-/// Entity representing a package that has been removed.
+/// Legacy Datastore entity, no longer written or read.
 ///
-/// The source of truth is the SQL `PackageTombstone`. This entity is no longer
-/// written; the class is kept for reading and deleting leftover entities.
+/// The source of truth is the SQL `PackageTombstone`.
 ///
-/// TODO: remove (and delete the leftover entities) in a future release.
+/// TODO: remove after the Datastore entities have been deleted by
+/// `backfill_new_fields`.
 @db.Kind(name: 'ModeratedPackage', idType: db.IdType.String)
 @Deprecated('No longer in use.')
-class ModeratedPackage extends db.ExpandoModel<String> {
-  @db.StringProperty(required: true)
-  String? name;
-
-  @db.DateTimeProperty()
-  late DateTime moderated;
-
-  /// The previous publisher id (null, if the package did not have a publisher).
-  @db.StringProperty()
-  String? publisherId;
-
-  /// List of User.userId of previous uploaders.
-  @db.StringListProperty()
-  List<String>? uploaders;
-
-  /// List of previous versions.
-  @db.StringListProperty()
-  List<String>? versions;
-}
+class ModeratedPackage extends db.ExpandoModel<String> {}
 
 /// An identifier to point to a specific [package] and [version].
 class QualifiedVersionKey {

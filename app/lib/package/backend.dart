@@ -422,6 +422,28 @@ class PackageBackend {
     return stored;
   }
 
+  /// Replaces [fromUserId] with [toUserId] in the uploaders of the
+  /// [PackageTombstone] rows.
+  Future<void> replaceUploaderInTombstones(
+    String fromUserId,
+    String toUserId,
+  ) async {
+    await primaryDatabase.transactWithRetry(serializable: true, (db) async {
+      final rows = await db.packageTombstones.fetch();
+      for (final row in rows) {
+        final uploaders = row.uploaders;
+        if (!uploaders.contains(fromUserId)) continue;
+        final updated = <String>{
+          for (final u in uploaders) u == fromUserId ? toUserId : u,
+        }.toList();
+        await db.packageTombstones
+            .where((t) => t.name.equalsValue(row.name))
+            .update((_, set) => set(uploadersJson: JsonValue(updated).asExpr))
+            .execute();
+      }
+    });
+  }
+
   /// Deletes the [PackageTombstone] from SQL.
   Future<void> deletePackageTombstone(String packageName) async {
     await primaryDatabase.withRetry(
