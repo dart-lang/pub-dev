@@ -527,12 +527,6 @@ class IntegrityChecker extends _BaseIntegrityChecker {
       _packagesWithIsModeratedFlag.add(p.name!);
     }
 
-    // Checking if PackageVersionInfo is referenced by a PackageVersion entity.
-    final pviQuery = _db.query<PackageVersionInfo>()
-      ..filter('package =', p.name);
-    final pviKeys = <QualifiedVersionKey>{};
-    final referencedAssetIds = <String>[];
-
     Stream<String> checkPackageVersionKey(
       String entityType,
       QualifiedVersionKey key,
@@ -550,34 +544,9 @@ class IntegrityChecker extends _BaseIntegrityChecker {
       }
     }
 
-    await for (final pvi in pviQuery.run()) {
-      _updateUnmappedFields(pvi);
-      final key = pvi.qualifiedVersionKey;
-      pviKeys.add(key);
-      yield* checkPackageVersionKey('PackageVersionInfo', key);
-      if (pvi.versionCreated == null) {
-        yield 'PackageVersionInfo "$key" has a `versionCreated` property which is null.';
-      }
-      if (pvi.updated == null) {
-        yield 'PackageVersionInfo "$key" has an `updated` property which is null.';
-      }
-      if (pvi.libraryCount == null) {
-        yield 'PackageVersionInfo "$key" has a `libraryCount` property which is null.';
-      }
-      for (final kind in pvi.assets) {
-        referencedAssetIds.add(key.assetId(kind));
-      }
-    }
-    for (final key in qualifiedVersionKeys) {
-      if (!pviKeys.contains(key)) {
-        yield 'PackageVersion "$key" has no PackageVersionInfo.';
-      }
-    }
-
     // Checking if PackageVersionAsset is referenced by a PackageVersion entity.
     final pvaQuery = _db.query<PackageVersionAsset>()
       ..filter('package =', p.name);
-    final foundAssetIds = <String?>{};
     await for (final pva in pvaQuery.run()) {
       _updateUnmappedFields(pva);
       final key = pva.qualifiedVersionKey;
@@ -587,17 +556,6 @@ class IntegrityChecker extends _BaseIntegrityChecker {
         continue;
       }
       yield* checkPackageVersionKey('PackageVersionAsset', key);
-      foundAssetIds.add(pva.assetId);
-      // check if PackageVersionAsset is referenced in PackageVersionInfo
-      if (!referencedAssetIds.contains(pva.assetId)) {
-        // double check actual status to prevent misreports on cache race conditions
-        final info = await _db.lookupOrNull<PackageVersionInfo>(
-          _db.emptyKey.append(PackageVersionInfo, id: key.qualifiedVersion),
-        );
-        if (info == null || !info.assets.contains(pva.kind!)) {
-          yield 'PackageVersionAsset "${pva.id}" is not referenced from PackageVersionInfo.';
-        }
-      }
       // check pubspec content
       if (pva.kind == AssetKind.pubspec) {
         try {
@@ -610,13 +568,6 @@ class IntegrityChecker extends _BaseIntegrityChecker {
         } catch (e) {
           yield 'PackageVersionAsset "${pva.id}" "pubspec" has parse error: $e.';
         }
-      }
-    }
-
-    // check if all of PackageVersionInfo.assets exist
-    for (final id in referencedAssetIds) {
-      if (!foundAssetIds.contains(id)) {
-        yield 'PackageVersionAsset "$id" is referenced from PackageVersionInfo but does not exist.';
       }
     }
 

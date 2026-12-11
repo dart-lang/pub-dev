@@ -792,81 +792,12 @@ class PackageVersion extends db.ExpandoModel<String> {
   }
 }
 
-/// A derived entity that holds derived/cleaned content of [PackageVersion].
+/// Legacy Datastore entity, no longer written or read.
+///
+/// TODO: remove after the Datastore entities have been deleted by
+/// `backfill_new_fields`.
 @db.Kind(name: 'PackageVersionInfo', idType: db.IdType.String)
-class PackageVersionInfo extends db.ExpandoModel<String> {
-  @db.StringProperty(required: true)
-  String? package;
-
-  @db.StringProperty(required: true)
-  String? version;
-
-  /// The created timestamp of the [PackageVersion] (the time of publishing).
-  @db.DateTimeProperty(required: true)
-  DateTime? versionCreated;
-
-  @db.DateTimeProperty(required: true)
-  DateTime? updated;
-
-  @db.StringListProperty()
-  List<String>? libraries = <String>[];
-
-  @db.IntProperty(required: true)
-  int? libraryCount;
-
-  /// The [AssetKind] identifier of assets extracted from the archive.
-  @db.StringListProperty()
-  List<String> assets = <String>[];
-
-  @db.IntProperty()
-  int? assetCount;
-
-  PackageVersionInfo();
-
-  /// Updates the current instance with the newly [derived] data.
-  /// Returns true if the current instance changed.
-  bool updateIfChanged(PackageVersionInfo derived) {
-    var changed = false;
-    if (versionCreated != derived.versionCreated) {
-      versionCreated = derived.versionCreated;
-      changed = true;
-    }
-    // TODO: implement more efficient difference check
-    if (json.encode(libraries) != json.encode(derived.libraries)) {
-      libraries = derived.libraries;
-      changed = true;
-    }
-    if (libraryCount != (libraries?.length ?? 0)) {
-      libraryCount = libraries?.length ?? 0;
-      changed = true;
-    }
-    // TODO: implement more efficient difference check
-    if (json.encode(assets) != json.encode(derived.assets)) {
-      assets = derived.assets;
-      changed = true;
-    }
-    if (assetCount != (assets.length)) {
-      assetCount = assets.length;
-      changed = true;
-    }
-    if (changed) {
-      updated = clock.now().toUtc();
-    }
-    return changed;
-  }
-
-  void initFromKey(QualifiedVersionKey key) {
-    id = key.qualifiedVersion;
-    package = key.package;
-    version = key.version;
-  }
-
-  QualifiedVersionKey get qualifiedVersionKey {
-    return QualifiedVersionKey(package: package, version: version);
-  }
-
-  bool get hasLicense => assets.contains(AssetKind.license);
-}
+class PackageVersionInfo extends db.ExpandoModel<String> {}
 
 /// The kind classifier of the extracted [PackageVersionAsset].
 abstract class AssetKind {

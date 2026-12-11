@@ -278,7 +278,6 @@ class AdminBackend {
     ({
       int deletedPackages,
       int deletedPackageVersions,
-      int deletedPackageVersionInfos,
       int deletedPackageVersionAssets,
       int replacedByFixes,
     })
@@ -329,11 +328,6 @@ class AdminBackend {
         await packageBackend.mirrorPackageToDatastore(name);
       }
     }
-
-    _logger.info('Removing package from PackageVersionInfo ...');
-    final deletedPackageVersionInfos = await _db.deleteWithQuery(
-      _db.query<PackageVersionInfo>()..filter('package =', packageName),
-    );
 
     _logger.info('Removing package from PackageVersionAsset ...');
     final deletedPackageVersionAssets = await _db.deleteWithQuery(
@@ -387,7 +381,6 @@ class AdminBackend {
     return (
       deletedPackages: deletedPackages,
       deletedPackageVersions: versions.length,
-      deletedPackageVersionInfos: deletedPackageVersionInfos.deleted,
       deletedPackageVersionAssets: deletedPackageVersionAssets.deleted,
       replacedByFixes: replacedByFixes,
     );
@@ -459,13 +452,7 @@ class AdminBackend {
   /// related entities. It is safe to call [removePackageVersion] on an already
   /// removed version, as the call is idempotent.
   @visibleForTesting
-  Future<
-    ({
-      int deletedPackageVersions,
-      int deletedPackageVersionInfos,
-      int deletedPackageVersionAssets,
-    })
-  >
+  Future<({int deletedPackageVersions, int deletedPackageVersionAssets})>
   removePackageVersion(String packageName, String version) async {
     var deletedPackageVersions = 0;
     final currentDartSdk = await getCachedDartSdkVersion(
@@ -477,11 +464,6 @@ class AdminBackend {
 
     _logger.info('Removing GCS objects ...');
     await packageBackend.removePackageTarball(packageName, version);
-
-    final deletedPackageVersionInfos = await _db.deleteWithQuery(
-      _db.query<PackageVersionInfo>()..filter('package =', packageName),
-      where: (PackageVersionInfo info) => info.version == version,
-    );
 
     final deletedPackageVersionAssets = await _db.deleteWithQuery(
       _db.query<PackageVersionAsset>()..filter('package =', packageName),
@@ -532,7 +514,6 @@ class AdminBackend {
     triggerPackagePostUpdates(packageName);
     return (
       deletedPackageVersions: deletedPackageVersions,
-      deletedPackageVersionInfos: deletedPackageVersionInfos.deleted,
       deletedPackageVersionAssets: deletedPackageVersionAssets.deleted,
     );
   }
