@@ -30,6 +30,7 @@ Future<void> main(List<String> args) async {
   _setupLogging({
     'package': payload.package,
     'pubHostedUrl': payload.pubHostedUrl,
+    if (payload.callbackUrl case final callbackUrl?) 'callbackUrl': callbackUrl,
   });
 
   try {

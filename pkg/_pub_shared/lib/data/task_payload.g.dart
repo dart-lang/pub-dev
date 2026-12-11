@@ -9,6 +9,7 @@ part of 'task_payload.dart';
 Payload _$PayloadFromJson(Map<String, dynamic> json) => Payload(
   package: json['package'] as String,
   pubHostedUrl: json['pubHostedUrl'] as String,
+  callbackUrl: json['callbackUrl'] as String?,
   versions: (json['versions'] as List<dynamic>).map(
     (e) => VersionTokenPair.fromJson(e as Map<String, dynamic>),
   ),
@@ -17,6 +18,7 @@ Payload _$PayloadFromJson(Map<String, dynamic> json) => Payload(
 Map<String, dynamic> _$PayloadToJson(Payload instance) => <String, dynamic>{
   'package': instance.package,
   'pubHostedUrl': instance.pubHostedUrl,
+  'callbackUrl': ?instance.callbackUrl,
   'versions': instance.versions,
 };
 
