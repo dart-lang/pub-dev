@@ -48,25 +48,25 @@
 platforms:
 - platform: android
   displayName: Android
-  homepage: https://www.android.com/
+  homepage: https://docs.flutter.dev/platform-integration/android/setup
   featured: true
 - platform: ios
   displayName: iOS
-  homepage: https://www.apple.com/ios/
+  homepage: https://docs.flutter.dev/platform-integration/ios/setup
   featured: true
 - platform: linux
   displayName: Linux
-  homepage: https://www.kernel.org/
+  homepage: https://docs.flutter.dev/platform-integration/linux/setup
   featured: true
 - platform: macos
   displayName: macOS
-  homepage: https://www.apple.com/macos/
+  homepage: https://docs.flutter.dev/platform-integration/macos/setup
   featured: true
 - platform: web
   displayName: Web
-  homepage: https://developer.mozilla.org/en-US/docs/Web
+  homepage: https://docs.flutter.dev/platform-integration/web/setup
   featured: true
 - platform: windows
   displayName: Windows
-  homepage: https://www.microsoft.com/windows/
+  homepage: https://docs.flutter.dev/platform-integration/windows/setup
   featured: true
