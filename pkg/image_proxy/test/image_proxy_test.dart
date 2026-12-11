@@ -111,6 +111,11 @@ startImageServerWithStats() async {
             HttpStatus.found,
             headers: {'location': 'http://localhost:99999/img.png'},
           );
+        case 'prohibitedRedirect':
+          return shelf.Response(
+            HttpStatus.found,
+            headers: {'location': 'http://[::ffff:169.254.169.254]/img.png'},
+          );
         case 'serverError':
           return shelf.Response.internalServerError();
         case 'worksSecondTime':
@@ -877,4 +882,236 @@ Future<void> main() async {
       }
     },
   );
+
+  test(
+    'Rejects IPv4-mapped and non-global IPv6 destinations and redirects',
+    () async {
+      final imageProxyPort = await startImageProxy();
+      final imageServerPort = await startImageServer();
+
+      for (final rawUrl in [
+        'http://[::ffff:169.254.169.254]/',
+        'http://[::ffff:a9fe:a9fe]/',
+        'http://[::ffff:127.0.0.1]:$imageServerPort/path/to/image.jpg',
+        'http://[::]/',
+        'http://[::169.254.169.254]/',
+        'http://[::ffff:0:169.254.169.254]/',
+        'http://[64:ff9b::169.254.169.254]/',
+        'http://[2002:a9fe:a9fe::]/',
+      ]) {
+        final response = await getImage(
+          imageProxyPort: imageProxyPort,
+          imageUrl: Uri.parse(rawUrl),
+          day: today,
+        );
+        validateSecurityHeaders(response);
+        expect(response.statusCode, 404, reason: 'rawUrl=$rawUrl');
+        expect(
+          response.headers['cache-control']!.single,
+          'public, max-age=300',
+          reason: 'rawUrl=$rawUrl',
+        );
+        expect(
+          await utf8.decodeStream(response),
+          'Prohibited proxied destination url',
+          reason: 'rawUrl=$rawUrl',
+        );
+      }
+
+      final redirectResponse = await getImage(
+        imageProxyPort: imageProxyPort,
+        imageUrl: Uri.parse(
+          'http://localhost:$imageServerPort/prohibitedRedirect',
+        ),
+        day: today,
+      );
+      validateSecurityHeaders(redirectResponse);
+      expect(redirectResponse.statusCode, 404);
+      expect(
+        redirectResponse.headers['cache-control']!.single,
+        'public, max-age=300',
+      );
+      expect(
+        await utf8.decodeStream(redirectResponse),
+        'Prohibited redirect destination url.',
+      );
+    },
+  );
+
+  group('createHttpClient pinned DNS resolution', () {
+    test(
+      'resolves once per connection, preserves Host header, and re-validates new connections',
+      () async {
+        String? receivedHost;
+        var connectionCount = 0;
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((request) async {
+          connectionCount++;
+          receivedHost = request.headers.value(HttpHeaders.hostHeader);
+          request.response.persistentConnection = false;
+          request.response.write('ok');
+          await request.response.close();
+        });
+
+        var lookupCount = 0;
+        final pinnedClient = createHttpClient(
+          allowLoopback: true,
+          lookup: (host) async {
+            lookupCount++;
+            expect(host, 'example.test');
+            if (lookupCount == 1) {
+              return [InternetAddress.loopbackIPv4];
+            }
+            return [InternetAddress('169.254.169.254')];
+          },
+        );
+        addTearDown(() => pinnedClient.close(force: true));
+
+        final uri = Uri.parse('http://example.test:${server.port}/image.png');
+        final request = await pinnedClient.getUrl(uri);
+        final response = await request.close();
+        expect(await utf8.decodeStream(response), 'ok');
+        expect(lookupCount, 1);
+        expect(connectionCount, 1);
+        expect(receivedHost, 'example.test:${server.port}');
+
+        await expectLater(
+          pinnedClient.getUrl(uri),
+          throwsA(isA<ProhibitedDestinationException>()),
+        );
+        expect(lookupCount, 2);
+        expect(connectionCount, 1);
+      },
+    );
+
+    test(
+      'rejects mixed allowed and prohibited lookup results without connecting',
+      () async {
+        var connected = false;
+        final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(server.close);
+        server.listen((socket) {
+          connected = true;
+          socket.destroy();
+        });
+
+        final pinnedClient = createHttpClient(
+          allowLoopback: true,
+          lookup: (_) async => [
+            InternetAddress.loopbackIPv4,
+            InternetAddress('169.254.169.254'),
+          ],
+        );
+        addTearDown(() => pinnedClient.close(force: true));
+
+        await expectLater(
+          pinnedClient.getUrl(
+            Uri.parse('http://example.test:${server.port}/image.png'),
+          ),
+          throwsA(isA<ProhibitedDestinationException>()),
+        );
+        expect(connected, isFalse);
+      },
+    );
+
+    test(
+      'rejects empty lookup, loopback when disallowed, and maps lookup failure to DnsLookupException',
+      () async {
+        final emptyClient = createHttpClient(
+          allowLoopback: true,
+          lookup: (_) async => const [],
+        );
+        addTearDown(() => emptyClient.close(force: true));
+        await expectLater(
+          emptyClient.getUrl(Uri.parse('http://example.test/image.png')),
+          throwsA(isA<ProhibitedDestinationException>()),
+        );
+
+        final noLoopbackClient = createHttpClient(
+          allowLoopback: false,
+          lookup: (_) async => [InternetAddress.loopbackIPv4],
+        );
+        addTearDown(() => noLoopbackClient.close(force: true));
+        await expectLater(
+          noLoopbackClient.getUrl(Uri.parse('http://example.test/image.png')),
+          throwsA(isA<ProhibitedDestinationException>()),
+        );
+
+        final failingDnsClient = createHttpClient(
+          allowLoopback: true,
+          lookup: (host) async =>
+              throw SocketException("Failed host lookup: '$host'"),
+        );
+        addTearDown(() => failingDnsClient.close(force: true));
+        await expectLater(
+          failingDnsClient.getUrl(Uri.parse('http://missing.test/image.png')),
+          throwsA(isA<DnsLookupException>()),
+        );
+      },
+    );
+
+    test(
+      'falls back to next validated address on SocketException without re-resolving',
+      () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((request) async {
+          request.response.write('ok');
+          await request.response.close();
+        });
+
+        var lookupCount = 0;
+        final pinnedClient = createHttpClient(
+          allowLoopback: true,
+          lookup: (_) async {
+            lookupCount++;
+            return [InternetAddress.loopbackIPv6, InternetAddress.loopbackIPv4];
+          },
+        );
+        addTearDown(() => pinnedClient.close(force: true));
+
+        final request = await pinnedClient.getUrl(
+          Uri.parse('http://dualstack.test:${server.port}/image.png'),
+        );
+        final response = await request.close();
+        expect(await utf8.decodeStream(response), 'ok');
+        expect(lookupCount, 1);
+      },
+    );
+
+    test(
+      'preserves original hostname in TLS SNI when dialing a pinned address',
+      () async {
+        final clientHello = Completer<List<int>>();
+        final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(server.close);
+        server.listen((socket) {
+          socket.listen((chunk) {
+            if (!clientHello.isCompleted) {
+              clientHello.complete(chunk);
+            }
+            socket.destroy();
+          }, onError: (_) {});
+        });
+
+        final pinnedClient = createHttpClient(
+          allowLoopback: true,
+          lookup: (_) async => [InternetAddress.loopbackIPv4],
+        );
+        addTearDown(() => pinnedClient.close(force: true));
+
+        await expectLater(
+          pinnedClient.getUrl(
+            Uri.parse('https://sni-check.example:${server.port}/image.png'),
+          ),
+          throwsA(isA<IOException>()),
+        );
+        final bytes = await clientHello.future.timeout(
+          const Duration(seconds: 2),
+        );
+        expect(latin1.decode(bytes), contains('sni-check.example'));
+      },
+    );
+  });
 }

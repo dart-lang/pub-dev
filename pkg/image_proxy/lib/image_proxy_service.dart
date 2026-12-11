@@ -153,12 +153,45 @@ bool _constantTimeEquals(Uint8List a, Uint8List b) {
   return answer;
 }
 
+/// Function resolving a hostname to candidate [InternetAddress] values.
+typedef HostLookup = Future<List<InternetAddress>> Function(String host);
+
+/// Creates an [HttpClient] that resolves each target host once per TCP
+/// connection via [lookup], rejects destinations with any address prohibited by
+/// [isProhibitedAddress], and connects directly to the validated addresses.
+///
+/// When [allowLoopback] is `true`, `localhost` hostnames and canonical loopback
+/// addresses (`127.0.0.0/8`, `::1`) are permitted for local tests.
+HttpClient createHttpClient({
+  HostLookup lookup = InternetAddress.lookup,
+  bool? allowLoopback,
+}) {
+  final permitLoopback = allowLoopback ?? isTesting;
+  final httpClient = HttpClient()
+    ..autoUncompress = false
+    ..connectionTimeout = const Duration(seconds: 5)
+    ..idleTimeout = const Duration(seconds: 15);
+  httpClient.findProxy = (_) => 'DIRECT';
+  httpClient.connectionFactory = (uri, proxyHost, proxyPort) async {
+    if (proxyHost != null || proxyPort != null) {
+      throw ProhibitedDestinationException(
+        'Proxied connections are not allowed',
+      );
+    }
+    final addresses = await _resolveAllowedAddresses(
+      uri,
+      lookup: lookup,
+      allowLoopback: permitLoopback,
+    );
+    return _connectPinned(uri, addresses);
+  };
+  return httpClient;
+}
+
 // The client used for requesting the images.
-// Using raw dart:io client such that we can disable autoUncompress.
-final HttpClient client = HttpClient()
-  ..autoUncompress = false
-  ..connectionTimeout = const Duration(seconds: 5)
-  ..idleTimeout = const Duration(seconds: 15);
+// Using raw dart:io client such that we can disable autoUncompress and pin
+// validated resolved addresses via connectionFactory.
+final HttpClient client = createHttpClient();
 
 final maxImageSize = 1024 * 1024 * 10; // At most 10 MB.
 
@@ -262,16 +295,9 @@ Future<shelf.Response> handler(shelf.Request request) async {
       if (redirectCount > 10) {
         throw RedirectException('Too many redirects.');
       }
-      final dnsTimeout = remainingTime();
-      final isAllowed = await _isAllowedDestination(url).timeout(
-        dnsTimeout,
-        onTimeout: () => throw RequestTimeoutException('No response'),
-      );
-      if (!isAllowed) {
+      if (!_isAllowedDestinationUri(url, allowLoopback: isTesting)) {
         throw ProhibitedDestinationException(
-          redirectCount == 0
-              ? 'Prohibited proxied destination url'
-              : 'Prohibited redirect destination url.',
+          _prohibitedDestinationMessage(redirectCount),
         );
       }
       final connectTimeout = remainingTime();
@@ -280,13 +306,19 @@ Future<shelf.Response> handler(shelf.Request request) async {
       HttpClientResponse? response;
       var responseListened = false;
       try {
-        upstreamRequest = await requestFuture.timeout(
-          connectTimeout,
-          onTimeout: () {
-            unawaited(requestFuture.then((r) => r.abort(), onError: (_) {}));
-            throw RequestTimeoutException('No response');
-          },
-        );
+        try {
+          upstreamRequest = await requestFuture.timeout(
+            connectTimeout,
+            onTimeout: () {
+              unawaited(requestFuture.then((r) => r.abort(), onError: (_) {}));
+              throw RequestTimeoutException('No response');
+            },
+          );
+        } on ProhibitedDestinationException {
+          throw ProhibitedDestinationException(
+            _prohibitedDestinationMessage(redirectCount),
+          );
+        }
         upstreamRequest.headers.add(
           'user-agent',
           'Image proxy for pub.dev. See https://github.com/dart-lang/pub-dev/pkg/image-proxy. If you have any issues, contact support@pub.dev.',
@@ -547,24 +579,19 @@ Future<Uint8List> readAllBytes(
   return await completer.future;
 }
 
-/// Verifies whether [url] is a safe destination for proxying.
-///
-/// Checks performed:
-/// 1. Requires `http` or `https` URLs with a non-empty authority, a valid TCP
-///    port (`1..65535`), and no `%` or trailing dot in the hostname (e.g.
+String _prohibitedDestinationMessage(int redirectCount) => redirectCount == 0
+    ? 'Prohibited proxied destination url'
+    : 'Prohibited redirect destination url.';
+
+/// Validates syntactic and hostname restrictions for a proxied [url]:
+/// 1. Requires `http` or `https` with a non-empty authority, port in
+///    `1..65535`, and no `%` or trailing dot in the hostname (e.g.
 ///    `img.shields.io.` or `metadata.google.internal.`). URL fragments (such as
 ///    `#gh-dark-mode-only`) are permitted.
-/// 2. Rejects internal hostnames such as `metadata.google.internal`, `.internal` suffixes,
-///    `.local` suffixes (mDNS), and cloud metadata IP string `169.254.169.254`.
-/// 3. Rejects `localhost` and `.localhost` hostnames unless isTesting is enabled.
-/// 4. Resolves the host of [url] via DNS and rejects the destination if any resolved IP address
-///    matches [isProhibitedAddress]. When isTesting is `true`, loopback IP addresses
-///    are permitted so unit tests can run against local test servers.
-///
-/// Throws a [DnsLookupException] when DNS resolution fails so broken domains
-/// fail immediately without attempting a second lookup in [HttpClient.getUrl]
-/// or retrying.
-Future<bool> _isAllowedDestination(Uri url) async {
+/// 2. Rejects `metadata.google.internal`, `.internal`, `.local`, and
+///    `169.254.169.254`.
+/// 3. Rejects `localhost` and `.localhost` unless [allowLoopback] is `true`.
+bool _isAllowedDestinationUri(Uri url, {required bool allowLoopback}) {
   if (!(url.isScheme('http') || url.isScheme('https'))) {
     return false;
   }
@@ -584,28 +611,89 @@ Future<bool> _isAllowedDestination(Uri url) async {
       host == '169.254.169.254') {
     return false;
   }
-  if (!isTesting) {
-    if (host == 'localhost' || host.endsWith('.localhost')) {
-      return false;
-    }
-  }
-  final List<InternetAddress> addresses;
-  try {
-    addresses = await InternetAddress.lookup(host);
-  } on SocketException catch (e) {
-    throw DnsLookupException(e.message);
-  }
-  if (addresses.isEmpty) {
+  if (!allowLoopback && (host == 'localhost' || host.endsWith('.localhost'))) {
     return false;
   }
-  for (final address in addresses) {
-    if (isProhibitedAddress(address)) {
-      if (isTesting && address.isLoopback) {
-        // Allow loopback in unit tests
-      } else {
-        return false;
-      }
+  return true;
+}
+
+/// Resolves [url] via [lookup] (bypassing lookup for canonical IP literals) and
+/// returns the list only if it is non-empty and every address is allowed.
+///
+/// Throws a [ProhibitedDestinationException] if the URI or any resolved address
+/// is prohibited (or if lookup yields no addresses).
+/// Throws a [DnsLookupException] when [lookup] throws a [SocketException].
+Future<List<InternetAddress>> _resolveAllowedAddresses(
+  Uri url, {
+  required HostLookup lookup,
+  required bool allowLoopback,
+}) async {
+  if (!_isAllowedDestinationUri(url, allowLoopback: allowLoopback)) {
+    throw ProhibitedDestinationException('Prohibited destination url');
+  }
+  final host = url.host.toLowerCase();
+  final literal = InternetAddress.tryParse(host);
+  final List<InternetAddress> addresses;
+  if (literal != null) {
+    addresses = [literal];
+  } else {
+    try {
+      addresses = await lookup(host);
+    } on SocketException catch (e) {
+      throw DnsLookupException(e.message);
     }
   }
-  return true;
+  if (addresses.isEmpty) {
+    throw ProhibitedDestinationException('Prohibited destination url');
+  }
+  for (final address in addresses) {
+    if (isProhibitedAddress(address) &&
+        !(allowLoopback && address.isLoopback)) {
+      throw ProhibitedDestinationException('Prohibited destination url');
+    }
+  }
+  return addresses;
+}
+
+/// Connects directly to the validated [addresses] for [uri], wrapping `https`
+/// connections with TLS verified against `uri.host` so SNI and certificate
+/// hostname checks match the original request URI.
+ConnectionTask<Socket> _connectPinned(
+  Uri uri,
+  List<InternetAddress> addresses,
+) {
+  var cancelled = false;
+  void Function() onCancel = () {};
+
+  Future<Socket> connect() async {
+    for (var i = 0; i < addresses.length; i++) {
+      Socket? socket;
+      try {
+        final task = await Socket.startConnect(addresses[i], uri.port);
+        onCancel = task.cancel;
+        if (cancelled) task.cancel();
+        socket = await task.socket;
+        onCancel = socket.destroy;
+        if (cancelled) throw const SocketException('Cancelled');
+        if (uri.isScheme('https')) {
+          socket = await SecureSocket.secure(socket, host: uri.host);
+          onCancel = socket.destroy;
+          if (cancelled) throw const SocketException('Cancelled');
+        }
+        return socket;
+      } on SocketException {
+        socket?.destroy();
+        if (cancelled || i == addresses.length - 1) rethrow;
+      } catch (_) {
+        socket?.destroy();
+        rethrow;
+      }
+    }
+    throw StateError('Unreachable');
+  }
+
+  return ConnectionTask.fromSocket(connect(), () {
+    cancelled = true;
+    onCancel();
+  });
 }
