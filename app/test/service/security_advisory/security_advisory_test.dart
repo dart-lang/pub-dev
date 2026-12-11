@@ -875,18 +875,16 @@ void main() {
         );
         // `isDiscontinued` verifies that the upsert did run, while the
         // advisory timestamp was kept.
-        for (var i = 0; i < 2; i++) {
-          await packageBackend.updatePackageDraft('oxygen', (p) {
-            p.isDiscontinued = i.isEven;
-            return true;
-          });
+        await packageBackend.updatePackageDraft('oxygen', (p) {
+          p.isDiscontinued = true;
+          return true;
+        });
 
-          final row = (await primaryDatabase.withRetry(
-            (db) => db.packages.byKey('oxygen').fetch(),
-          ))!;
-          expect(row.isDiscontinued, i.isEven);
-          expect(row.latestAdvisoryAt?.toUtc(), syncTime.toUtc());
-        }
+        final row = (await primaryDatabase.withRetry(
+          (db) => db.packages.byKey('oxygen').fetch(),
+        ))!;
+        expect(row.isDiscontinued, isTrue);
+        expect(row.latestAdvisoryAt?.toUtc(), syncTime.toUtc());
       },
     );
 

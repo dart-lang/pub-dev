@@ -151,7 +151,10 @@ class SecurityAdvisoryBackend {
     });
 
     // The SQL `latestAdvisoryAt` is never moved backwards.
-    final (result, affectedPackageNames) = await _upsertAdvisory(
+    final (
+      result,
+      (affectedPackageNames, missingPackageNames),
+    ) = await _upsertAdvisory(
       osv,
       affectedPackages,
       packagesToRefresh,
@@ -160,6 +163,7 @@ class SecurityAdvisoryBackend {
       syncTime: syncTime,
     );
 
+    _logMissingPackages(osv.id, missingPackageNames);
     // Trigger package post-updates only after the write, so that any
     // cache repopulation doesn't read stale data.
     await _postUpdatePackages(affectedPackageNames);
@@ -170,8 +174,8 @@ class SecurityAdvisoryBackend {
   /// `latestAdvisoryAt` of the [packagesToRefresh] in a single transaction.
   ///
   /// Returns the advisory row and the names of the refreshed packages that
-  /// exist.
-  Future<(SecurityAdvisoryRow, List<String>)> _upsertAdvisory(
+  /// exist and that are missing.
+  Future<(SecurityAdvisoryRow, (List<String>, List<String>))> _upsertAdvisory(
     OSV osv,
     List<String> affectedPackages,
     Set<String> packagesToRefresh, {
@@ -228,7 +232,6 @@ class SecurityAdvisoryBackend {
 
       final names = await _updateSqlLatestAdvisory(
         db,
-        id,
         packagesToRefresh,
         syncTime,
       );
@@ -264,15 +267,15 @@ class SecurityAdvisoryBackend {
   ///
   /// Returns the names of all the affected packages found, also those that were
   /// already up-to-date (e.g. when the same [syncTime] is used for multiple
-  /// advisories), so that their post-updates are triggered.
-  Future<List<String>> _updateSqlLatestAdvisory(
+  /// advisories), so that their post-updates are triggered, and the names of
+  /// the packages that were not found.
+  Future<(List<String>, List<String>)> _updateSqlLatestAdvisory(
     Database<PrimarySchema> db,
-    String advisoryId,
     Iterable<String> packageNames,
     DateTime syncTime,
   ) async {
     final names = packageNames.toSet();
-    if (names.isEmpty) return const [];
+    if (names.isEmpty) return (const <String>[], const <String>[]);
     final matchesName = (Expr<String> name) =>
         names.map((n) => name.equalsValue(n)).reduce((a, b) => a | b);
     await db.packages
@@ -290,12 +293,21 @@ class SecurityAdvisoryBackend {
                 .select((p) => (p.name,))
                 .fetch())
             .toList();
-    for (final name in names.difference(found.toSet())) {
+    final missing = names.difference(found.toSet()).toList();
+    return (found, missing);
+  }
+
+  /// Logs the [missingPackageNames]. This must be called outside of a
+  /// transaction, otherwise a retry would duplicate the log.
+  void _logMissingPackages(
+    String advisoryId,
+    List<String> missingPackageNames,
+  ) {
+    for (final name in missingPackageNames) {
       _logger.shout(
         'Package $name not found, while ingesting advisory $advisoryId.',
       );
     }
-    return found;
   }
 
   Future<void> _postUpdatePackages(Iterable<String> packageNames) async {
@@ -337,13 +349,12 @@ class SecurityAdvisoryBackend {
       id,
       advisory.affectedPackages.toSet(),
     );
-    final affectedPackageNames = await primaryDatabase.transactWithRetry(
-      serializable: true,
-      (db) async {
-        await db.securityAdvisories.delete(id).execute();
-        return await _updateSqlLatestAdvisory(db, id, packages, syncTime);
-      },
-    );
+    final (affectedPackageNames, missingPackageNames) = await primaryDatabase
+        .transactWithRetry(serializable: true, (db) async {
+          await db.securityAdvisories.delete(id).execute();
+          return await _updateSqlLatestAdvisory(db, packages, syncTime);
+        });
+    _logMissingPackages(id, missingPackageNames);
     await _postUpdatePackages(affectedPackageNames);
   }
 }
