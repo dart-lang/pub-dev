@@ -269,7 +269,7 @@ Future<R> _withPubServices<R>(FutureOr<R> Function() fn) async {
         await PrimaryDatabase.tryRegisterInScope();
         await setupCache();
 
-        registerAccountBackend(AccountBackend(dbService));
+        registerAccountBackend(AccountBackend());
         registerAdminBackend(AdminBackend(dbService));
         registerAnnouncementBackend(AnnouncementBackend());
         registerScopeExitCallback(announcementBackend.close);

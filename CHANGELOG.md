@@ -6,6 +6,7 @@ AppEngine version, listed here to ease deployment and troubleshooting.
  * Note: `AuditLogRecord` Datastore entities are no longer written, read or migrated (deleted by `backfill-new-fields`).
  * Note: `ModeratedPackage` Datastore entities are no longer written, read or migrated, Datastore entities are removed.
  * Note: `Like` Datastore entities are no longer written, read or migrated, Datastore entries are removed.
+ * Note: `User` and `OAuthUserID` Datastore entities are no longer written, read or migrated, Datastore entries will be deleted.
 
 ## `20261210t124300-all`
  * Bump runtimeVersion to `2026.12.10`.

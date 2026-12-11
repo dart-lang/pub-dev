@@ -23,7 +23,6 @@ import '../frontend/request_context.dart';
 import '../service/openid/gcp_openid.dart';
 import '../service/openid/github_openid.dart';
 import '../shared/configuration.dart';
-import '../shared/datastore.dart';
 import '../shared/exceptions.dart';
 import '../shared/redis_cache.dart' show cache, EntryPurgeExt;
 import '../shared/utils.dart';
@@ -64,7 +63,7 @@ String? _getBearerToken() => ss.lookup(#_bearerToken) as String?;
 /// The token may be an oauth2 `access_token` or an openid-connect
 /// `id_token` (signed JWT).
 ///
-/// When no associated User entry exists in Datastore, this method will create
+/// When no associated User entry exists, this method will create
 /// a new one. When the authenticated email of the user changes, the email
 /// field will be updated to the latest one.
 Future<AuthenticatedUser> requireAuthenticatedWebUser() async {
@@ -195,12 +194,11 @@ Future<AuthenticatedAgent?> _tryAuthenticateServiceAgent(String token) async {
 
 /// Represents the backend for the account handling and authentication.
 class AccountBackend {
-  final DatastoreDB _db;
   final _emailCache = Cache(
     Cache.inMemoryCacheProvider(1000),
   ).withTTL(Duration(minutes: 10)).withCodec(utf8);
 
-  AccountBackend(this._db);
+  AccountBackend();
 
   /// Returns the user row for the [userId] or null if it does not exists.
   Future<UserRow?> lookupUserById(String userId) async {
@@ -298,7 +296,6 @@ class AccountBackend {
 
   Future<UserRow> _updateUserEmail(UserRow user, String email) async {
     final userId = user.userId;
-    await ensureUserInSql(userId);
     await primaryDatabase.transactWithRetry(serializable: true, (db) async {
       final row = await db.users.byKey(userId).fetch();
       if (row == null || row.email == email) return;
@@ -307,7 +304,6 @@ class AccountBackend {
           .update((_, set) => set(email: email.asExpr))
           .execute();
     });
-    await mirrorUserToDatastore(userId);
     return (await lookupUserById(userId))!;
   }
 
@@ -412,7 +408,6 @@ class AccountBackend {
         return userId;
       },
     );
-    await mirrorUserToDatastore(userId);
     return await lookupUserById(userId);
   }
 
@@ -691,11 +686,11 @@ class AccountBackend {
     required String? moderatedReason,
     required String? note,
   }) async {
-    User.checkModeration(
+    checkUserModeration(
       isModerated: isModerated,
       moderatedReason: moderatedReason,
     );
-    if (await ensureUserInSql(userId) == null) {
+    if (await fetchUserRow(userId) == null) {
       throw NotFoundException.resource('User:$userId');
     }
     final user = await primaryDatabase.transactWithRetry(serializable: true, (
@@ -716,7 +711,6 @@ class AccountBackend {
           .execute();
       return row;
     });
-    await mirrorUserToDatastore(userId);
     // The case log is updated after the user: a failure here can be repaired
     // by re-running the action.
     if (refCaseId != null) {
@@ -733,260 +727,63 @@ class AccountBackend {
 
   /// Marks the user as deleted, clearing `oauthUserId` and `createdAt`.
   Future<void> markUserDeleted(String userId) async {
-    if (await ensureUserInSql(userId) == null) {
+    if (await fetchUserRow(userId) == null) {
       throw NotFoundException.resource('User:$userId');
     }
-    final previousOauthUserId = await primaryDatabase.transactWithRetry(
-      serializable: true,
-      (db) async {
-        final row = await db.users.byKey(userId).fetch();
-        if (row == null) throw NotFoundException.resource('User:$userId');
-        await db.users
-            .where((u) => u.userId.equalsValue(userId))
-            .update(
-              (_, set) => set(
-                oauthUserId: (null as String?).asExpr,
-                createdAt: (null as DateTime?).asExpr,
-                isDeleted: true.asExpr,
-              ),
-            )
-            .execute();
-        return row.oauthUserId;
-      },
-    );
-    await mirrorUserToDatastore(
-      userId,
-      removedOauthUserIds: [?previousOauthUserId],
-    );
+    await primaryDatabase.transactWithRetry(serializable: true, (db) async {
+      final row = await db.users.byKey(userId).fetch();
+      if (row == null) throw NotFoundException.resource('User:$userId');
+      await db.users
+          .where((u) => u.userId.equalsValue(userId))
+          .update(
+            (_, set) => set(
+              oauthUserId: (null as String?).asExpr,
+              createdAt: (null as DateTime?).asExpr,
+              isDeleted: true.asExpr,
+            ),
+          )
+          .execute();
+    });
   }
 
   /// Removes the [fromUserId] row. The [toUserId] row keeps its `oauthUserId`,
   /// or takes over the removed row's one if it has none, and gets the earlier
   /// `createdAt`.
   Future<void> mergeUserRows(String fromUserId, String toUserId) async {
-    final from = await ensureUserInSql(fromUserId);
+    final from = await fetchUserRow(fromUserId);
     InvalidInputException.checkNotNull(from, 'fromUser');
-    final to = await ensureUserInSql(toUserId);
+    final to = await fetchUserRow(toUserId);
     InvalidInputException.checkNotNull(to, 'toUser');
-    final removedOauthUserId = await primaryDatabase.transactWithRetry(
-      serializable: true,
-      (db) async {
-        final fromRow = await db.users.byKey(fromUserId).fetch();
-        final toRow = await db.users.byKey(toUserId).fetch();
-        if (fromRow == null || toRow == null) {
-          throw StateError('Users to merge disappeared.');
-        }
-        final fromCreated = fromRow.createdAt;
-        final toCreated = toRow.createdAt;
-        final createdAt =
-            fromCreated != null &&
-                (toCreated == null || toCreated.isAfter(fromCreated))
-            ? fromCreated
-            : toCreated;
-        await db.users.delete(fromUserId).execute();
-        final oauthUserId = toRow.oauthUserId ?? fromRow.oauthUserId;
-        await db.users
-            .where((u) => u.userId.equalsValue(toUserId))
-            .update(
-              (_, set) => set(
-                createdAt: createdAt.asExpr,
-                oauthUserId: oauthUserId.asExpr,
-              ),
-            )
-            .execute();
-        return oauthUserId == fromRow.oauthUserId ? null : fromRow.oauthUserId;
-      },
-    );
-    await mirrorUserToDatastore(
-      fromUserId,
-      removedOauthUserIds: [?removedOauthUserId],
-    );
-    await mirrorUserToDatastore(toUserId);
-  }
-
-  /// Returns the SQL row of [userId], copying it from Datastore if missing
-  /// from SQL. Returns `null` if neither exists.
-  ///
-  /// If another SQL row already owns the `oauthUserId` (unique in SQL), the
-  /// copy is created without it.
-  Future<UserRow?> ensureUserInSql(String userId) async {
-    final row = await primaryDatabase.withRetry(
-      (db) => db.users.byKey(userId).fetch(),
-    );
-    if (row != null) return row;
-    final user = await _db.lookupOrNull<User>(
-      _db.emptyKey.append(User, id: userId),
-    );
-    if (user == null) return null;
-    return await primaryDatabase.transactWithRetry(serializable: true, (
-      db,
-    ) async {
-      final existing = await db.users.byKey(userId).fetch();
-      if (existing != null) return existing;
-      var oauthUserId = user.oauthUserId;
-      if (oauthUserId != null &&
-          await db.users.byOauthUserId(oauthUserId).fetch() != null) {
-        _logger.warning(
-          'The oauthUserId of User(`$userId`) is already used in SQL, '
-          'copying it without.',
-        );
-        oauthUserId = null;
+    await primaryDatabase.transactWithRetry(serializable: true, (db) async {
+      final fromRow = await db.users.byKey(fromUserId).fetch();
+      final toRow = await db.users.byKey(toUserId).fetch();
+      if (fromRow == null || toRow == null) {
+        throw StateError('Users to merge disappeared.');
       }
+      final fromCreated = fromRow.createdAt;
+      final toCreated = toRow.createdAt;
+      final createdAt =
+          fromCreated != null &&
+              (toCreated == null || toCreated.isAfter(fromCreated))
+          ? fromCreated
+          : toCreated;
+      await db.users.delete(fromUserId).execute();
+      final oauthUserId = toRow.oauthUserId ?? fromRow.oauthUserId;
       await db.users
-          .insertValue(
-            userId: user.userId,
-            oauthUserId: oauthUserId,
-            email: user.email,
-            createdAt: user.created,
-            isDeleted: user.isDeleted,
-            isModerated: user.isModerated,
-            moderatedAt: user.moderatedAt,
-            moderatedReason: user.moderatedReason,
+          .where((u) => u.userId.equalsValue(toUserId))
+          .update(
+            (_, set) => set(
+              createdAt: createdAt.asExpr,
+              oauthUserId: oauthUserId.asExpr,
+            ),
           )
           .execute();
-      return await db.users.byKey(userId).fetch();
     });
   }
 
-  /// Makes the Datastore [User] and [OAuthUserID] entities of [userId] match
-  /// the SQL row (removing them if there is no row).
-  ///
-  /// [removedOauthUserIds] are previously owned ids whose mappings should be
-  /// removed, if they still point to the user.
-  ///
-  /// If the SQL row changes concurrently, the stale copy is logged and left
-  /// to [backfillDatastoreFromSql].
-  Future<void> mirrorUserToDatastore(
-    String userId, {
-    Iterable<String> removedOauthUserIds = const [],
-  }) async {
-    final row = await primaryDatabase.withRetry(
-      (db) => db.users.byKey(userId).fetch(),
-    );
-    await withRetryTransaction(_db, (tx) async {
-      final key = _db.emptyKey.append(User, id: userId);
-      final existing = await tx.lookupOrNull<User>(key);
-      final inserts = <Model>[];
-      final deletes = <Key>[];
-
-      final staleIds = {...removedOauthUserIds, ?existing?.oauthUserId}
-        ..remove(row?.oauthUserId);
-      for (final id in staleIds) {
-        final mappingKey = _db.emptyKey.append(OAuthUserID, id: id);
-        final mapping = await tx.lookupOrNull<OAuthUserID>(mappingKey);
-        if (mapping != null && mapping.userId == userId) {
-          deletes.add(mappingKey);
-        }
-      }
-
-      if (row == null) {
-        if (existing != null) deletes.add(key);
-      } else {
-        final user =
-            existing ??
-            (User.init()
-              ..parentKey = _db.emptyKey
-              ..id = userId);
-        user
-          ..oauthUserId = row.oauthUserId
-          ..email = row.email
-          ..created = row.createdAt
-          ..isDeleted = row.isDeleted
-          ..isModerated = row.isModerated
-          ..moderatedAt = row.moderatedAt
-          ..moderatedReason = row.moderatedReason;
-        inserts.add(user);
-        if (row.oauthUserId != null) {
-          final mappingKey = _db.emptyKey.append(
-            OAuthUserID,
-            id: row.oauthUserId,
-          );
-          final mapping = await tx.lookupOrNull<OAuthUserID>(mappingKey);
-          if (mapping == null || mapping.userId != userId) {
-            inserts.add(
-              OAuthUserID()
-                ..parentKey = _db.emptyKey
-                ..id = row.oauthUserId
-                ..userIdKey = key,
-            );
-          }
-        }
-      }
-      tx.queueMutations(inserts: inserts, deletes: deletes);
-    });
-    final current = await primaryDatabase.withRetry(
-      (db) => db.users.byKey(userId).fetch(),
-    );
-    if (!_sameUserRow(row, current)) {
-      _logger.warning(
-        'The SQL row of user "$userId" changed while mirroring it to Datastore, '
-        'the Datastore copy may be stale until the next backfill.',
-      );
-    }
-  }
-
-  bool _sameUserRow(UserRow? a, UserRow? b) {
-    if (a == null || b == null) return a == b;
-    bool same(DateTime? x, DateTime? y) =>
-        x == null || y == null ? x == y : x.isAtSameMomentAs(y);
-    return a.oauthUserId == b.oauthUserId &&
-        a.email == b.email &&
-        same(a.createdAt, b.createdAt) &&
-        a.isDeleted == b.isDeleted &&
-        a.isModerated == b.isModerated &&
-        same(a.moderatedAt, b.moderatedAt) &&
-        a.moderatedReason == b.moderatedReason;
-  }
-
-  /// Syncs differing or missing Datastore [User] and [OAuthUserID] entities
-  /// with SQL, returning the number of changes.
-  ///
-  /// Datastore entities without a SQL row are left alone (see
-  /// [ensureUserInSql]).
-  Future<int> backfillDatastoreFromSql() async {
-    var count = 0;
-    String after = '';
-    while (true) {
-      final rows = await primaryDatabase.withRetry(
-        (db) => db.users
-            .where((u) => u.userId.greaterThanValue(after))
-            .orderBy((u) => [(u.userId, Order.ascending)])
-            .limit(500)
-            .fetch(),
-      );
-      if (rows.isEmpty) break;
-      for (final row in rows) {
-        if (await _isDatastoreUserInSync(row)) continue;
-        await mirrorUserToDatastore(row.userId);
-        count++;
-      }
-      after = rows.last.userId;
-    }
-    return count;
-  }
-
-  Future<bool> _isDatastoreUserInSync(UserRow row) async {
-    final user = await _db.lookupOrNull<User>(
-      _db.emptyKey.append(User, id: row.userId),
-    );
-    if (user == null) return false;
-    bool same(DateTime? x, DateTime? y) =>
-        x == null || y == null ? x == y : x.isAtSameMomentAs(y);
-    if (user.oauthUserId != row.oauthUserId ||
-        user.email != row.email ||
-        !same(user.created, row.createdAt) ||
-        user.isDeleted != row.isDeleted ||
-        user.isModerated != row.isModerated ||
-        !same(user.moderatedAt, row.moderatedAt) ||
-        user.moderatedReason != row.moderatedReason) {
-      return false;
-    }
-    if (row.oauthUserId == null) return true;
-    final mapping = await _db.lookupOrNull<OAuthUserID>(
-      _db.emptyKey.append(OAuthUserID, id: row.oauthUserId),
-    );
-    return mapping != null && mapping.userId == row.userId;
-  }
+  /// Returns the SQL row of [userId], or `null` if it does not exist.
+  Future<UserRow?> fetchUserRow(String userId) =>
+      primaryDatabase.withRetry((db) => db.users.byKey(userId).fetch());
 
   /// Retrieves the (created, agent) pairs of all uploader events that
   /// happened between [begin] and [end].

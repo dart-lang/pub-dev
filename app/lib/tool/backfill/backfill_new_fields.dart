@@ -3,7 +3,6 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:logging/logging.dart';
-import 'package:pub_dev/account/backend.dart';
 import 'package:pub_dev/account/models.dart';
 import 'package:pub_dev/admin/backend.dart';
 import 'package:pub_dev/audit/models.dart';
@@ -21,9 +20,10 @@ final _logger = Logger('backfill_new_fields');
 /// CHANGELOG.md must be updated with the new fields, and the next
 /// release could remove the backfill from here.
 Future<void> backfillNewFields() async {
-  // NOTE: Keep this around until the User Datastore copy is removed.
-  _logger.info('Backfilling users in Datastore...');
-  await accountBackend.backfillDatastoreFromSql();
+  // NOTE: Keep this around until the User and OAuthUserID Datastore entities are gone.
+  _logger.info('Deleting User and OAuthUserID entities from Datastore...');
+  await dbService.deleteWithQuery<OAuthUserID>(dbService.query<OAuthUserID>());
+  await dbService.deleteWithQuery<User>(dbService.query<User>());
 
   // NOTE: Keep this around until Publisher and PublisherMember are migrated to use SQL.
   _logger.info('Backfilling publishers and publisher members...');
