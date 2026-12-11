@@ -178,7 +178,12 @@ HttpClient createHttpClient({
         'Proxied connections are not allowed',
       );
     }
-    return _connectPinned(uri, lookup: lookup, allowLoopback: permitLoopback);
+    final addresses = await _resolveAllowedAddresses(
+      uri,
+      lookup: lookup,
+      allowLoopback: permitLoopback,
+    );
+    return _connectPinned(uri, addresses);
   };
   return httpClient;
 }
@@ -650,90 +655,45 @@ Future<List<InternetAddress>> _resolveAllowedAddresses(
   return addresses;
 }
 
-/// Connects directly to the validated addresses resolved for [uri], wrapping
-/// `https` connections with TLS verified against `uri.host` so SNI and
-/// certificate hostname checks match the original request URI.
+/// Connects directly to the validated [addresses] for [uri], wrapping `https`
+/// connections with TLS verified against `uri.host` so SNI and certificate
+/// hostname checks match the original request URI.
 ConnectionTask<Socket> _connectPinned(
-  Uri uri, {
-  required HostLookup lookup,
-  required bool allowLoopback,
-}) {
+  Uri uri,
+  List<InternetAddress> addresses,
+) {
   var cancelled = false;
-  ConnectionTask<Socket>? activeTcpTask;
-  Socket? activeSocket;
-
-  void cancel() {
-    cancelled = true;
-    activeTcpTask?.cancel();
-    activeSocket?.destroy();
-  }
+  void Function() onCancel = () {};
 
   Future<Socket> connect() async {
-    final addresses = await _resolveAllowedAddresses(
-      uri,
-      lookup: lookup,
-      allowLoopback: allowLoopback,
-    );
-    if (cancelled) {
-      throw const SocketException('Connection attempt cancelled');
-    }
-    final isSecure = uri.isScheme('https');
-    SocketException? lastError;
-    StackTrace? lastStackTrace;
-    for (final address in addresses) {
-      if (cancelled) {
-        throw const SocketException('Connection attempt cancelled');
-      }
+    for (var i = 0; i < addresses.length; i++) {
+      Socket? socket;
       try {
-        final task = await Socket.startConnect(address, uri.port);
-        if (cancelled) {
-          task.cancel();
-          unawaited(task.socket.then((s) => s.destroy(), onError: (_) {}));
-          throw const SocketException('Connection attempt cancelled');
+        final task = await Socket.startConnect(addresses[i], uri.port);
+        onCancel = task.cancel;
+        if (cancelled) task.cancel();
+        socket = await task.socket;
+        onCancel = socket.destroy;
+        if (cancelled) throw const SocketException('Cancelled');
+        if (uri.isScheme('https')) {
+          socket = await SecureSocket.secure(socket, host: uri.host);
+          onCancel = socket.destroy;
+          if (cancelled) throw const SocketException('Cancelled');
         }
-        activeTcpTask = task;
-        final socket = await task.socket;
-        activeTcpTask = null;
-        if (cancelled) {
-          socket.destroy();
-          throw const SocketException('Connection attempt cancelled');
-        }
-        if (!isSecure) {
-          return socket;
-        }
-        activeSocket = socket;
-        try {
-          final secureSocket = await SecureSocket.secure(
-            socket,
-            host: uri.host,
-          );
-          activeSocket = null;
-          if (cancelled) {
-            secureSocket.destroy();
-            throw const SocketException('Connection attempt cancelled');
-          }
-          return secureSocket;
-        } catch (_) {
-          activeSocket = null;
-          socket.destroy();
-          rethrow;
-        }
-      } on SocketException catch (e, st) {
-        activeTcpTask = null;
-        activeSocket = null;
-        if (cancelled) rethrow;
-        lastError = e;
-        lastStackTrace = st;
+        return socket;
+      } on SocketException {
+        socket?.destroy();
+        if (cancelled || i == addresses.length - 1) rethrow;
+      } catch (_) {
+        socket?.destroy();
+        rethrow;
       }
     }
-    Error.throwWithStackTrace(lastError!, lastStackTrace!);
+    throw StateError('Unreachable');
   }
 
-  // dart:_http attaches its listener to ConnectionTask.socket in a `.then`
-  // callback on the microtask after connectionFactory completes; mark a sibling
-  // listener so synchronous/fast failures (such as rejected IP literals) are
-  // not reported as uncaught zone errors during that handoff while still
-  // propagating to HttpClient.getUrl.
-  final socketFuture = connect()..ignore();
-  return ConnectionTask.fromSocket(socketFuture, cancel);
+  return ConnectionTask.fromSocket(connect(), () {
+    cancelled = true;
+    onCancel();
+  });
 }
