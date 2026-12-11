@@ -29,7 +29,6 @@ import '../package/models.dart';
 import '../publisher/models.dart';
 import '../service/email/email_templates.dart'
     show isValidEmail, looksLikeEmail;
-import '../service/email/models.dart';
 import '../shared/env_config.dart';
 import '../shared/monitoring.dart';
 import 'configuration.dart';
@@ -42,7 +41,7 @@ import 'utils.dart' show canonicalizeVersion, ByteArrayEqualsExt;
 final _random = math.Random.secure();
 
 /// Grace period before a missing Datastore -> SQL mirror of an entity
-/// ([Consent], [OutgoingEmail], [AuditLogRecord]) is reported, to avoid
+/// ([Consent], [AuditLogRecord]) is reported, to avoid
 /// false positives while the entity is still being mirrored.
 ///
 /// Note: this is only checked in the Datastore -> SQL direction. A SQL row
@@ -205,7 +204,6 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     yield* _checkAuditLogs();
     yield* _checkAuditLogsSql();
     yield* _checkConsents();
-    yield* _checkOutgoingEmails();
     yield* _checkModerationCases();
     yield* _reportPubspecVersionIssues();
 
@@ -1104,24 +1102,6 @@ class IntegrityChecker extends _BaseIntegrityChecker {
       );
       if (sqlRow == null) {
         yield 'Consent "${consent.consentId}" has no corresponding SQL mirror.';
-      }
-    });
-  }
-
-  /// Checks that [OutgoingEmail] entities older than [_sqlMirrorGracePeriod]
-  /// have a matching SQL mirror row.
-  Stream<String> _checkOutgoingEmails() async* {
-    _logger.info('Scanning OutgoingEmails...');
-    yield* _queryWithPool<OutgoingEmail>((email) async* {
-      final created = email.created;
-      if (created == null || !created.isOlderThanSqlMirrorGracePeriod) {
-        return;
-      }
-      final sqlRow = await primaryDatabase.withRetry(
-        (db) => db.outgoingEmails.byKey(email.uuid).fetch(),
-      );
-      if (sqlRow == null) {
-        yield 'OutgoingEmail "${email.uuid}" has no corresponding SQL mirror.';
       }
     });
   }

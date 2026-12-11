@@ -86,7 +86,6 @@ List<NeatPeriodicTaskScheduler> createPeriodicTaskSchedulers({
       name: 'migrate-to-sql',
       isRuntimeVersioned: false,
       task: () async {
-        await emailBackend.migrateFromDatastore();
         await auditBackend.migrateFromDatastore();
         await consentBackend.migrateFromDatastore();
       },

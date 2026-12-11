@@ -239,7 +239,7 @@ class ConsentBackend {
     String activeUserEmail,
     String consentId,
   ) async {
-    final (status, email, updated) = await primaryDatabase.transactWithRetry(
+    final (status, emailId, updated) = await primaryDatabase.transactWithRetry(
       serializable: true,
       (db) async {
         final current = await db.consents.byKey(consentId).fetch();
@@ -278,7 +278,8 @@ class ConsentBackend {
           return notSent;
         }
         final action = _actions[row.kind]!;
-        final email = emailBackend.prepareEntity(
+        final emailId = await emailBackend.enqueue(
+          db,
           createInviteEmail(
             invitedEmail: row.email,
             subject: action.renderEmailSubject(row.args),
@@ -286,20 +287,19 @@ class ConsentBackend {
             consentUrl: consentUrl(row.id),
           ),
         );
-        await emailBackend.insertIntoSql(db, email);
         return (
           api.InviteStatus(
             emailSent: true,
             nextNotification: row.nextNotification,
           ),
-          email,
+          emailId,
           row,
         );
       },
     );
     await _writeCopy(updated);
-    if (email != null) {
-      await emailBackend.trySendOutgoingEmail(email);
+    if (emailId != null) {
+      await emailBackend.trySendOutgoingEmail(emailId);
     }
     return status;
   }
