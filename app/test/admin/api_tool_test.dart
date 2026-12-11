@@ -58,17 +58,6 @@ void main() {
       );
 
       testWithProfile(
-        'merge all, but no problems detected',
-        fn: () async {
-          final rs = await createPubApiClient(
-            authToken: siteAdminToken,
-          ).adminExecuteTool('user-merger', '');
-          final bodyText = utf8.decode(rs);
-          expect(bodyText, 'Fixed 0 `User` entities.');
-        },
-      );
-
-      testWithProfile(
         'merge two user ids',
         fn: () async {
           final admin = await accountBackend.lookupUserByEmail('admin@pub.dev');

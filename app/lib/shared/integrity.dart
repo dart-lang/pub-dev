@@ -57,11 +57,7 @@ extension _SqlMirrorGracePeriodExt on DateTime {
 /// The unmapped/unused fields that we expect to be present on some entities.
 /// The presence of such fields won't be reported as integrity issue, only
 /// the absent ones will be reported.
-const _allowedUnmappedFields = {
-  'Package.isBlocked',
-  'Publisher.isBlocked',
-  'User.isBlocked',
-};
+const _allowedUnmappedFields = {'Package.isBlocked', 'Publisher.isBlocked'};
 
 @visibleForTesting
 Stream<String> findAllIntegrityProblems() async* {
@@ -150,8 +146,7 @@ class _BaseIntegrityChecker {
 
 /// Checks the integrity of the datastore.
 class IntegrityChecker extends _BaseIntegrityChecker {
-  final _userToOauth = <String, String?>{};
-  final _oauthToUser = <String, String>{};
+  final _users = <String>{};
   final _deletedUsers = <String>{};
   final _invalidUsers = <String>{};
   final _blockedUsers = <String>{};
@@ -186,7 +181,6 @@ class IntegrityChecker extends _BaseIntegrityChecker {
   /// Runs integrity checks, and returns the list of problems.
   Stream<String> _findProblems() async* {
     yield* _checkUsers();
-    yield* _checkOAuthUserIDs();
     yield* _checkUserSessions();
 
     final publisherAttributes = _PublisherAttributes();
@@ -215,187 +209,69 @@ class IntegrityChecker extends _BaseIntegrityChecker {
   Stream<String> _checkUsers() async* {
     _logger.info('Scanning Users...');
     final gmailComEmails = <String>{};
-    yield* _queryWithPool<User>((user) async* {
-      if (!looksLikeUserId(user.userId)) {
-        yield 'User has invalid userId: "${user.userId}".';
-      }
-
-      _userToOauth[user.userId] = user.oauthUserId;
-      final email = user.email;
-      if (email == null || email.isEmpty || !looksLikeEmail(email)) {
-        yield 'User "${user.userId}" has invalid email: "${user.email}".';
-        _invalidUsers.add(user.userId);
-      }
-
-      // We can have email addresses that have multiple account (also User and
-      // OAuthUserId entities), because at one point they have closed their account,
-      // and somebody (maybe the same person) later re-created one with the given email.
-      //
-      // This is considered normal for non-gmail.com accounts, but should be impossible
-      // for gmail.com accounts, as they cannot be recreated.
-      if (email != null &&
-          email.endsWith('@gmail.com') &&
-          !gmailComEmails.add(email)) {
-        yield 'Email address "$email" is present at "${user.userId}" and another Users.';
-      }
-
-      if (user.isDeleted) {
-        _deletedUsers.add(user.userId);
-        if (user.oauthUserId != null) {
-          yield 'User "${user.userId}" is deleted, but `oauthUserId` is still set.';
-        }
-        if (user.created != null) {
-          yield 'User "${user.userId}" is deleted, but `created` time is still set.';
-        }
-      }
-
-      if (user.oauthUserId == null &&
-          user.created != null &&
-          user.created!.isAfter(DateTime(2022, 1, 1))) {
-        yield 'User "${user.userId}" is recently created, but has no `oauthUserId`.';
-      }
-
-      if (user.isNotVisible) {
-        _blockedUsers.add(user.userId);
-      }
-
-      yield* _checkModeratedFlags(
-        kind: 'User',
-        id: user.userId,
-        isModerated: user.isModerated,
-        moderatedAt: user.moderatedAt,
-      );
-
-      yield* _checkUserSqlMirror(user);
-    });
-    yield* _checkSqlUsersWithoutDatastore();
-  }
-
-  /// Checks that the SQL `users` mirror of [user] exists and has the same
-  /// field values.
-  ///
-  /// Reads of [User] are served from SQL, so any difference is reported.
-  /// To prevent false positives from concurrent writes, differences are only
-  /// reported after re-reading both sides.
-  Stream<String> _checkUserSqlMirror(User user) async* {
-    final row = await _fetchSqlUser(user.userId);
-    if (row == null) {
-      // Re-check, as the User may have been removed in the meantime.
-      if (await _lookupDatastoreUser(user.userId) != null &&
-          await _fetchSqlUser(user.userId) == null) {
-        yield 'User "${user.userId}" has not been mirrored to SQL.';
-      }
-      return;
-    }
-    if (_userSqlDifferences(user, row).isEmpty) return;
-    final user2 = await _lookupDatastoreUser(user.userId);
-    final row2 = await _fetchSqlUser(user.userId);
-    if (user2 == null || row2 == null) return;
-    final diffs = _userSqlDifferences(user2, row2);
-    if (diffs.isNotEmpty) {
-      yield 'User "${user.userId}" differs in SQL: ${diffs.join(', ')}.';
-    }
-  }
-
-  /// Reports SQL `users` rows that have no Datastore [User], using the user
-  /// ids collected by [_checkUsers]. Rows are streamed page by page.
-  Stream<String> _checkSqlUsersWithoutDatastore() async* {
     yield* _streamWithPool(
-      () => fetchAllPaginated<String, String>(
+      () => fetchAllPaginated<UserRow, String>(
         initialCursor: '',
         batchSize: 1000,
-        fetchPage: (db, after, batchSize) async {
-          final rows = await db.users
-              .where((u) => u.userId.greaterThanValue(after))
-              .orderBy((u) => [(u.userId, Order.ascending)])
-              .limit(batchSize)
-              .fetch();
-          return rows.map((r) => r.userId).toList();
-        },
-        cursorOf: (userId) => userId,
-      ).where((userId) => !_userToOauth.containsKey(userId)),
-      (userId) async* {
-        // Double check, as the User may have been created after the scan.
-        if (await _userExists(userId)) return;
-        if (await _fetchSqlUser(userId) != null) {
-          yield 'SQL User "$userId" has no corresponding Datastore entity.';
+        fetchPage: (db, after, batchSize) => db.users
+            .where((u) => u.userId.greaterThanValue(after))
+            .orderBy((u) => [(u.userId, Order.ascending)])
+            .limit(batchSize)
+            .fetch(),
+        cursorOf: (row) => row.userId,
+      ),
+      (user) async* {
+        if (!looksLikeUserId(user.userId)) {
+          yield 'User has invalid userId: "${user.userId}".';
         }
+
+        _users.add(user.userId);
+        final email = user.email;
+        if (email == null || email.isEmpty || !looksLikeEmail(email)) {
+          yield 'User "${user.userId}" has invalid email: "${user.email}".';
+          _invalidUsers.add(user.userId);
+        }
+
+        // We can have email addresses that have multiple account, because at
+        // one point they have closed their account, and somebody (maybe the
+        // same person) later re-created one with the given email.
+        //
+        // This is considered normal for non-gmail.com accounts, but should be impossible
+        // for gmail.com accounts, as they cannot be recreated.
+        if (email != null &&
+            email.endsWith('@gmail.com') &&
+            !gmailComEmails.add(email)) {
+          yield 'Email address "$email" is present at "${user.userId}" and another Users.';
+        }
+
+        if (user.isDeleted) {
+          _deletedUsers.add(user.userId);
+          if (user.oauthUserId != null) {
+            yield 'User "${user.userId}" is deleted, but `oauthUserId` is still set.';
+          }
+          if (user.createdAt != null) {
+            yield 'User "${user.userId}" is deleted, but `created` time is still set.';
+          }
+        }
+
+        if (user.oauthUserId == null &&
+            user.createdAt != null &&
+            user.createdAt!.isAfter(DateTime(2022, 1, 1))) {
+          yield 'User "${user.userId}" is recently created, but has no `oauthUserId`.';
+        }
+
+        if (user.isModerated || user.isDeleted) {
+          _blockedUsers.add(user.userId);
+        }
+
+        yield* _checkModeratedFlags(
+          kind: 'User',
+          id: user.userId,
+          isModerated: user.isModerated,
+          moderatedAt: user.moderatedAt,
+        );
       },
     );
-  }
-
-  Future<User?> _lookupDatastoreUser(String userId) =>
-      _db.lookupOrNull<User>(_db.emptyKey.append(User, id: userId));
-
-  Future<UserRow?> _fetchSqlUser(String userId) =>
-      primaryDatabase.withRetry((db) => db.users.byKey(userId).fetch());
-
-  List<String> _userSqlDifferences(User user, UserRow row) {
-    final diffs = <String>[];
-    void check(String field, Object? ds, Object? sql) {
-      if (ds != sql) diffs.add('`$field` (Datastore: $ds, SQL: $sql)');
-    }
-
-    bool sameMoment(DateTime? a, DateTime? b) =>
-        a == null || b == null ? a == b : a.isAtSameMomentAs(b);
-
-    check('oauthUserId', user.oauthUserId, row.oauthUserId);
-    check('email', user.email, row.email);
-    check('isDeleted', user.isDeleted, row.isDeleted);
-    check('isModerated', user.isModerated, row.isModerated);
-    check('moderatedReason', user.moderatedReason, row.moderatedReason);
-    if (!sameMoment(user.created, row.createdAt)) {
-      check('created', user.created, row.createdAt);
-    }
-    if (!sameMoment(user.moderatedAt, row.moderatedAt)) {
-      check('moderatedAt', user.moderatedAt, row.moderatedAt);
-    }
-    return diffs;
-  }
-
-  Stream<String> _checkOAuthUserIDs() async* {
-    _logger.info('Scanning OAuthUserIDs...');
-    yield* _queryWithPool<OAuthUserID>((mapping) async* {
-      if (mapping.userIdKey == null) {
-        yield 'OAuthUserID "${mapping.oauthUserId}" has no `userId`.';
-      } else {
-        if (!looksLikeUserId(mapping.userId)) {
-          yield 'OAuthUserID "${mapping.oauthUserId}" has invalid `userId`: "${mapping.userId}".';
-        }
-        _oauthToUser[mapping.oauthUserId] = mapping.userId;
-      }
-    });
-
-    for (final userId in _userToOauth.keys) {
-      final oauthUserId = _userToOauth[userId];
-      // Migrated users without login are OK.
-      if (oauthUserId == null) {
-        continue;
-      }
-      final pointer = _oauthToUser[oauthUserId];
-      if (pointer == null) {
-        yield 'User "$userId" points to OAuthUserID "$oauthUserId" but has no mapping.';
-      } else if (pointer != userId) {
-        yield 'User "$userId" points to OAuthUserID "$oauthUserId" but it points to a different one ("$pointer").';
-      }
-    }
-
-    for (final oauthUserId in _oauthToUser.keys) {
-      final userId = _oauthToUser[oauthUserId];
-      if (userId == null) {
-        yield 'OAuthUserID "$oauthUserId" has no User.';
-        continue;
-      }
-      // make sure we have the latest userId -> oauthUserId mapping
-      await _userExists(userId);
-      // check mapping
-      final pointer = _userToOauth[userId];
-      if (pointer == null) {
-        yield 'User "$userId" is mapped from OAuthUserID "$oauthUserId", but does not have it set.';
-      } else if (pointer != oauthUserId) {
-        yield 'User "$userId" is mapped from OAuthUserID "$oauthUserId", but points to a different one ("$pointer").';
-      }
-    }
   }
 
   Stream<String> _checkUserSessions() async* {
@@ -1074,16 +950,16 @@ class IntegrityChecker extends _BaseIntegrityChecker {
   }
 
   Future<bool> _userExists(String userId) async {
-    if (_userToOauth.containsKey(userId)) {
+    if (_users.contains(userId)) {
       return true;
     }
-    final user = await _db.lookupOrNull<User>(
-      _db.emptyKey.append(User, id: userId),
+    final row = await primaryDatabase.withRetry(
+      (db) => db.users.byKey(userId).fetch(),
     );
-    if (user == null) {
+    if (row == null) {
       return false;
     }
-    _userToOauth[user.userId] = user.oauthUserId;
+    _users.add(userId);
     return true;
   }
 

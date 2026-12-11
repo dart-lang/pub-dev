@@ -10,7 +10,6 @@ import 'package:pub_dev/account/agent.dart';
 import 'package:pub_dev/admin/actions/actions.dart';
 import 'package:pub_dev/service/rate_limit/rate_limit.dart';
 
-import '../account/models.dart';
 import '../shared/datastore.dart' as db;
 import '../shared/urls.dart';
 import '../shared/utils.dart' show createUuid;
@@ -97,10 +96,10 @@ class AuditLogEntry {
   /// Allowed values are documented in [AuditLogRecordKind].
   String? kind;
 
-  /// [User.userId] of the user or a known service agent who initiated / authorized the recorded action.
+  /// user id of the user or a known service agent who initiated / authorized the recorded action.
   ///
-  /// - For [User] accounts, this is a UUIDv4. If the user has been deleted,
-  ///   it is possible that this property may not match any [User] entity.
+  /// - For user accounts, this is a UUIDv4. If the user has been deleted,
+  ///   it is possible that this property may not match any user.
   /// - For known service accounts this value starts with `service:` prefix.
   String? agent;
 
@@ -123,7 +122,7 @@ class AuditLogEntry {
   /// A free-form Map of data about the event's details.
   String? dataJson;
 
-  /// List of [User.userId] for the users involved in this record.
+  /// List of user id for the users involved in this record.
   ///
   /// This is the list of users who should have this record show up in their personal audit-log.
   /// This should include [agent], as well as any users who is subject of this action, that's

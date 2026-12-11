@@ -4,12 +4,14 @@
 
 import 'package:gcloud/db.dart';
 import 'package:pub_dev/account/like_backend.dart';
-import 'package:pub_dev/account/models.dart';
+import 'package:pub_dev/database/database.dart';
+import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/package/models.dart';
 import 'package:pub_dev/publisher/models.dart';
 import 'package:pub_dev/tool/test_profile/models.dart';
 import 'package:test/test.dart';
+import 'package:typed_sql/typed_sql.dart';
 
 import '../../shared/test_services.dart';
 
@@ -28,7 +30,7 @@ void main() {
         ],
       ),
       fn: () async {
-        final users = await dbService.query<User>().run().toList();
+        final users = await primaryDatabase.withRetry((db) => db.users.fetch());
         expect(users.single.userId, hasLength(36));
         expect(users.single.oauthUserId, 'dev-example-com');
 
@@ -58,7 +60,7 @@ void main() {
         ],
       ),
       fn: () async {
-        final users = await dbService.query<User>().run().toList();
+        final users = await primaryDatabase.withRetry((db) => db.users.fetch());
         expect(users.single.userId, hasLength(36));
         expect(users.single.oauthUserId, 'dev-example-com');
 
@@ -85,7 +87,7 @@ void main() {
         generatedPackages: [GeneratedTestPackage(name: 'sample')],
       ),
       fn: () async {
-        final users = await dbService.query<User>().run().toList();
+        final users = await primaryDatabase.withRetry((db) => db.users.fetch());
         expect(users.single.userId, hasLength(36));
         expect(users.single.oauthUserId, 'dev-example-com');
 
@@ -122,7 +124,7 @@ void main() {
         expect(await packageBackend.lookupLikesCount('sample'), 10);
 
         // Has 10 users.
-        final users = await dbService.query<User>().run().toList();
+        final users = await primaryDatabase.withRetry((db) => db.users.fetch());
         expect(users, hasLength(10));
 
         // All of the is liking the package.

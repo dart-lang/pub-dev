@@ -3,7 +3,6 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:logging/logging.dart';
-import 'package:pub_dev/account/backend.dart';
 import 'package:pub_dev/account/models.dart';
 import 'package:pub_dev/admin/backend.dart';
 import 'package:pub_dev/audit/models.dart';
@@ -21,10 +20,6 @@ final _logger = Logger('backfill_new_fields');
 /// CHANGELOG.md must be updated with the new fields, and the next
 /// release could remove the backfill from here.
 Future<void> backfillNewFields() async {
-  // NOTE: Keep this around until the User Datastore copy is removed.
-  _logger.info('Backfilling users in Datastore...');
-  await accountBackend.backfillDatastoreFromSql();
-
   // NOTE: Keep this around until Publisher and PublisherMember are migrated to use SQL.
   _logger.info('Backfilling publishers and publisher members...');
   await publisherBackend.syncPublishersToDatastore();
@@ -53,9 +48,14 @@ Future<void> backfillNewFields() async {
     dbService.query<AuditLogRecord>(),
   );
 
-  // NOTE: Keep this around until the ModeratedPackage Datastore entities are gone.
   _logger.info('Deleting ModeratedPackage entities from Datastore...');
   await dbService.deleteWithQuery<ModeratedPackage>(
     dbService.query<ModeratedPackage>(),
   );
+
+  _logger.info('Deleting OAuthUserID entities from Datastore...');
+  await dbService.deleteWithQuery<OAuthUserID>(dbService.query<OAuthUserID>());
+
+  _logger.info('Deleting User entities from Datastore...');
+  await dbService.deleteWithQuery<User>(dbService.query<User>());
 }
