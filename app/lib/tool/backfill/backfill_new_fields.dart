@@ -6,6 +6,7 @@ import 'package:logging/logging.dart';
 import 'package:pub_dev/account/backend.dart';
 import 'package:pub_dev/account/like_backend.dart';
 import 'package:pub_dev/admin/backend.dart';
+import 'package:pub_dev/audit/models.dart';
 import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/publisher/backend.dart';
 import 'package:pub_dev/service/email/models.dart';
@@ -41,9 +42,13 @@ Future<void> backfillNewFields() async {
   _logger.info('Backfilling moderation cases in Datastore...');
   await adminBackend.backfillModerationCasesDatastoreFromSql();
 
-  // NOTE: Keep this around until the OutgoingEmail Datastore entities are gone.
+  // NOTE: Keep this around until the OutgoingEmail and AuditLogRecord Datastore entities are gone.
   _logger.info('Deleting OutgoingEmail entities from Datastore...');
   await dbService.deleteWithQuery<OutgoingEmail>(
     dbService.query<OutgoingEmail>(),
+  );
+  _logger.info('Deleting AuditLogRecord entities from Datastore...');
+  await dbService.deleteWithQuery<AuditLogRecord>(
+    dbService.query<AuditLogRecord>(),
   );
 }

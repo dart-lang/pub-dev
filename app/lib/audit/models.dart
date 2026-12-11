@@ -52,7 +52,7 @@ class AuditLogRecordPage {
   bool get hasNextPage => nextTimestamp != null;
 }
 
-/// A cached, denormalized view of an [AuditLogRecord], carrying only the
+/// A cached, denormalized view of an [AuditLogEntry], carrying only the
 /// fields consumed by rate limiting checks.
 class AuditLogRecordCacheEntry {
   final String id;
@@ -72,9 +72,17 @@ class AuditLogRecordCacheEntry {
   });
 }
 
+/// Legacy Datastore entity, no longer written or read.
+///
+/// TODO: remove after the Datastore entities have been deleted by
+/// `backfill_new_fields`.
 @db.Kind(name: 'AuditLogRecord', idType: db.IdType.String)
-class AuditLogRecord extends db.ExpandoModel<String> {
-  @db.DateTimeProperty(required: true)
+class AuditLogRecord extends db.ExpandoModel<String> {}
+
+/// An audit log record that is persisted in SQL.
+class AuditLogEntry {
+  String? id;
+
   DateTime? created;
 
   /// [DateTime] after which a background tasks should delete this entity.
@@ -82,13 +90,11 @@ class AuditLogRecord extends db.ExpandoModel<String> {
   /// Set this to the far future ([auditLogRecordExpiresInFarFuture]) for records that
   /// shouldn't expire anytime soon.
   /// NOTE(year 9998): Migrate expiry date even further in the future.
-  @db.DateTimeProperty(required: true)
   DateTime? expires;
 
   /// String identifying the kind of event recorded.
   ///
   /// Allowed values are documented in [AuditLogRecordKind].
-  @db.StringProperty(required: true)
   String? kind;
 
   /// [User.userId] of the user or a known service agent who initiated / authorized the recorded action.
@@ -96,7 +102,6 @@ class AuditLogRecord extends db.ExpandoModel<String> {
   /// - For [User] accounts, this is a UUIDv4. If the user has been deleted,
   ///   it is possible that this property may not match any [User] entity.
   /// - For known service accounts this value starts with `service:` prefix.
-  @db.StringProperty(required: true)
   String? agent;
 
   /// Textual summary of the action that was performed in **markdown**.
@@ -113,11 +118,9 @@ class AuditLogRecord extends db.ExpandoModel<String> {
   ///  * [summary]
   ///
   /// This can only use simple markdown formatting no block structures.
-  @db.StringProperty(required: true, indexed: false)
   String? summary;
 
   /// A free-form Map of data about the event's details.
-  @db.StringProperty(required: true, indexed: false)
   String? dataJson;
 
   /// List of [User.userId] for the users involved in this record.
@@ -128,8 +131,7 @@ class AuditLogRecord extends db.ExpandoModel<String> {
   ///
   /// This property **MUST** only be used for querying. The contents of this property is
   /// **NOT** intended for consumption or presentation by other means. It's only here
-  /// to make it easy to find [AuditLogRecord]s relevant for a specific user.
-  @db.StringListProperty()
+  /// to make it easy to find [AuditLogEntry]s relevant for a specific user.
   List<String>? users;
 
   /// List of packages involved in this record.
@@ -139,8 +141,7 @@ class AuditLogRecord extends db.ExpandoModel<String> {
   ///
   /// This property **MUST** only be used for querying. The contents of this property is
   /// **NOT** intended for consumption or presentation by other means. It's only here
-  /// to make it easy to find [AuditLogRecord]s relevant for a specific package.
-  @db.StringListProperty()
+  /// to make it easy to find [AuditLogEntry]s relevant for a specific package.
   List<String>? packages;
 
   /// List of package versions involved in this record.
@@ -152,8 +153,7 @@ class AuditLogRecord extends db.ExpandoModel<String> {
   ///
   /// This property **MUST** only be used for querying. The contents of this property is
   /// **NOT** intended for consumption or presentation by other means. It's only here
-  /// to make it easy to find [AuditLogRecord]s relevant for a specific package version.
-  @db.StringListProperty()
+  /// to make it easy to find [AuditLogEntry]s relevant for a specific package version.
   List<String>? packageVersions;
 
   /// List of publishers involved in this record.
@@ -163,18 +163,13 @@ class AuditLogRecord extends db.ExpandoModel<String> {
   ///
   /// This property **MUST** only be used for querying. The contents of this property is
   /// **NOT** intended for consumption or presentation by other means. It's only here
-  /// to make it easy to find [AuditLogRecord]s relevant for a specific publisher.
-  @db.StringListProperty()
+  /// to make it easy to find [AuditLogEntry]s relevant for a specific publisher.
   List<String>? publishers;
 
-  AuditLogRecord();
-
-  bool get isExpired => clock.now().isAfter(expires!);
-  bool get isNotExpired => !isExpired;
-  bool get isKeptShortTerm => expires!.isBefore(_shortTermExpireThreshold);
+  AuditLogEntry();
 
   /// Init log record with default id and timestamps
-  AuditLogRecord._init() {
+  AuditLogEntry._init() {
     final now = clock.now().toUtc();
     id = createUuid();
     created = now;
@@ -187,10 +182,10 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     dataJson = value == null ? null : json.encode(value);
   }
 
-  /// Returns [AuditLogRecord] for the package options updated operation.
+  /// Returns [AuditLogEntry] for the package options updated operation.
   ///
   /// Throws [RateLimitException] when the configured rate limit is reached.
-  static Future<AuditLogRecord> packageOptionsUpdated({
+  static Future<AuditLogEntry> packageOptionsUpdated({
     required AuthenticatedAgent agent,
     required String package,
     required String? publisherId,
@@ -198,7 +193,7 @@ class AuditLogRecord extends db.ExpandoModel<String> {
   }) {
     final optionsStr = options.map((o) => '`$o`').join(', ');
     return _checkRateLimit(
-      AuditLogRecord._init()
+      AuditLogEntry._init()
         ..kind = AuditLogRecordKind.packageOptionsUpdated
         ..agent = agent.agentId
         ..summary =
@@ -216,17 +211,17 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     );
   }
 
-  /// Returns [AuditLogRecord] for the package automatic publishing settings updated operation.
+  /// Returns [AuditLogEntry] for the package automatic publishing settings updated operation.
   ///
   /// Throws [RateLimitException] when the configured rate limit is reached.
-  static Future<AuditLogRecord> packagePublicationAutomationUpdated({
+  static Future<AuditLogEntry> packagePublicationAutomationUpdated({
     required String package,
     required String? publisherId,
     required String userId,
     required String? userEmail,
   }) {
     return _checkRateLimit(
-      AuditLogRecord._init()
+      AuditLogEntry._init()
         ..kind = AuditLogRecordKind.packagePublicationAutomationUpdated
         ..agent = userId
         ..summary =
@@ -243,10 +238,10 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     );
   }
 
-  /// Returns [AuditLogRecord] for the package version options updated operation.
+  /// Returns [AuditLogEntry] for the package version options updated operation.
   ///
   /// Throws [RateLimitException] when the configured rate limit is reached.
-  static Future<AuditLogRecord> packageVersionOptionsUpdated({
+  static Future<AuditLogEntry> packageVersionOptionsUpdated({
     required AuthenticatedAgent agent,
     required String package,
     required String version,
@@ -255,7 +250,7 @@ class AuditLogRecord extends db.ExpandoModel<String> {
   }) {
     final optionsStr = options.map((o) => '`$o`').join(', ');
     return _checkRateLimit(
-      AuditLogRecord._init()
+      AuditLogEntry._init()
         ..kind = AuditLogRecordKind.packageVersionOptionsUpdated
         ..agent = agent.agentId
         ..summary =
@@ -330,16 +325,16 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     }
   }
 
-  /// Returns [AuditLogRecord] for the package created operation.
+  /// Returns [AuditLogEntry] for the package created operation.
   ///
   /// NOTE: rate limit check must happen outside of the transaction.
-  factory AuditLogRecord.packageCreated({
+  factory AuditLogEntry.packageCreated({
     required AuthenticatedAgent uploader,
     required String package,
     required DateTime created,
     String? publisherId,
   }) {
-    return AuditLogRecord._init()
+    return AuditLogEntry._init()
       ..created = created
       ..kind = AuditLogRecordKind.packageCreated
       ..agent = uploader.agentId
@@ -360,17 +355,17 @@ class AuditLogRecord extends db.ExpandoModel<String> {
       ..publishers = [if (publisherId != null) publisherId];
   }
 
-  /// Returns [AuditLogRecord] for the package published operation.
+  /// Returns [AuditLogEntry] for the package published operation.
   ///
   /// NOTE: rate limit check must happen outside of the transaction.
-  factory AuditLogRecord.packagePublished({
+  factory AuditLogEntry.packagePublished({
     required AuthenticatedAgent uploader,
     required String package,
     required String version,
     required DateTime created,
     String? publisherId,
   }) {
-    return AuditLogRecord()
+    return AuditLogEntry()
       ..id = createUuid()
       ..created = created
       ..expires = auditLogRecordExpiresInFarFuture
@@ -395,10 +390,10 @@ class AuditLogRecord extends db.ExpandoModel<String> {
       ..publishers = [if (publisherId != null) publisherId];
   }
 
-  /// Returns [AuditLogRecord] for the package option updated operation.
+  /// Returns [AuditLogEntry] for the package option updated operation.
   ///
   /// Throws [RateLimitException] when the configured rate limit is reached.
-  static Future<AuditLogRecord> packageTransferred({
+  static Future<AuditLogEntry> packageTransferred({
     required String userId,
     required String? userEmail,
     required String package,
@@ -406,7 +401,7 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     required String toPublisherId,
   }) {
     return _checkRateLimit(
-      AuditLogRecord._init()
+      AuditLogEntry._init()
         ..kind = AuditLogRecordKind.packageTransferred
         ..agent = userId
         ..summary = [
@@ -431,17 +426,17 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     );
   }
 
-  /// Returns [AuditLogRecord] for the package removed from publisher operation.
+  /// Returns [AuditLogEntry] for the package removed from publisher operation.
   ///
   /// Throws [RateLimitException] when the configured rate limit is reached.
-  static Future<AuditLogRecord> packageRemovedFromPublisher({
+  static Future<AuditLogEntry> packageRemovedFromPublisher({
     required String package,
     required String fromPublisherId,
   }) {
     // For now this is always done as an administrative action, so we hardcode
     // the email.
     return _checkRateLimit(
-      AuditLogRecord._init()
+      AuditLogEntry._init()
         ..kind = AuditLogRecordKind.packageRemovedFromPublisher
         ..agent = KnownAgents.pubSupport
         ..summary = [
@@ -461,17 +456,17 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     );
   }
 
-  /// Returns [AuditLogRecord] for the publisher contact invite accepted operation.
+  /// Returns [AuditLogEntry] for the publisher contact invite accepted operation.
   ///
   /// Throws [RateLimitException] when the configured rate limit is reached.
-  static Future<AuditLogRecord> publisherContactInviteAccepted({
+  static Future<AuditLogEntry> publisherContactInviteAccepted({
     required String userId,
     required String? userEmail,
     required String publisherId,
     required String contactEmail,
   }) {
     return _checkRateLimit(
-      AuditLogRecord._init()
+      AuditLogEntry._init()
         ..kind = AuditLogRecordKind.publisherContactInviteAccepted
         ..agent = userId
         ..summary = [
@@ -490,17 +485,17 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     );
   }
 
-  /// Returns [AuditLogRecord] for the publisher contact invited operation.
+  /// Returns [AuditLogEntry] for the publisher contact invited operation.
   ///
   /// Throws [RateLimitException] when the configured rate limit is reached.
-  static Future<AuditLogRecord> publisherContactInvited({
+  static Future<AuditLogEntry> publisherContactInvited({
     required String userId,
     required String? userEmail,
     required String publisherId,
     required String contactEmail,
   }) {
     return _checkRateLimit(
-      AuditLogRecord._init()
+      AuditLogEntry._init()
         ..kind = AuditLogRecordKind.publisherContactInvited
         ..agent = userId
         ..summary = [
@@ -519,10 +514,10 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     );
   }
 
-  /// Returns [AuditLogRecord] for the publisher contact invite expired operation.
+  /// Returns [AuditLogEntry] for the publisher contact invite expired operation.
   ///
   /// Throws [RateLimitException] when the configured rate limit is reached.
-  static Future<AuditLogRecord> publisherContactInviteExpired({
+  static Future<AuditLogEntry> publisherContactInviteExpired({
     required String? fromAgent,
     required String publisherId,
     required String contactEmail,
@@ -531,7 +526,7 @@ class AuditLogRecord extends db.ExpandoModel<String> {
         ? fromAgent
         : null;
     return _checkRateLimit(
-      AuditLogRecord._init()
+      AuditLogEntry._init()
         ..kind = AuditLogRecordKind.publisherContactInviteExpired
         ..agent = KnownAgents.pubSupport
         ..summary =
@@ -549,10 +544,10 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     );
   }
 
-  /// Returns [AuditLogRecord] for the publisher contact invite rejected operation.
+  /// Returns [AuditLogEntry] for the publisher contact invite rejected operation.
   ///
   /// Throws [RateLimitException] when the configured rate limit is reached.
-  static Future<AuditLogRecord> publisherContactInviteRejected({
+  static Future<AuditLogEntry> publisherContactInviteRejected({
     required String? fromAgent,
     required String publisherId,
     required String contactEmail,
@@ -568,7 +563,7 @@ class AuditLogRecord extends db.ExpandoModel<String> {
         ? '`$contactEmail` rejected contact invite for publisher `$publisherId`.'
         : '`$userEmail` rejected contact invite of `$contactEmail` for publisher `$publisherId`.';
     return _checkRateLimit(
-      AuditLogRecord._init()
+      AuditLogEntry._init()
         ..kind = AuditLogRecordKind.publisherContactInviteRejected
         ..agent = userId ?? KnownAgents.pubSupport
         ..summary = summary
@@ -589,16 +584,16 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     );
   }
 
-  /// Returns [AuditLogRecord] for the publisher created operation.
+  /// Returns [AuditLogEntry] for the publisher created operation.
   ///
   /// Throws [RateLimitException] when the configured rate limit is reached.
-  static Future<AuditLogRecord> publisherCreated({
+  static Future<AuditLogEntry> publisherCreated({
     required String userId,
     required String? userEmail,
     required String publisherId,
   }) {
     return _checkRateLimit(
-      AuditLogRecord._init()
+      AuditLogEntry._init()
         ..kind = AuditLogRecordKind.publisherCreated
         ..agent = userId
         ..summary = '`$userEmail` created publisher `$publisherId`.'
@@ -610,16 +605,16 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     );
   }
 
-  /// Returns [AuditLogRecord] for the publisher member invited operation.
+  /// Returns [AuditLogEntry] for the publisher member invited operation.
   ///
   /// Throws [RateLimitException] when the configured rate limit is reached.
-  static Future<AuditLogRecord> publisherMemberInvited({
+  static Future<AuditLogEntry> publisherMemberInvited({
     required AuthenticatedAgent agent,
     required String publisherId,
     required String memberEmail,
   }) {
     return _checkRateLimit(
-      AuditLogRecord._init()
+      AuditLogEntry._init()
         ..kind = AuditLogRecordKind.publisherMemberInvited
         ..agent = agent.agentId
         ..summary = [
@@ -638,16 +633,16 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     );
   }
 
-  /// Returns [AuditLogRecord] for the publisher member invite accepted operation.
+  /// Returns [AuditLogEntry] for the publisher member invite accepted operation.
   ///
   /// Throws [RateLimitException] when the configured rate limit is reached.
-  static Future<AuditLogRecord> publisherMemberInviteAccepted({
+  static Future<AuditLogEntry> publisherMemberInviteAccepted({
     required String userId,
     required String? userEmail,
     required String publisherId,
   }) {
     return _checkRateLimit(
-      AuditLogRecord._init()
+      AuditLogEntry._init()
         ..kind = AuditLogRecordKind.publisherMemberInviteAccepted
         ..agent = userId
         ..summary =
@@ -660,10 +655,10 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     );
   }
 
-  /// Returns [AuditLogRecord] for the publisher member invite expired operation.
+  /// Returns [AuditLogEntry] for the publisher member invite expired operation.
   ///
   /// Throws [RateLimitException] when the configured rate limit is reached.
-  static Future<AuditLogRecord> publisherMemberInviteExpired({
+  static Future<AuditLogEntry> publisherMemberInviteExpired({
     required String? fromAgent,
     required String publisherId,
     required String memberEmail,
@@ -672,7 +667,7 @@ class AuditLogRecord extends db.ExpandoModel<String> {
         ? fromAgent
         : null;
     return _checkRateLimit(
-      AuditLogRecord._init()
+      AuditLogEntry._init()
         ..kind = AuditLogRecordKind.publisherMemberInviteExpired
         ..agent = KnownAgents.pubSupport
         ..summary =
@@ -690,10 +685,10 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     );
   }
 
-  /// Returns [AuditLogRecord] for the publisher member invite rejected operation.
+  /// Returns [AuditLogEntry] for the publisher member invite rejected operation.
   ///
   /// Throws [RateLimitException] when the configured rate limit is reached.
-  static Future<AuditLogRecord> publisherMemberInviteRejected({
+  static Future<AuditLogEntry> publisherMemberInviteRejected({
     required String? fromAgent,
     required String publisherId,
     required String memberEmail,
@@ -705,7 +700,7 @@ class AuditLogRecord extends db.ExpandoModel<String> {
         ? fromAgent
         : null;
     return _checkRateLimit(
-      AuditLogRecord._init()
+      AuditLogEntry._init()
         ..kind = AuditLogRecordKind.publisherMemberInviteRejected
         ..agent = userId ?? KnownAgents.pubSupport
         ..summary =
@@ -726,10 +721,10 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     );
   }
 
-  /// Returns [AuditLogRecord] for the publisher member removed operation.
+  /// Returns [AuditLogEntry] for the publisher member removed operation.
   ///
   /// Throws [RateLimitException] when the configured rate limit is reached.
-  static Future<AuditLogRecord> publisherMemberRemoved({
+  static Future<AuditLogEntry> publisherMemberRemoved({
     required String activeUserId,
     required String? activeUserEmail,
     required String publisherId,
@@ -737,7 +732,7 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     required String? memberToRemoveEmail,
   }) {
     return _checkRateLimit(
-      AuditLogRecord._init()
+      AuditLogEntry._init()
         ..kind = AuditLogRecordKind.publisherMemberRemoved
         ..agent = activeUserId
         ..summary = [
@@ -756,16 +751,16 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     );
   }
 
-  /// Returns [AuditLogRecord] for the publisher updated operation.
+  /// Returns [AuditLogEntry] for the publisher updated operation.
   ///
   /// Throws [RateLimitException] when the configured rate limit is reached.
-  static Future<AuditLogRecord> publisherUpdated({
+  static Future<AuditLogEntry> publisherUpdated({
     required String userId,
     required String? userEmail,
     required String publisherId,
   }) {
     return _checkRateLimit(
-      AuditLogRecord._init()
+      AuditLogEntry._init()
         ..kind = AuditLogRecordKind.publisherUpdated
         ..agent = userId
         ..summary = '`$userEmail` updated publisher `$publisherId`.'
@@ -777,10 +772,10 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     );
   }
 
-  /// Returns [AuditLogRecord] for the package uploader added operation.
+  /// Returns [AuditLogEntry] for the package uploader added operation.
   ///
   /// Throws [RateLimitException] when the configured rate limit is reached.
-  static Future<AuditLogRecord> uploaderAdded({
+  static Future<AuditLogEntry> uploaderAdded({
     required String activeUserId,
     required String? activeUserEmail,
     required String package,
@@ -788,7 +783,7 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     required String? uploaderUserEmail,
   }) {
     return _checkRateLimit(
-      AuditLogRecord._init()
+      AuditLogEntry._init()
         ..kind = AuditLogRecordKind.uploaderAdded
         ..agent = activeUserId
         ..summary = [
@@ -807,16 +802,16 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     );
   }
 
-  /// Returns [AuditLogRecord] for the package uploader invited operation.
+  /// Returns [AuditLogEntry] for the package uploader invited operation.
   ///
   /// Throws [RateLimitException] when the configured rate limit is reached.
-  static Future<AuditLogRecord> uploaderInvited({
+  static Future<AuditLogEntry> uploaderInvited({
     required AuthenticatedAgent agent,
     required String package,
     required String uploaderEmail,
   }) {
     return _checkRateLimit(
-      AuditLogRecord._init()
+      AuditLogEntry._init()
         ..kind = AuditLogRecordKind.uploaderInvited
         ..agent = agent.agentId
         ..summary = [
@@ -835,16 +830,16 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     );
   }
 
-  /// Returns [AuditLogRecord] for the package uploader invite accepted operation.
+  /// Returns [AuditLogEntry] for the package uploader invite accepted operation.
   ///
   /// Throws [RateLimitException] when the configured rate limit is reached.
-  static Future<AuditLogRecord> uploaderInviteAccepted({
+  static Future<AuditLogEntry> uploaderInviteAccepted({
     required String userId,
     required String? userEmail,
     required String package,
   }) {
     return _checkRateLimit(
-      AuditLogRecord._init()
+      AuditLogEntry._init()
         ..kind = AuditLogRecordKind.uploaderInviteAccepted
         ..agent = userId
         ..summary = [
@@ -858,10 +853,10 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     );
   }
 
-  /// Returns [AuditLogRecord] for the package uploader invite expired operation.
+  /// Returns [AuditLogEntry] for the package uploader invite expired operation.
   ///
   /// Throws [RateLimitException] when the configured rate limit is reached.
-  static Future<AuditLogRecord> uploaderInviteExpired({
+  static Future<AuditLogEntry> uploaderInviteExpired({
     required String? fromAgent,
     required String package,
     required String uploaderEmail,
@@ -870,7 +865,7 @@ class AuditLogRecord extends db.ExpandoModel<String> {
         ? fromAgent
         : null;
     return _checkRateLimit(
-      AuditLogRecord._init()
+      AuditLogEntry._init()
         ..kind = AuditLogRecordKind.uploaderInviteExpired
         ..agent = KnownAgents.pubSupport
         ..summary =
@@ -888,10 +883,10 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     );
   }
 
-  /// Returns [AuditLogRecord] for the package uploader invite rejected operation.
+  /// Returns [AuditLogEntry] for the package uploader invite rejected operation.
   ///
   /// Throws [RateLimitException] when the configured rate limit is reached.
-  static Future<AuditLogRecord> uploaderInviteRejected({
+  static Future<AuditLogEntry> uploaderInviteRejected({
     required String? fromAgent,
     required String package,
     required String uploaderEmail,
@@ -903,7 +898,7 @@ class AuditLogRecord extends db.ExpandoModel<String> {
         ? fromAgent
         : null;
     return _checkRateLimit(
-      AuditLogRecord._init()
+      AuditLogEntry._init()
         ..kind = AuditLogRecordKind.uploaderInviteRejected
         ..agent = userId ?? KnownAgents.pubSupport
         ..summary =
@@ -924,17 +919,17 @@ class AuditLogRecord extends db.ExpandoModel<String> {
     );
   }
 
-  /// Returns [AuditLogRecord] for the package uploader removed operation.
+  /// Returns [AuditLogEntry] for the package uploader removed operation.
   ///
   /// Throws [RateLimitException] when the configured rate limit is reached.
-  static Future<AuditLogRecord> uploaderRemoved({
+  static Future<AuditLogEntry> uploaderRemoved({
     required AuthenticatedAgent agent,
     required String package,
     required String uploaderUserId,
     required String? uploaderUserEmail,
   }) {
     return _checkRateLimit(
-      AuditLogRecord._init()
+      AuditLogEntry._init()
         ..kind = AuditLogRecordKind.uploaderRemoved
         ..agent = agent.agentId
         ..summary = [
@@ -1038,7 +1033,7 @@ abstract class AuditLogRecordKind {
   static const uploaderRemoved = 'uploader-removed';
 }
 
-Future<AuditLogRecord> _checkRateLimit(AuditLogRecord record) async {
+Future<AuditLogEntry> _checkRateLimit(AuditLogEntry record) async {
   await verifyAuditLogRecordRateLimits(record);
   return record;
 }

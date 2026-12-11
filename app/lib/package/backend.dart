@@ -1465,7 +1465,7 @@ class PackageBackend {
       await writePackageDraft(db, p);
       await auditBackend.upsertIntoSql(
         db,
-        await AuditLogRecord.packageOptionsUpdated(
+        await AuditLogEntry.packageOptionsUpdated(
           agent: authenticatedUser,
           package: p.name!,
           publisherId: p.publisherId,
@@ -1665,7 +1665,7 @@ class PackageBackend {
       await writePackageDraft(db, p);
       await auditBackend.upsertIntoSql(
         db,
-        await AuditLogRecord.packagePublicationAutomationUpdated(
+        await AuditLogEntry.packagePublicationAutomationUpdated(
           package: p.name!,
           publisherId: p.publisherId,
           userId: user.userId,
@@ -1723,7 +1723,7 @@ class PackageBackend {
     await writeVersionDraft(db, pv);
     await auditBackend.upsertIntoSql(
       db,
-      await AuditLogRecord.packageVersionOptionsUpdated(
+      await AuditLogEntry.packageVersionOptionsUpdated(
         agent: agent,
         package: p.name!,
         version: pv.version!,
@@ -1839,7 +1839,7 @@ class PackageBackend {
       await writePackageDraft(db, package);
       await auditBackend.upsertIntoSql(
         db,
-        await AuditLogRecord.packageTransferred(
+        await AuditLogEntry.packageTransferred(
           userId: user.userId,
           userEmail: user.email,
           package: package.name!,
@@ -2480,7 +2480,7 @@ class PackageBackend {
       if (createsPackage) {
         await auditBackend.upsertIntoSql(
           db,
-          AuditLogRecord.packageCreated(
+          AuditLogEntry.packageCreated(
             uploader: agent,
             package: newVersion.package,
             created: newVersion.created!,
@@ -2491,7 +2491,7 @@ class PackageBackend {
       }
       await auditBackend.upsertIntoSql(
         db,
-        AuditLogRecord.packagePublished(
+        AuditLogEntry.packagePublished(
           uploader: agent,
           package: newVersion.package,
           version: newVersion.version!,
@@ -2908,7 +2908,7 @@ class PackageBackend {
       await writePackageDraft(db, package);
       await auditBackend.upsertIntoSql(
         db,
-        await AuditLogRecord.uploaderInviteAccepted(
+        await AuditLogEntry.uploaderInviteAccepted(
           userId: uploaderUserId,
           userEmail: uploaderEmail,
           package: packageName,
@@ -2996,7 +2996,7 @@ class PackageBackend {
         await writePackageDraft(db, package);
         await auditBackend.upsertIntoSql(
           db,
-          await AuditLogRecord.uploaderRemoved(
+          await AuditLogEntry.uploaderRemoved(
             agent: authenticatedUser,
             package: packageName,
             uploaderUserId: uploaderId,

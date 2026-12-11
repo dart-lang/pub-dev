@@ -503,7 +503,7 @@ class PublisherBackend {
     }
 
     // Create the publisher
-    final auditLogRecord = await AuditLogRecord.publisherCreated(
+    final auditLogRecord = await AuditLogEntry.publisherCreated(
       userId: user.userId,
       userEmail: user.email,
       publisherId: publisherId,
@@ -531,7 +531,7 @@ class PublisherBackend {
     required String publisherId,
     required String userId,
     required String? userEmail,
-    required AuditLogRecord auditLogRecord,
+    required AuditLogEntry auditLogRecord,
   }) async {
     final now = clock.now().toUtc();
     final created = await _writeSqlFirst(publisherId, (db) async {
@@ -620,7 +620,7 @@ class PublisherBackend {
     final authenticatedUser = await requireAuthenticatedWebUser();
     final user = authenticatedUser.user;
     final publisher = await requirePublisherAdmin(publisherId, user.userId);
-    final auditLogRecord = await AuditLogRecord.publisherUpdated(
+    final auditLogRecord = await AuditLogEntry.publisherUpdated(
       userId: user.userId,
       userEmail: user.email,
       publisherId: publisherId,
@@ -725,7 +725,7 @@ class PublisherBackend {
       'Invalid email: `$contactEmail`',
     );
 
-    final auditLogRecord = await AuditLogRecord.publisherContactInviteAccepted(
+    final auditLogRecord = await AuditLogEntry.publisherContactInviteAccepted(
       userId: user.userId,
       userEmail: user.email,
       publisherId: publisherId,
@@ -921,7 +921,7 @@ class PublisherBackend {
     }
 
     final memberEmail = await accountBackend.getEmailOfUserId(userId);
-    final auditLogRecord = await AuditLogRecord.publisherMemberRemoved(
+    final auditLogRecord = await AuditLogEntry.publisherMemberRemoved(
       publisherId: publisherId,
       activeUserId: user.userId,
       activeUserEmail: user.email,
@@ -952,7 +952,7 @@ class PublisherBackend {
       await requirePublisherAdmin(publisherId, consentRequestFromAgent);
     }
     final user = await accountBackend.lookupUserById(userId);
-    final auditLogRecord = await AuditLogRecord.publisherMemberInviteAccepted(
+    final auditLogRecord = await AuditLogEntry.publisherMemberInviteAccepted(
       userId: user!.userId,
       userEmail: user.email,
       publisherId: publisherId,

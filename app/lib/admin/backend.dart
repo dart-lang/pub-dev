@@ -282,7 +282,6 @@ class AdminBackend {
       int deletedPackageVersionInfos,
       int deletedPackageVersionAssets,
       int deletedLikes,
-      int deletedAuditLogs,
       int replacedByFixes,
     })
   >
@@ -349,9 +348,6 @@ class AdminBackend {
     );
 
     _logger.info('Removing package from AuditLogRecord...');
-    final deletedAuditLogRecords = await _db.deleteWithQuery(
-      _db.query<AuditLogRecord>()..filter('packages =', packageName),
-    );
     await auditBackend.deleteSqlRecordsForPackage(packageName);
 
     _logger.info('Removing Package from SQL...');
@@ -401,7 +397,6 @@ class AdminBackend {
       deletedPackageVersionInfos: deletedPackageVersionInfos.deleted,
       deletedPackageVersionAssets: deletedPackageVersionAssets.deleted,
       deletedLikes: deletedLikes.deleted,
-      deletedAuditLogs: deletedAuditLogRecords.deleted,
       replacedByFixes: replacedByFixes,
     );
   }
@@ -728,7 +723,7 @@ class AdminBackend {
           removed = true;
           await auditBackend.upsertIntoSql(
             db,
-            await AuditLogRecord.uploaderRemoved(
+            await AuditLogEntry.uploaderRemoved(
               agent: authenticatedAgent,
               package: packageName,
               uploaderUserId: uploaderUser.userId,
@@ -742,7 +737,7 @@ class AdminBackend {
           p.isDiscontinued = true;
           await auditBackend.upsertIntoSql(
             db,
-            await AuditLogRecord.packageOptionsUpdated(
+            await AuditLogEntry.packageOptionsUpdated(
               agent: authenticatedAgent,
               package: packageName,
               publisherId: p.publisherId,

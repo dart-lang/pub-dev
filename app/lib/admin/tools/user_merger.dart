@@ -11,7 +11,6 @@ import 'package:pub_dev/account/consent_backend.dart';
 import 'package:pub_dev/account/like_backend.dart';
 import 'package:pub_dev/account/models.dart';
 import 'package:pub_dev/audit/backend.dart';
-import 'package:pub_dev/audit/models.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/package/backend.dart';
@@ -233,18 +232,7 @@ class UserMerger {
       );
     }
 
-    // AuditLogRecord: migrate the remaining Datastore entities to SQL first,
-    // the user id replacement happens in SQL.
-    await _processConcurrently(
-      _db.query<AuditLogRecord>()..filter('agent =', fromUserId),
-      (AuditLogRecord alr) async => await auditBackend.migrateToSql(alr),
-    );
-    await _processConcurrently(
-      _db.query<AuditLogRecord>()..filter('users =', fromUserId),
-      (AuditLogRecord alr) async => await auditBackend.migrateToSql(alr),
-    );
-
-    // AuditLogRecord: replace the user id in SQL
+    // AuditLog: replace the user id in SQL
     await auditBackend.replaceUserIdInSqlRecords(fromUserId, toUserId);
 
     await accountBackend.mergeUserRows(fromUserId, toUserId);
@@ -261,20 +249,6 @@ class UserMerger {
     final futures = <Future>[];
     for (final item in items) {
       futures.add(pool.withResource(() => fn(item)));
-    }
-    await Future.wait(futures);
-    await pool.close();
-  }
-
-  Future<void> _processConcurrently<T extends Model>(
-    Query<T> query,
-    Future<void> Function(T) fn,
-  ) async {
-    final pool = Pool(_concurrency!);
-    final futures = <Future>[];
-    await for (final m in query.run()) {
-      final f = pool.withResource(() => fn(m));
-      futures.add(f);
     }
     await Future.wait(futures);
     await pool.close();

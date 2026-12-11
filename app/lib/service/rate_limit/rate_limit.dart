@@ -50,7 +50,7 @@ Future<void> verifyPackageUploadRateLimit({
   );
 }
 
-Future<void> verifyAuditLogRecordRateLimits(AuditLogRecord record) async {
+Future<void> verifyAuditLogRecordRateLimits(AuditLogEntry record) async {
   final agentId = record.agent;
   if (agentId == KnownAgents.pubSupport) {
     // Admin account actions are allowed without any rate limit.
