@@ -35,19 +35,19 @@ Future<void> backfillNewFields() async {
   );
   await packageBackend.backfillDatastoreFromSql();
 
-  // NOTE: Keep this around until the Like Datastore entities are gone.
-  _logger.info('Deleting Like entities from Datastore...');
-  await dbService.deleteWithQuery<Like>(dbService.query<Like>());
-
   // NOTE: Keep this around until the ModerationCase Datastore copy is removed.
   _logger.info('Backfilling moderation cases in Datastore...');
   await adminBackend.backfillModerationCasesDatastoreFromSql();
 
-  // NOTE: Keep this around until the OutgoingEmail and AuditLogRecord Datastore entities are gone.
+  // NOTE: Keep this around until the Datastore entities are gone.
+  _logger.info('Deleting Like entities from Datastore...');
+  await dbService.deleteWithQuery<Like>(dbService.query<Like>());
+
   _logger.info('Deleting OutgoingEmail entities from Datastore...');
   await dbService.deleteWithQuery<OutgoingEmail>(
     dbService.query<OutgoingEmail>(),
   );
+
   _logger.info('Deleting AuditLogRecord entities from Datastore...');
   await dbService.deleteWithQuery<AuditLogRecord>(
     dbService.query<AuditLogRecord>(),

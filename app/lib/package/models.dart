@@ -58,6 +58,10 @@ class Package extends db.ExpandoModel<String> {
   @db.DateTimeProperty(required: true)
   DateTime? updated;
 
+  /// Legacy property, not used: the likes count is stored in SQL.
+  @db.IntProperty(required: false)
+  int? likes = 0;
+
   /// [DateTime] when the most recently uploaded [PackageVersion] was published,
   /// regardless of the retracted status of that version.
   @db.DateTimeProperty(required: true)
