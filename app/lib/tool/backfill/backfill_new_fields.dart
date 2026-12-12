@@ -20,6 +20,9 @@ final _logger = Logger('backfill_new_fields');
 /// release could remove the backfill from here.
 Future<void> backfillNewFields() async {
   // NOTE: Keep this around until the Datastore entities are gone.
+  _logger.info('Deleting Consent entities from Datastore...');
+  await dbService.deleteWithQuery<Consent>(dbService.query<Consent>());
+
   _logger.info('Deleting Like entities from Datastore...');
   await dbService.deleteWithQuery<Like>(dbService.query<Like>());
 

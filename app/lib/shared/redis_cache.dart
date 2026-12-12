@@ -22,7 +22,7 @@ import '../../../service/async_queue/async_queue.dart';
 import '../../../service/security_advisories/models.dart';
 import '../../dartdoc/models.dart';
 import '../../shared/env_config.dart';
-import '../account/models.dart' show Consent, LikeData, SessionData;
+import '../account/models.dart' show LikeData, SessionData;
 import '../frontend/dom/dom.dart' as d;
 import '../package/models.dart' show PackageView;
 import '../publisher/models.dart'
@@ -63,7 +63,7 @@ class CachePatterns {
         ),
       )[sessionId];
 
-  /// Cache for [Consent] mapping the `dedupId` to the `consentId`.
+  /// Cache for consents mapping the `dedupId` to the `consentId`.
   Entry<String> consentDedupLookup(String dedupId) => _cache
       .withPrefix('consent-dedup-lookup/')
       .withTTL(Duration(minutes: 5))

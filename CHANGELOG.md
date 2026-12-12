@@ -13,6 +13,7 @@ AppEngine version, listed here to ease deployment and troubleshooting.
  * Note: `SecurityAdvisory` Datastore entities are no longer written or read, entries are removed.
  * Note: `Publisher` and `PublisherMember` Datastore entities are no longer written, read or migrated; Datastore entries will be deleted in a follow-up release.
  * Note: `ModerationCase` Datastore entities are no longer written, read or migrated, Datastore entities are deleted.
+ * Note: `Consent` Datastore entities are no longer written, read or migrated.
 
 ## `20261210t124300-all`
  * Bump runtimeVersion to `2026.12.10`.

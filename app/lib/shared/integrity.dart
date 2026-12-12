@@ -39,7 +39,7 @@ import 'utils.dart' show canonicalizeVersion, ByteArrayEqualsExt;
 final _random = math.Random.secure();
 
 /// Grace period before a missing Datastore -> SQL mirror of an entity
-/// ([Consent]) is reported, to avoid
+/// is reported, to avoid
 /// false positives while the entity is still being mirrored.
 ///
 /// Note: this is only checked in the Datastore -> SQL direction. A SQL row
@@ -189,7 +189,6 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     yield* _checkLikes();
     yield* _checkPackageTombstones();
     yield* _checkAuditLogsSql();
-    yield* _checkConsents();
     yield* _checkModerationCases();
     yield* _reportPubspecVersionIssues();
 
@@ -776,24 +775,6 @@ class IntegrityChecker extends _BaseIntegrityChecker {
         yield '$label has missing package "$p" in package version "$pv".';
       }
     }
-  }
-
-  /// Checks that [Consent] entities older than [_sqlMirrorGracePeriod] have
-  /// a matching SQL mirror row.
-  Stream<String> _checkConsents() async* {
-    _logger.info('Scanning Consents...');
-    yield* _queryWithPool<Consent>((consent) async* {
-      final created = consent.created;
-      if (created == null || !created.isOlderThanSqlMirrorGracePeriod) {
-        return;
-      }
-      final sqlRow = await primaryDatabase.withRetry(
-        (db) => db.consents.byKey(consent.consentId).fetch(),
-      );
-      if (sqlRow == null) {
-        yield 'Consent "${consent.consentId}" has no corresponding SQL mirror.';
-      }
-    });
   }
 
   Stream<String> _checkAgentValid(
