@@ -11,6 +11,7 @@ import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/shared/redis_cache.dart';
 import 'package:retry/retry.dart';
 import 'package:typed_sql/typed_sql.dart' hide Query;
+import 'package:ulid/ulid.dart';
 
 import '../account/agent.dart';
 import '../audit/backend.dart';
@@ -20,7 +21,6 @@ import '../package/backend.dart';
 import '../publisher/backend.dart';
 import '../service/email/backend.dart';
 import '../service/email/email_templates.dart' show createInviteEmail;
-import '../shared/datastore.dart';
 import '../shared/exceptions.dart';
 import '../shared/urls.dart';
 import 'backend.dart';
@@ -50,14 +50,13 @@ abstract class ConsentKind {
 
 /// Represents the backend for the consent handling and authentication.
 class ConsentBackend {
-  final DatastoreDB _db;
   late final _actions = <String, ConsentAction>{
     ConsentKind.packageUploader: _PackageUploaderAction(),
     ConsentKind.publisherContact: _PublisherContactAction(),
     ConsentKind.publisherMember: _PublisherMemberAction(),
   };
 
-  ConsentBackend(this._db);
+  ConsentBackend();
 
   /// Returns the consent details.
   Future<api.Consent> getConsent(String consentId, String userEmail) async {
@@ -149,8 +148,6 @@ class ConsentBackend {
           // non-expired entries just re-send the notification
           return await _sendNotification(activeAgent.displayId, existing.id);
         } else {
-          // completes an interrupted creation
-          await _writeCopy(existing);
           return api.InviteStatus(
             emailSent: false,
             nextNotification: existing.nextNotification,
@@ -158,21 +155,27 @@ class ConsentBackend {
         }
       }
       // Create a new entry.
-      final consent = Consent.init(
-        fromAgent: activeAgent.agentId,
-        email: email,
-        kind: kind,
-        args: args,
-      );
+      final consentId = Ulid().toString();
+      final created = clock.now().toUtc();
       await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-        await _insertIntoSql(db, consent);
+        await db.consents
+            .insertValue(
+              id: consentId,
+              email: email,
+              dedupId: dedupId,
+              kind: kind,
+              argsJson: JsonValue(args),
+              fromAgent: activeAgent.agentId,
+              createdAt: created,
+              expiresAt: created.add(const Duration(days: 7)),
+              lastNotifiedAt: null,
+              notificationCount: 0,
+            )
+            .execute();
         await auditBackend.upsertIntoSql(db, auditLogRecord);
       });
-      // The copy must exist before the dedup cache entry is set, otherwise
-      // the previous release may look up the consent and remove its SQL row.
-      await _db.commit(inserts: [consent]);
-      await dedupCacheEntry.set(consent.consentId);
-      return await _sendNotification(activeAgent.displayId, consent.consentId);
+      await dedupCacheEntry.set(consentId);
+      return await _sendNotification(activeAgent.displayId, consentId);
     });
   }
 
@@ -239,7 +242,7 @@ class ConsentBackend {
     String activeUserEmail,
     String consentId,
   ) async {
-    final (status, emailId, updated) = await primaryDatabase.transactWithRetry(
+    final (status, emailId) = await primaryDatabase.transactWithRetry(
       serializable: true,
       (db) async {
         final current = await db.consents.byKey(consentId).fetch();
@@ -252,7 +255,6 @@ class ConsentBackend {
             nextNotification: current.nextNotification,
           ),
           null,
-          current,
         );
         if (!current.shouldNotify()) {
           return notSent;
@@ -293,11 +295,9 @@ class ConsentBackend {
             nextNotification: row.nextNotification,
           ),
           emailId,
-          row,
         );
       },
     );
-    await _writeCopy(updated);
     if (emailId != null) {
       await emailBackend.trySendOutgoingEmail(emailId);
     }
@@ -306,9 +306,6 @@ class ConsentBackend {
 
   /// Removes obsolete/expired [Consent] entries.
   Future<void> deleteObsoleteConsents() async {
-    await _migrateQuery(
-      _db.query<Consent>()..filter('expires <', clock.now().toUtc()),
-    );
     final rows = await primaryDatabase.withRetry(
       (db) => db.consents
           .where((c) => c.expiresAt.isBeforeValue(clock.now().toUtc()))
@@ -350,25 +347,14 @@ class ConsentBackend {
   }
 
   /// Returns the [ConsentRow] with [consentId].
-  ///
-  /// A Datastore entity without a SQL row (e.g. created by the previous
-  /// release) is copied into SQL first.
   Future<ConsentRow?> _lookup(String consentId) async {
-    final key = _db.emptyKey.append(Consent, id: consentId);
-    final consent = await _db.lookupOrNull<Consent>(key);
-    if (consent != null) {
-      await _migrateFromDatastoreToSql(consent);
-    }
     return await primaryDatabase.withRetry(
       (db) => db.consents.byKey(consentId).fetch(),
     );
   }
 
   /// Returns the [ConsentRow] with [dedupId].
-  ///
-  /// The matching Datastore entities without a SQL row are copied first.
   Future<ConsentRow?> _lookupByDedupId(String dedupId) async {
-    await _migrateQuery(_db.query<Consent>()..filter('dedupId =', dedupId));
     return await primaryDatabase.withRetry(
       (db) => db.consents.byDedupId(dedupId).fetch(),
     );
@@ -387,9 +373,6 @@ class ConsentBackend {
     AuditLogEntry? record;
     await retry(() async {
       if (action != null) record ??= await fn(action);
-      // The Datastore copy is removed first, otherwise the previous release could
-      // re-create the SQL row from it.
-      await _db.commit(deletes: [_db.emptyKey.append(Consent, id: consent.id)]);
       await primaryDatabase.transactWithRetry((db) async {
         final deleted = await db.consents
             .byKey(consent.id)
@@ -404,122 +387,16 @@ class ConsentBackend {
     }, maxAttempts: 3);
   }
 
-  /// Inserts the new [consent] into SQL, failing if the id or dedupId exists.
-  Future<void> _insertIntoSql(Database<PrimarySchema> db, Consent consent) => db
-      .consents
-      .insertValue(
-        id: consent.consentId,
-        email: consent.email!,
-        dedupId: consent.dedupId!,
-        kind: consent.kind!,
-        argsJson: JsonValue(consent.args),
-        fromAgent: consent.fromAgent!,
-        createdAt: consent.created!,
-        expiresAt: consent.expires!,
-        lastNotifiedAt: consent.lastNotified,
-        notificationCount: consent.notificationCount,
-      )
-      .execute();
-
-  /// Writes the legacy [Consent] Datastore entity as a copy of the SQL [row].
-  ///
-  /// The SQL row is the source of truth. The previous release treats Datastore
-  /// as the source of truth: it overwrites the SQL row from the entity, and
-  /// removes the SQL row when the entity is missing.
-  ///
-  /// TODO: remove after the previous release is no longer running.
-  Future<void> _writeCopy(ConsentRow row) async {
-    final entity = Consent()
-      ..id = row.id
-      ..email = row.email
-      ..dedupId = row.dedupId
-      ..kind = row.kind
-      ..args = row.args
-      ..fromAgent = row.fromAgent
-      ..created = row.createdAt
-      ..expires = row.expiresAt
-      ..lastNotified = row.lastNotifiedAt
-      ..notificationCount = row.notificationCount;
-    await _db.commit(inserts: [entity]);
-  }
-
-  /// Copies a Datastore [Consent] into SQL if there is no SQL row yet.
-  Future<void> _migrateFromDatastoreToSql(Consent consent) async {
-    final existing = await primaryDatabase.withRetry(
-      (db) => db.consents.byKey(consent.consentId).fetch(),
-    );
-    if (existing != null) {
-      return;
-    }
-    await primaryDatabase.transactWithRetry(
-      serializable: true,
-      (db) => db.consents
-          .insertValue(
-            id: consent.consentId,
-            email: consent.email!,
-            dedupId: consent.dedupId!,
-            kind: consent.kind!,
-            argsJson: JsonValue(consent.args),
-            fromAgent: consent.fromAgent!,
-            createdAt: consent.created!,
-            expiresAt: consent.expires!,
-            lastNotifiedAt: consent.lastNotified,
-            notificationCount: consent.notificationCount,
-          )
-          .onConflict(.primaryKey)
-          .doNothing()
-          .execute(),
-    );
-    // The consent may have been resolved (and removed from both stores) after
-    // the entity was read: do not leave a resurrected SQL row behind.
-    final key = _db.emptyKey.append(Consent, id: consent.consentId);
-    if (await _db.lookupOrNull<Consent>(key) == null) {
-      await primaryDatabase.withRetry(
-        (db) => db.consents.byKey(consent.consentId).delete().execute(),
-      );
-    }
-  }
-
-  /// Copies [Consent] entries older than [minAge] from Datastore into SQL, if
-  /// they have no SQL row yet. The entities are kept as copies.
-  Future<int> migrateFromDatastore({
-    Duration minAge = const Duration(minutes: 1),
-  }) async {
-    final cutoff = clock.now().toUtc().subtract(minAge);
-    return await _migrateQuery(
-      _db.query<Consent>()..filter('created <', cutoff),
-    );
-  }
-
-  /// Copies the [Consent] entries matching [query] from Datastore into SQL.
-  ///
-  /// Returns the number of migrated entries.
-  Future<int> _migrateQuery(Query<Consent> query) async {
-    var count = 0;
-    await for (final consent in query.run()) {
-      await _migrateFromDatastoreToSql(consent);
-      count++;
-    }
-    return count;
-  }
-
   /// Updates the `fromAgent` of the consents sent by [fromUserId] to
   /// [toUserId].
   Future<void> updateFromAgent(String fromUserId, String toUserId) async {
-    await _migrateQuery(
-      _db.query<Consent>()..filter('fromAgent =', fromUserId),
-    );
-    final updated = await primaryDatabase.transactWithRetry(
+    await primaryDatabase.transactWithRetry(
       serializable: true,
       (db) => db.consents
           .where((c) => c.fromAgent.equalsValue(fromUserId))
           .update((_, set) => set(fromAgent: toUserId.asExpr))
-          .returnUpdated()
-          .executeAndFetch(),
+          .execute(),
     );
-    for (final row in updated) {
-      await _writeCopy(row);
-    }
   }
 }
 

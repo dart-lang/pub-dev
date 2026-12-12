@@ -285,7 +285,7 @@ Future<R> _withPubServices<R>(FutureOr<R> Function() fn) async {
         registerScopeExitCallback(asyncQueue.close);
 
         registerAuditBackend(AuditBackend());
-        registerConsentBackend(ConsentBackend(dbService));
+        registerConsentBackend(ConsentBackend());
         registerEmailBackend(EmailBackend());
         registerLikeBackend(LikeBackend());
         registerNameTracker(NameTracker(scanRecent: true));

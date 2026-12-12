@@ -6,7 +6,7 @@ import 'dart:convert';
 
 import 'package:_pub_shared/data/account_api.dart' as account_api;
 import 'package:_pub_shared/data/publisher_api.dart';
-import 'package:gcloud/db.dart';
+import 'package:clock/clock.dart';
 import 'package:pub_dev/account/auth_provider.dart';
 import 'package:pub_dev/account/backend.dart';
 import 'package:pub_dev/account/models.dart';
@@ -20,6 +20,7 @@ import 'package:pub_dev/publisher/backend.dart';
 import 'package:pub_dev/publisher/models.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart' hide Query;
+import 'package:ulid/ulid.dart';
 
 import '../database/publisher_sql_utils.dart';
 import '../shared/handlers_test_utils.dart';
@@ -495,15 +496,28 @@ void main() {
             'other@pub.dev',
             () => requireAuthenticatedWebUser(),
           );
-          final consent = Consent.init(
-            fromAgent: adminUser.userId,
-            email: 'other@pub.dev',
-            kind: 'PublisherMember',
-            args: ['example.com'],
+          final created = clock.now().toUtc().subtract(Duration(hours: 1));
+          await primaryDatabase.withRetry(
+            (db) => db.consents
+                .insertValue(
+                  id: Ulid().toString(),
+                  email: 'other@pub.dev',
+                  dedupId: consentDedupId(
+                    fromAgentId: adminUser.userId,
+                    email: 'other@pub.dev',
+                    kind: 'PublisherMember',
+                    args: ['example.com'],
+                  ),
+                  kind: 'PublisherMember',
+                  argsJson: JsonValue(['example.com']),
+                  fromAgent: adminUser.userId,
+                  createdAt: created,
+                  expiresAt: created.add(Duration(days: 7)),
+                  lastNotifiedAt: null,
+                  notificationCount: 1,
+                )
+                .execute(),
           );
-          consent.created = consent.created!.subtract(Duration(hours: 1));
-          consent.notificationCount++;
-          await dbService.commit(inserts: [consent]);
           final client = await createFakeAuthPubApiClient(
             email: adminAtPubDevEmail,
           );
