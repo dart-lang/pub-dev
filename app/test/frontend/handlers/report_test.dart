@@ -4,13 +4,13 @@
 
 import 'package:_pub_shared/data/account_api.dart';
 import 'package:clock/clock.dart';
+import 'package:pub_dev/admin/backend.dart';
 import 'package:pub_dev/admin/models.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart' hide ModerationActionLog;
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/fake/backend/fake_email_sender.dart';
 import 'package:pub_dev/frontend/request_context.dart';
-import 'package:pub_dev/shared/datastore.dart';
 import 'package:test/test.dart';
 import 'package:ulid/ulid.dart';
 
@@ -293,7 +293,8 @@ void main() {
             isNot(contains('[content-moderation-appeal]')),
           );
 
-          final mc = await dbService.query<ModerationCase>().run().single;
+          final mc =
+              (await adminBackend.fetchModerationCasesWithLogs()).single.$1;
           expect(mc.kind, 'notification');
           expect(mc.subject, 'package:oxygen');
           expect(mc.reporterEmail, 'user2@pub.dev');
@@ -330,7 +331,8 @@ void main() {
               expect(email.recipients.single.email, 'support@pub.dev');
               expect(email.ccRecipients.single.email, 'user@pub.dev');
 
-              final mc = await dbService.query<ModerationCase>().run().single;
+              final mc =
+                  (await adminBackend.fetchModerationCasesWithLogs()).single.$1;
               expect(mc.subject, 'package:oxygen');
               expect(mc.reporterEmail, 'user@pub.dev');
             },
@@ -359,6 +361,12 @@ void main() {
               url: 'https://pub.dev/packages/oxygen/example',
               isSubjectOwner: false,
               status: effectiveStatus,
+              grounds: effectiveStatus == ModerationStatus.pending
+                  ? null
+                  : ModerationGrounds.policy,
+              violation: effectiveStatus == ModerationStatus.pending
+                  ? null
+                  : ModerationViolation.scamsAndFraud,
             )
             .execute();
         if (logSubject != null) {
@@ -469,9 +477,8 @@ void main() {
             isNot(contains('[content-moderation-request]')),
           );
 
-          final mc = await dbService
-              .query<ModerationCase>()
-              .run()
+          final mc = (await adminBackend.fetchModerationCasesWithLogs())
+              .map((e) => e.$1)
               .where((e) => e.caseId != 'case/1')
               .single;
           expect(mc.kind, 'appeal');
@@ -529,9 +536,8 @@ void main() {
             isNot(contains('[content-moderation-request]')),
           );
 
-          final mc = await dbService
-              .query<ModerationCase>()
-              .run()
+          final mc = (await adminBackend.fetchModerationCasesWithLogs())
+              .map((e) => e.$1)
               .where((e) => e.caseId != 'case/1')
               .single;
           expect(mc.kind, 'appeal');

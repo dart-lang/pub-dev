@@ -7,7 +7,7 @@ import 'package:_pub_shared/data/admin_api.dart';
 import 'package:clock/clock.dart';
 import 'package:pub_dev/admin/backend.dart';
 import 'package:pub_dev/admin/models.dart';
-import 'package:pub_dev/shared/datastore.dart';
+import 'package:pub_dev/database/schema.dart';
 import 'package:test/test.dart';
 
 import '../shared/test_models.dart';
@@ -15,7 +15,7 @@ import '../shared/test_services.dart';
 
 void main() {
   group('resolve moderation case', () {
-    Future<ModerationCase> _prepare({
+    Future<ModerationCaseRow> _prepare({
       String? appealCaseId,
       required bool? apply,
     }) async {
@@ -29,8 +29,10 @@ void main() {
           ),
         );
       });
-      final list = await dbService.query<ModerationCase>().run().toList();
-      final mc = list.reduce((a, b) => a.opened.isAfter(b.opened) ? a : b);
+      final list = (await adminBackend.fetchModerationCasesWithLogs()).map(
+        (e) => e.$1,
+      );
+      final mc = list.reduce((a, b) => a.openedAt.isAfter(b.openedAt) ? a : b);
 
       if (apply != null) {
         final api = createPubApiClient(authToken: siteAdminToken);
@@ -46,7 +48,7 @@ void main() {
         );
       }
 
-      return (await adminBackend.lookupModerationCase(mc.caseId))!;
+      return (await adminBackend.lookupModerationCaseRow(mc.caseId))!;
     }
 
     Future<String> _close(
@@ -72,12 +74,12 @@ void main() {
           },
         ),
       );
-      final mc = await adminBackend.lookupModerationCase(caseId);
-      return mc!.status!;
+      final mc = await adminBackend.lookupModerationCaseRow(caseId);
+      return mc!.status;
     }
 
     Future<void> _verifyCaseExistence(String caseId, bool exists) async {
-      final mc = await adminBackend.lookupModerationCase(caseId);
+      final mc = await adminBackend.lookupModerationCaseRow(caseId);
       if (exists) {
         expect(mc, isNotNull);
       } else {
@@ -90,7 +92,7 @@ void main() {
       fn: () async {
         final mc = await _prepare(apply: null);
         expect(await _close(mc.caseId), 'no-action');
-        final closed = await adminBackend.lookupModerationCase(mc.caseId);
+        final closed = await adminBackend.lookupModerationCaseRow(mc.caseId);
         expect(closed!.grounds, ModerationGrounds.none);
       },
     );
@@ -121,7 +123,7 @@ void main() {
           await _close(mc.caseId, reason: 'The package violated our policy.'),
           'moderation-applied',
         );
-        final closed = await adminBackend.lookupModerationCase(mc.caseId);
+        final closed = await adminBackend.lookupModerationCaseRow(mc.caseId);
         expect(closed!.grounds, ModerationGrounds.policy);
         expect(closed.violation, 'scope_of_platform_service');
 

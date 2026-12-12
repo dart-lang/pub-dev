@@ -10,7 +10,6 @@ import 'package:pub_dev/admin/backend.dart';
 import 'package:pub_dev/admin/models.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
-import 'package:pub_dev/shared/datastore.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
 
@@ -19,7 +18,7 @@ import '../shared/test_services.dart';
 
 void main() {
   group('moderation transparency metrics', () {
-    Future<ModerationCase> _report(
+    Future<ModerationCaseRow> _report(
       String package, {
       String? email,
       String? caseId,
@@ -34,8 +33,10 @@ void main() {
           ),
         );
       });
-      final list = await dbService.query<ModerationCase>().run().toList();
-      return list.reduce((a, b) => a.opened.isAfter(b.opened) ? a : b);
+      final list = (await adminBackend.fetchModerationCasesWithLogs()).map(
+        (e) => e.$1,
+      );
+      return list.reduce((a, b) => a.openedAt.isAfter(b.openedAt) ? a : b);
     }
 
     Future<AdminInvokeActionResponse> _moderatePkg(
@@ -99,8 +100,8 @@ void main() {
           },
         ),
       );
-      final mc = await adminBackend.lookupModerationCase(caseId);
-      return mc!.status!;
+      final mc = await adminBackend.lookupModerationCaseRow(caseId);
+      return mc!.status;
     }
 
     testWithProfile(
