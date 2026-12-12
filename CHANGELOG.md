@@ -10,6 +10,7 @@ AppEngine version, listed here to ease deployment and troubleshooting.
  * Note: `PackageVersionInfo` Datastore entities are no longer written, read or migrated, Datastore entries will be deleted.
  * Note: `Package.latestAdvisory` is no longer written or read in Datastore, the value is stored in SQL only.
  * Note: `SecurityAdvisory` Datastore entities are no longer written or read, entries are removed.
+ * Note: `Consent` Datastore entities are no longer written, read or migrated.
 
 ## `20261210t124300-all`
  * Bump runtimeVersion to `2026.12.10`.

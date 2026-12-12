@@ -5,11 +5,10 @@
 import 'package:_pub_shared/data/account_api.dart' as account_api;
 import 'package:_pub_shared/data/package_api.dart';
 import 'package:_pub_shared/data/publisher_api.dart';
-import 'package:gcloud/db.dart';
+import 'package:clock/clock.dart';
 import 'package:pub_dev/account/agent.dart';
 import 'package:pub_dev/account/backend.dart';
 import 'package:pub_dev/account/consent_backend.dart';
-import 'package:pub_dev/account/models.dart';
 import 'package:pub_dev/audit/backend.dart';
 import 'package:pub_dev/audit/models.dart';
 import 'package:pub_dev/database/database.dart';
@@ -18,8 +17,10 @@ import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/fake/backend/fake_email_sender.dart';
 import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/shared/configuration.dart';
+import 'package:pub_dev/shared/datastore.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
+import 'package:ulid/ulid.dart';
 
 import '../database/publisher_sql_utils.dart';
 import '../shared/handlers_test_utils.dart';
@@ -68,11 +69,6 @@ void main() {
         ),
       );
 
-      // The Datastore entity is kept as a copy of the SQL row.
-      final copies = await dbService.query<Consent>().run().toList();
-      expect(copies.map((c) => c.consentId), [
-        (await _queryConsents()).single.id,
-      ]);
       expect(await dbService.query<AuditLogRecord>().run().toList(), isEmpty);
       final auditRows = await primaryDatabase.withRetry(
         (db) => db.auditLogRecords.fetch(),
@@ -624,134 +620,10 @@ void main() {
     );
   });
 
-  group('SQL migration', () {
+  group('SQL storage', () {
     testWithProfile(
-      'migrateFromDatastore copies old entities only and keeps them',
+      'sending the notification updates the row',
       fn: () async {
-        final old = _testConsent();
-        old.created = old.created!.subtract(Duration(minutes: 5));
-        final fresh = Consent.init(
-          fromAgent: KnownAgents.pubSupport,
-          email: 'fresh@pub.dev',
-          kind: ConsentKind.packageUploader,
-          args: ['oxygen'],
-        );
-        await dbService.commit(inserts: [old, fresh]);
-
-        expect(await consentBackend.migrateFromDatastore(), 1);
-
-        final row = await _fetchRow(old.consentId);
-        expect(row, isNotNull);
-        expect(row!.email, old.email);
-        expect(row.dedupId, old.dedupId);
-        expect(row.kind, ConsentKind.packageUploader);
-        expect(row.argsJson.value, ['oxygen']);
-        expect(row.fromAgent, KnownAgents.pubSupport);
-        expect(row.notificationCount, 0);
-        expect(row.lastNotifiedAt, isNull);
-        expect(await _lookupInDatastore(old.consentId), isNotNull);
-        expect(await _fetchRow(fresh.consentId), isNull);
-        expect(await _lookupInDatastore(fresh.consentId), isNotNull);
-      },
-    );
-
-    testWithProfile(
-      'migrateFromDatastore is idempotent',
-      fn: () async {
-        final consent = _testConsent();
-        await dbService.commit(inserts: [consent]);
-        await consentBackend.migrateFromDatastore(minAge: Duration.zero);
-        await consentBackend.migrateFromDatastore(minAge: Duration.zero);
-
-        expect(await _queryConsents(), hasLength(1));
-      },
-    );
-
-    testWithProfile(
-      'migrateFromDatastore does not overwrite an existing row',
-      fn: () async {
-        final consent = _testConsent();
-        await dbService.commit(inserts: [consent]);
-        await consentBackend.migrateFromDatastore(minAge: Duration.zero);
-
-        consent.fromAgent = 'stale';
-        await dbService.commit(inserts: [consent]);
-        await primaryDatabase.withRetry(
-          (db) => db.consents
-              .byKey(consent.consentId)
-              .update((_, set) => set(notificationCount: 3.asExpr))
-              .execute(),
-        );
-
-        await consentBackend.migrateFromDatastore(minAge: Duration.zero);
-
-        final row = await _fetchRow(consent.consentId);
-        expect(row!.fromAgent, KnownAgents.pubSupport);
-        expect(row.notificationCount, 3);
-      },
-    );
-
-    testWithProfile(
-      'consent only in Datastore is copied on lookup',
-      fn: () async {
-        final consent = _testConsent();
-        await dbService.commit(inserts: [consent]);
-        expect(await _fetchRow(consent.consentId), isNull);
-
-        await withFakeAuthRequestContext('uploader@pub.dev', () async {
-          final user = (await requireAuthenticatedWebUser()).user;
-          final rs = await consentBackend.getConsent(
-            consent.consentId,
-            user.email!,
-          );
-          expect(rs.titleText, contains('oxygen'));
-        });
-
-        expect(await _fetchRow(consent.consentId), isNotNull);
-        expect(await _lookupInDatastore(consent.consentId), isNotNull);
-      },
-    );
-
-    testWithProfile(
-      'resolving the consent removes the row and the Datastore copy',
-      fn: () async {
-        final consent = _testConsent();
-        await dbService.commit(inserts: [consent]);
-        await consentBackend.migrateFromDatastore(minAge: Duration.zero);
-        expect(await _fetchRow(consent.consentId), isNotNull);
-        expect(await _lookupInDatastore(consent.consentId), isNotNull);
-
-        await _expireConsent(consent.consentId);
-        await consentBackend.deleteObsoleteConsents();
-
-        expect(await _fetchRow(consent.consentId), isNull);
-        expect(await _lookupInDatastore(consent.consentId), isNull);
-      },
-    );
-
-    testWithProfile(
-      'expired consent is not resurrected by migration',
-      fn: () async {
-        final consent = _testConsent();
-        await dbService.commit(inserts: [consent]);
-        await consentBackend.migrateFromDatastore(minAge: Duration.zero);
-
-        await _expireConsent(consent.consentId);
-        await consentBackend.deleteObsoleteConsents();
-        expect(await _lookupInDatastore(consent.consentId), isNull);
-
-        await consentBackend.migrateFromDatastore(minAge: Duration.zero);
-        expect(await _fetchRow(consent.consentId), isNull);
-      },
-    );
-
-    testWithProfile(
-      'sending the notification updates the row and the copy',
-      fn: () async {
-        final consent = _testConsent();
-        await dbService.commit(inserts: [consent]);
-        await consentBackend.migrateFromDatastore(minAge: Duration.zero);
-
         await withFakeAuthRetryPubApiClient(
           email: 'admin@pub.dev',
           pubHostedUrl: activeConfiguration.primarySiteUri.toString(),
@@ -766,33 +638,20 @@ void main() {
         final row = rows.singleWhere((r) => r.email == userAtPubDevEmail);
         expect(row.notificationCount, 1);
         expect(row.lastNotifiedAt, isNotNull);
-
-        final copy = await _lookupInDatastore(row.id);
-        expect(copy, isNotNull);
-        expect(copy!.notificationCount, 1);
-        expect(copy.lastNotified, row.lastNotifiedAt);
-        expect(copy.dedupId, row.dedupId);
-        expect(copy.email, row.email);
       },
     );
 
     testWithProfile(
-      'updateFromAgent updates the Datastore copy',
+      'updateFromAgent updates the row',
       fn: () async {
-        final consent = _testConsent();
-        await dbService.commit(inserts: [consent]);
-        await consentBackend.migrateFromDatastore(minAge: Duration.zero);
+        final consentId = await _insertTestConsent();
 
         await consentBackend.updateFromAgent(
           KnownAgents.pubSupport,
           'new-agent',
         );
 
-        expect((await _fetchRow(consent.consentId))!.fromAgent, 'new-agent');
-        expect(
-          (await _lookupInDatastore(consent.consentId))!.fromAgent,
-          'new-agent',
-        );
+        expect((await _fetchRow(consentId))!.fromAgent, 'new-agent');
       },
     );
 
@@ -827,21 +686,33 @@ void main() {
   });
 }
 
-Consent _testConsent() => Consent.init(
-  fromAgent: KnownAgents.pubSupport,
-  email: 'uploader@pub.dev',
-  kind: ConsentKind.packageUploader,
-  args: ['oxygen'],
-);
+Future<String> _insertTestConsent() async {
+  final consentId = Ulid().toString();
+  final created = clock.now().toUtc();
+  await primaryDatabase.withRetry(
+    (db) => db.consents
+        .insertValue(
+          id: consentId,
+          email: 'uploader@pub.dev',
+          dedupId: 'dedup-$consentId',
+          kind: ConsentKind.packageUploader,
+          argsJson: JsonValue(['oxygen']),
+          fromAgent: KnownAgents.pubSupport,
+          createdAt: created,
+          expiresAt: created.add(const Duration(days: 7)),
+          lastNotifiedAt: null,
+          notificationCount: 0,
+        )
+        .execute(),
+  );
+  return consentId;
+}
 
 Future<List<ConsentRow>> _queryConsents() =>
     primaryDatabase.withRetry((db) => db.consents.fetch());
 
 Future<ConsentRow?> _fetchRow(String consentId) =>
     primaryDatabase.withRetry((db) => db.consents.byKey(consentId).fetch());
-
-Future<Consent?> _lookupInDatastore(String consentId) => dbService
-    .lookupOrNull<Consent>(dbService.emptyKey.append(Consent, id: consentId));
 
 Future<void> _expireConsent(String? consentId) async {
   await primaryDatabase.withRetry(

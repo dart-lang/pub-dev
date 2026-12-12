@@ -5,7 +5,6 @@
 import 'package:clock/clock.dart';
 import 'package:json_annotation/json_annotation.dart';
 import 'package:pub_dev/admin/actions/actions.dart';
-import 'package:ulid/ulid.dart';
 
 import '../database/schema.dart';
 import '../frontend/static_files.dart';
@@ -169,74 +168,12 @@ class SessionData {
   }
 }
 
-/// An active consent request sent to a recipient.
-/// Users are identified by their e-mail address, and not by their userId.
+/// Legacy Datastore entity, no longer written or read.
+///
+/// TODO: remove after the Datastore entities have been deleted by
+/// `backfill_new_fields`.
 @db.Kind(name: 'Consent', idType: db.IdType.String)
-class Consent extends db.Model {
-  /// The consent id.
-  String get consentId => id as String;
-
-  /// The email that this consent is for.
-  @db.StringProperty(required: true)
-  String? email;
-
-  /// A [Uri.path]-like concatenation of identifiers from [kind] and [args].
-  /// It should be used to query the Datastore for duplicate detection.
-  @db.StringProperty()
-  String? dedupId;
-
-  @db.StringProperty()
-  String? kind;
-
-  @db.StringListProperty()
-  List<String>? args;
-
-  /// May be an `User.userId` or `support@pub.dev`.
-  @db.StringProperty()
-  String? fromAgent;
-
-  @db.DateTimeProperty()
-  DateTime? created;
-
-  @db.DateTimeProperty()
-  DateTime? expires;
-
-  @db.DateTimeProperty()
-  DateTime? lastNotified;
-
-  @db.IntProperty()
-  int notificationCount = 0;
-
-  Consent();
-
-  Consent.init({
-    required this.fromAgent,
-    required this.email,
-    required this.kind,
-    required this.args,
-    Duration timeout = const Duration(days: 7),
-  }) {
-    id = Ulid().toString();
-    dedupId = consentDedupId(
-      fromAgentId: fromAgent!,
-      email: email,
-      kind: kind,
-      args: args!,
-    );
-    created = clock.now().toUtc();
-    expires = created!.add(timeout);
-  }
-
-  bool isExpired() => clock.now().toUtc().isAfter(expires!);
-
-  /// The timestamp when the next notification could be sent out.
-  DateTime get nextNotification =>
-      (lastNotified ?? created)!.add(Duration(minutes: 1 << notificationCount));
-
-  /// Whether a new notification should be sent.
-  bool shouldNotify() =>
-      notificationCount == 0 || clock.now().toUtc().isAfter(nextNotification);
-}
+class Consent extends db.Model {}
 
 /// Calculates the dedupId of a consent request.
 String consentDedupId({

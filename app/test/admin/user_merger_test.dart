@@ -3,11 +3,8 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:clock/clock.dart';
-import 'package:gcloud/db.dart';
 import 'package:pub_dev/account/backend.dart';
-import 'package:pub_dev/account/consent_backend.dart';
 import 'package:pub_dev/account/like_backend.dart';
-import 'package:pub_dev/account/models.dart';
 import 'package:pub_dev/admin/tools/user_merger.dart';
 import 'package:pub_dev/audit/backend.dart';
 import 'package:pub_dev/database/database.dart';
@@ -18,6 +15,7 @@ import 'package:pub_dev/publisher/backend.dart';
 import 'package:pub_dev/tool/test_profile/models.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
+import 'package:ulid/ulid.dart';
 
 import '../database/package_sql_utils.dart';
 import '../database/publisher_sql_utils.dart';
@@ -100,34 +98,46 @@ void main() {
         () => requireAuthenticatedWebUser(),
       );
 
-      final target1 = Consent.init(
-        email: admin.email,
-        kind: 'k1',
-        args: ['1'],
-        fromAgent: user.userId,
+      Future<String> insertConsent(
+        String email,
+        String kind,
+        String from,
+      ) async {
+        final id = Ulid().toString();
+        final created = clock.now().toUtc();
+        await primaryDatabase.withRetry(
+          (db) => db.consents
+              .insertValue(
+                id: id,
+                email: email,
+                dedupId: 'dedup-$id',
+                kind: kind,
+                argsJson: JsonValue([kind]),
+                fromAgent: from,
+                createdAt: created,
+                expiresAt: created.add(Duration(days: 7)),
+                lastNotifiedAt: null,
+                notificationCount: 0,
+              )
+              .execute(),
+        );
+        return id;
+      }
+
+      final target1 = await insertConsent(admin.email!, 'k1', user.userId);
+      final target2 = await insertConsent(user.email!, 'k2', admin.userId);
+      final controlConsent = await insertConsent(
+        control.email!,
+        'k3',
+        control.userId,
       );
-      final target2 = Consent.init(
-        email: user.email,
-        kind: 'k2',
-        args: ['2'],
-        fromAgent: admin.userId,
-      );
-      final controlConsent = Consent.init(
-        email: control.email,
-        kind: 'k3',
-        args: ['3'],
-        fromAgent: control.userId,
-      );
-      await dbService.commit(inserts: [target1, target2, controlConsent]);
 
       await _mergeAdminIntoUser();
-      // the merge migrates only the affected entities
-      await consentBackend.migrateFromDatastore(minAge: Duration.zero);
 
       final list = await primaryDatabase.withRetry((db) => db.consents.fetch());
-      final updated1 = list.firstWhere((c) => c.id == target1.id);
-      final updated2 = list.firstWhere((c) => c.id == target2.id);
-      final updated3 = list.firstWhere((c) => c.id == controlConsent.id);
+      final updated1 = list.firstWhere((c) => c.id == target1);
+      final updated2 = list.firstWhere((c) => c.id == target2);
+      final updated3 = list.firstWhere((c) => c.id == controlConsent);
 
       expect(updated1.fromAgent, user.userId);
       expect(updated2.fromAgent, user.userId);
