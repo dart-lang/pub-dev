@@ -2,10 +2,7 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'dart:convert';
-
 import 'package:clock/clock.dart';
-import 'package:json_annotation/json_annotation.dart';
 import 'package:pub_dev/publisher/backend.dart';
 import 'package:pub_dev/service/email/email_templates.dart';
 import 'package:pub_dev/shared/utils.dart';
@@ -14,192 +11,18 @@ import 'package:pub_package_reader/pub_package_reader.dart';
 import '../shared/datastore.dart' as db;
 import '../shared/urls.dart' as urls;
 
-part 'models.g.dart';
-
-/// Tracks the status of the moderation or appeal case.
+/// Legacy Datastore entity, no longer written or read.
+///
+/// TODO: remove after the Datastore entities have been deleted by
+/// `backfill_new_fields`.
 @db.Kind(name: 'ModerationCase', idType: db.IdType.String)
-class ModerationCase extends db.ExpandoModel<String> {
-  /// Same as [id].
-  /// A random UUID id.
-  String get caseId => id!;
-
-  /// The email of the reporter.
-  @db.StringProperty(required: true)
-  late String reporterEmail;
-
-  /// The case was opened at this time.
-  @db.DateTimeProperty(required: true)
-  late DateTime opened;
-
-  /// The case was resolved at this time (or null if it has not been resolved yet).
-  @db.DateTimeProperty()
-  DateTime? resolved;
-
-  /// The source of the case, one of:
-  /// - `external-notification`,
-  /// - `trusted-flagger`,
-  /// - `authorities`,
-  /// - `legal-referral`,
-  /// - `automated-detection`. (will not be used)
-  @db.StringProperty(required: true)
-  late String source;
-
-  /// The kind of the case, one of:
-  /// - `notification`, or,
-  /// - `appeal`
-  @db.StringProperty(required: true)
-  late String kind;
-
-  /// The fully qualified name of the entity this notification or appeal concerns.
-  /// - `package:<package>`
-  /// - `package-version:<package>/<version>`
-  /// - `publisher:<publisherId>`
-  @db.StringProperty(required: true)
-  late String subject;
-
-  /// The URL of the page from where the reporter navigated to the report page.
-  @db.StringProperty()
-  late String? url;
-
-  /// The `caseId` of the appeal (or null).
-  @db.StringProperty()
-  String? appealedCaseId;
-
-  /// Whether the reporter of the case is known owner of the [subject].
-  @db.BoolProperty()
-  bool isSubjectOwner = false;
-
-  /// One of:
-  /// - `pending`, if this is an appeal and we haven't decided anything yet.
-  /// - `no-action`, if this is a notification (kind = notification) and
-  ///   we decided to take no action.
-  /// - `moderation-applied`, if this is a notification (kind = notification) and
-  ///   we decided to apply content moderation.
-  /// - `no-action-upheld`, if this is an appeal (kind = appeal) of a notification
-  ///   where we took no-action, and we decided to uphold that decision.
-  /// - `no-action-reverted`, if this is an appeal (kind = appeal) of a notification
-  ///   where we took no-action, and we decided to revert that decision.
-  /// - `moderation-upheld`, if this is an appeal (kind = appeal) of a notification
-  ///   where we applied content moderation, and we decided to uphold that decision.
-  /// - `moderation-reverted`, if this is an appeal (kind = appeal) of a notification
-  ///   where we applied content moderation, and we decided to revert that decision.
-  @db.StringProperty(required: true)
-  String? status;
-
-  /// The basic justification of the moderation actions, one of:
-  /// - `null` if [status] is still `pending`.
-  /// - `none`, if there was no moderation action taken.
-  /// - `illegal`, if triggered by LCPS.
-  /// - `policy`, if moderated on the basis of policy violation.
-  @db.StringProperty()
-  String? grounds;
-
-  /// The high-level category of the violation reason:
-  /// `null` if [status] is still `pending`.
-  /// - `none`, if there was no violation and no moderation action has been taken.
-  /// - Ìf moderation action was taken, must be one of
-  ///   [ModerationViolation.violationValues].
-  @db.StringProperty()
-  String? violation;
-
-  /// `null`, if no moderation action was taken or [status] is still `pending`.
-  ///
-  /// The text from SOR statement sent to the user, specifically:
-  /// - What law was violated (if illegal content).
-  /// - What policy section was violated (if policy violation).
-  @db.StringProperty()
-  String? reason;
-
-  /// The JSON-encoded array of [ModerationActionLog] entries.
-  @db.StringProperty(propertyName: 'actionLog', indexed: false)
-  String? actionLogField;
-
-  ModerationCase();
-
-  ModerationCase.init({
-    required String caseId,
-    required this.reporterEmail,
-    required this.source,
-    required this.kind,
-    required this.status,
-    required this.subject,
-    required this.isSubjectOwner,
-    required this.url,
-    required this.appealedCaseId,
-  }) {
-    id = caseId;
-    opened = clock.now().toUtc();
-  }
-
+class ModerationCase extends db.Model<String> {
   /// Generates a short case id like `<yyyy><mm><dd>I0123456789`.
   static String generateCaseId({DateTime? now}) {
     now ??= clock.now();
     return '${now.toIso8601String().split('T').first.replaceAll('-', '')}'
         'I'
         '${createUuid().split('-').join('').substring(0, 10)}';
-  }
-
-  ModerationActionLog getActionLog() {
-    if (actionLogField == null) {
-      return ModerationActionLog(entries: []);
-    }
-    return ModerationActionLog.fromJson(
-      json.decode(actionLogField!) as Map<String, Object?>,
-    );
-  }
-
-  void setActionLog(ModerationActionLog value) {
-    actionLogField = json.encode(value.toJson());
-  }
-
-  /// Adds a new entry to the log with the current timestamp.
-  void addActionLogEntry(
-    String subject,
-    ModerationAction moderationAction,
-    String? note,
-  ) {
-    final log = getActionLog();
-    log.entries.add(
-      ModerationActionLogEntry(
-        timestamp: clock.now().toUtc(),
-        subject: subject,
-        moderationAction: moderationAction,
-        note: note,
-      ),
-    );
-    setActionLog(log);
-  }
-
-  Map<String, dynamic> toCompactInfo() {
-    return {
-      'caseId': caseId,
-      'reporterEmail': reporterEmail,
-      'kind': kind,
-      'opened': opened.toIso8601String(),
-      'resolved': resolved?.toIso8601String(),
-      'subject': subject,
-      if (appealedCaseId != null) 'appealedCaseId': appealedCaseId,
-    };
-  }
-
-  Map<String, dynamic> toDebugInfo() {
-    return {
-      'caseId': caseId,
-      'reporterEmail': reporterEmail,
-      'kind': kind,
-      'opened': opened.toIso8601String(),
-      'resolved': resolved?.toIso8601String(),
-      'source': source,
-      'subject': subject,
-      'isSubjectOwner': isSubjectOwner,
-      'url': url,
-      'status': status,
-      'grounds': grounds,
-      'violation': violation,
-      'reason': reason,
-      'appealedCaseId': appealedCaseId,
-      'actionLog': getActionLog().toJson(),
-    };
   }
 }
 
@@ -300,7 +123,7 @@ abstract class ModerationViolation {
   ];
 }
 
-/// Describes the parsed structure of a [ModerationCase.subject]
+/// Describes the parsed structure of a `ModerationCaseRow.subject`
 /// (or the same as URL parameter).
 class ModerationSubject {
   /// The kind of moderation as described by [ModerationSubjectKind], one of:
@@ -454,38 +277,4 @@ class ModerationSubjectKind {
   static const user = 'user';
 }
 
-@JsonSerializable(includeIfNull: false, explicitToJson: true)
-class ModerationActionLog {
-  final List<ModerationActionLogEntry> entries;
-
-  ModerationActionLog({required this.entries});
-
-  factory ModerationActionLog.fromJson(Map<String, Object?> json) =>
-      _$ModerationActionLogFromJson(json);
-
-  Map<String, Object?> toJson() => _$ModerationActionLogToJson(this);
-
-  bool get isNotEmpty => entries.isNotEmpty;
-}
-
 enum ModerationAction { apply, revert }
-
-@JsonSerializable(includeIfNull: false, explicitToJson: true)
-class ModerationActionLogEntry {
-  final DateTime timestamp;
-  final String subject;
-  final ModerationAction moderationAction;
-  final String? note;
-
-  ModerationActionLogEntry({
-    required this.timestamp,
-    required this.subject,
-    required this.moderationAction,
-    required this.note,
-  });
-
-  factory ModerationActionLogEntry.fromJson(Map<String, Object?> json) =>
-      _$ModerationActionLogEntryFromJson(json);
-
-  Map<String, Object?> toJson() => _$ModerationActionLogEntryToJson(this);
-}

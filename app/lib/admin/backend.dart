@@ -21,8 +21,7 @@ import 'package:ulid/ulid.dart';
 import '../account/backend.dart';
 import '../account/consent_backend.dart';
 import '../account/like_backend.dart';
-import '../admin/models.dart' hide ModerationActionLog;
-import '../admin/models.dart' as models show ModerationActionLog;
+import '../admin/models.dart';
 import '../audit/backend.dart';
 import '../audit/models.dart';
 import '../database/database.dart';
@@ -802,21 +801,7 @@ class AdminBackend {
     }
   }
 
-  /// The Datastore key of the [ModerationCase] with [caseId].
-  Key moderationCaseKey(String caseId) =>
-      dbService.emptyKey.append(ModerationCase, id: caseId);
-
-  /// Looks up the [ModerationCase] entity in Datastore.
-  ///
-  /// Use [lookupModerationCaseRow] for reading the case from SQL.
-  @visibleForTesting
-  Future<ModerationCase?> lookupModerationCase(String caseId) async {
-    return await dbService.lookupOrNull<ModerationCase>(
-      moderationCaseKey(caseId),
-    );
-  }
-
-  /// Reads the case with [caseId] from SQL.
+  /// Reads the case with [caseId].
   ///
   /// Returns `null` if the case doesn't exist.
   Future<ModerationCaseRow?> lookupModerationCaseRow(String caseId) async {
@@ -825,7 +810,7 @@ class AdminBackend {
     );
   }
 
-  /// Creates a new case in SQL (and then mirrors it to Datastore).
+  /// Creates a new case.
   Future<ModerationCaseRow> createModerationCase({
     required String caseId,
     required String reporterEmail,
@@ -856,12 +841,10 @@ class AdminBackend {
           .returnInserted()
           .executeAndFetch(),
     );
-    await _tryMirrorModerationCaseToDatastore(caseId);
     return row;
   }
 
-  /// Updates the selected fields of the case in SQL (and then mirrors it to
-  /// Datastore).
+  /// Updates the selected fields of the case.
   Future<ModerationCaseRow> updateModerationCase(
     String caseId, {
     String? kind,
@@ -895,11 +878,10 @@ class AdminBackend {
           .returnUpdated()
           .executeAndFetch();
     });
-    await _tryMirrorModerationCaseToDatastore(caseId);
     return row!;
   }
 
-  /// Resolves the pending case in SQL (and then mirrors it to Datastore).
+  /// Resolves the pending case.
   ///
   /// When [status] is `null`, it is derived from the case kind and the action
   /// logs of the case (and of the appealed case).
@@ -918,7 +900,7 @@ class AdminBackend {
         throw NotFoundException.resource(caseId);
       }
       if (mc.status != ModerationStatus.pending) {
-        throw InvalidInputException('ModerationCase is already closed.');
+        throw InvalidInputException('The moderation case is already closed.');
       }
 
       Future<bool> hasActionLog(String id) async {
@@ -996,12 +978,10 @@ class AdminBackend {
           .returnUpdated()
           .executeAndFetch();
     });
-    await _tryMirrorModerationCaseToDatastore(caseId);
     return row!;
   }
 
-  /// Appends an entry to the action log of the case in SQL (and then mirrors
-  /// the case to Datastore).
+  /// Appends an entry to the action log of the case.
   ///
   /// The append is idempotent: if the latest entry of the [subject] already
   /// has the same [action] and [note], nothing is added (e.g. when an action
@@ -1042,10 +1022,9 @@ class AdminBackend {
           )
           .execute();
     });
-    await _tryMirrorModerationCaseToDatastore(caseId);
   }
 
-  /// Deletes the case (and its action log) from SQL and from Datastore.
+  /// Deletes the case (and its action log).
   ///
   /// Throws [NotFoundException] if the case doesn't exist.
   Future<void> deleteModerationCase(String caseId) async {
@@ -1060,7 +1039,6 @@ class AdminBackend {
     if (deleted.isEmpty) {
       throw NotFoundException.resource(caseId);
     }
-    await _tryMirrorModerationCaseToDatastore(caseId);
   }
 
   /// Fetches the [ModerationCaseRow]s (optionally narrowed by [where]) together
@@ -1117,140 +1095,6 @@ class AdminBackend {
     );
   }
 
-  static bool _isSameActionLog(
-    ModerationActionLog l,
-    ModerationActionLogEntry e,
-  ) =>
-      l.createdAt.isAtSameMomentAs(e.timestamp) &&
-      l.subject == e.subject &&
-      l.action == e.moderationAction.name &&
-      l.note == e.note;
-
-  static bool _isSameMomentOrBothNull(DateTime? a, DateTime? b) =>
-      a == null ? b == null : (b != null && a.isAtSameMomentAs(b));
-
-  /// Makes the Datastore [ModerationCase] entity match the SQL rows of the
-  /// case (the entity is deleted if the SQL row is missing).
-  ///
-  /// SQL is the primary source, the Datastore entity is only a copy.
-  /// Returns whether the Datastore entity was changed.
-  Future<bool> mirrorModerationCaseToDatastore(String caseId) async {
-    final row = await lookupModerationCaseRow(caseId);
-    final logs = row == null
-        ? const <ModerationActionLog>[]
-        : await fetchModerationActionLogs(caseId);
-    final key = moderationCaseKey(caseId);
-    return await withRetryTransaction(_db, (tx) async {
-      final mc = await tx.lookupOrNull<ModerationCase>(key);
-      if (row == null) {
-        if (mc == null) return false;
-        tx.delete(key);
-        return true;
-      }
-      final actionLog = models.ModerationActionLog(
-        entries: [
-          for (final l in logs)
-            ModerationActionLogEntry(
-              timestamp: l.createdAt,
-              subject: l.subject,
-              moderationAction: ModerationAction.values.byName(l.action),
-              note: l.note,
-            ),
-        ],
-      );
-      if (mc != null && _isModerationCaseEntitySame(mc, row, logs)) {
-        return false;
-      }
-      final entity = mc ?? (ModerationCase()..id = caseId);
-      entity
-        ..reporterEmail = row.reporterEmail
-        ..opened = row.openedAt
-        ..resolved = row.resolvedAt
-        ..source = row.source
-        ..kind = row.kind
-        ..subject = row.subject
-        ..url = row.url
-        ..appealedCaseId = row.appealedCaseId
-        ..isSubjectOwner = row.isSubjectOwner
-        ..status = row.status
-        ..grounds = row.grounds
-        ..violation = row.violation
-        ..reason = row.reason
-        ..setActionLog(actionLog);
-      tx.insert(entity);
-      return true;
-    });
-  }
-
-  static bool _isModerationCaseEntitySame(
-    ModerationCase mc,
-    ModerationCaseRow row,
-    List<ModerationActionLog> logs,
-  ) {
-    if (mc.reporterEmail != row.reporterEmail ||
-        !mc.opened.isAtSameMomentAs(row.openedAt) ||
-        !_isSameMomentOrBothNull(mc.resolved, row.resolvedAt) ||
-        mc.source != row.source ||
-        mc.kind != row.kind ||
-        mc.subject != row.subject ||
-        mc.url != row.url ||
-        mc.appealedCaseId != row.appealedCaseId ||
-        mc.isSubjectOwner != row.isSubjectOwner ||
-        mc.status != row.status ||
-        mc.grounds != row.grounds ||
-        mc.violation != row.violation ||
-        mc.reason != row.reason) {
-      return false;
-    }
-    final entries = mc.getActionLog().entries;
-    if (entries.length != logs.length) return false;
-    for (var i = 0; i < logs.length; i++) {
-      if (!_isSameActionLog(logs[i], entries[i])) return false;
-    }
-    return true;
-  }
-
-  /// Writes the Datastore copy of the case, logging failures (see
-  /// [backfillModerationCasesDatastoreFromSql]).
-  Future<void> _tryMirrorModerationCaseToDatastore(String caseId) async {
-    try {
-      await mirrorModerationCaseToDatastore(caseId);
-    } catch (e, st) {
-      _logger.severe(
-        'Failed to update the Datastore copy of ModerationCase "$caseId".',
-        e,
-        st,
-      );
-    }
-  }
-
-  /// Syncs the Datastore [ModerationCase] entities with SQL: writes the
-  /// missing or changed entities.
-  ///
-  /// Entities without a SQL row are only logged and never deleted, as they
-  /// may have been written by an instance that doesn't use SQL yet.
-  ///
-  /// Returns the number of cases that were changed in Datastore.
-  Future<int> backfillModerationCasesDatastoreFromSql() async {
-    var count = 0;
-    final caseIds = (await primaryDatabase.withRetry(
-      (db) => db.moderationCases.select((c) => (c.caseId,)).fetch(),
-    )).toSet();
-    final entityIds = <String>{};
-    await for (final mc in _db.query<ModerationCase>().run()) {
-      entityIds.add(mc.caseId);
-    }
-    for (final caseId in caseIds) {
-      if (await mirrorModerationCaseToDatastore(caseId)) count++;
-    }
-    for (final caseId in entityIds.difference(caseIds)) {
-      _logger.warning(
-        'ModerationCase "$caseId" has no SQL row, keeping the Datastore entity.',
-      );
-    }
-    return count;
-  }
-
   /// Returns a valid [ModerationCaseRow] if it exists.
   /// Returns `null` if [caseId] is `none`.
   ///
@@ -1273,7 +1117,7 @@ class AdminBackend {
     return refCase;
   }
 
-  /// Scans SQL and deletes [ModerationCase] entries opened more than 3 years ago.
+  /// Deletes moderation cases opened more than 3 years ago.
   Future<void> deleteModerationCases() async {
     final before = clock.ago(days: 3 * 365).toUtc();
 
@@ -1482,7 +1326,7 @@ class AdminBackend {
     }
   }
 
-  /// Whether the [ModerationCase] has been appealed by [email] already.
+  /// Whether the case has been appealed by [email] already.
   Future<bool> isModerationCaseAppealedByEmail({
     required String caseId,
     required String email,

@@ -38,7 +38,7 @@ import '../shared/test_services.dart';
 
 void main() {
   group('Moderate package', () {
-    Future<ModerationCase> _report(String package) async {
+    Future<ModerationCaseRow> _report(String package) async {
       await withRetryPubApiClient((client) async {
         await client.postReport(
           ReportForm(
@@ -48,8 +48,10 @@ void main() {
           ),
         );
       });
-      final list = await dbService.query<ModerationCase>().run().toList();
-      return list.reduce((a, b) => a.opened.isAfter(b.opened) ? a : b);
+      final list = (await adminBackend.fetchModerationCasesWithLogs()).map(
+        (e) => e.$1,
+      );
+      return list.reduce((a, b) => a.openedAt.isAfter(b.openedAt) ? a : b);
     }
 
     Future<AdminInvokeActionResponse> _moderate(

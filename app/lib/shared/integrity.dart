@@ -21,7 +21,7 @@ import 'package:typed_sql/typed_sql.dart';
 import '../account/agent.dart';
 import '../account/models.dart';
 import '../admin/backend.dart';
-import '../admin/models.dart' hide ModerationActionLog;
+import '../admin/models.dart';
 import '../package/backend.dart';
 import '../package/model_properties.dart';
 import '../package/models.dart';
@@ -969,14 +969,39 @@ class IntegrityChecker extends _BaseIntegrityChecker {
         yield 'ModerationCase "${mc.caseId}" has action logged with invalid `subject`.';
       }
     }
-    // TODO: verify fields once the other PR lands
+    if (!ModerationSource.isValidSource(mc.source)) {
+      yield 'ModerationCase "${mc.caseId}" has invalid `source`.';
+    }
+    if (!ModerationKind.isValidKind(mc.kind)) {
+      yield 'ModerationCase "${mc.caseId}" has invalid `kind`.';
+    }
+    if (!ModerationStatus.isValidStatus(mc.status)) {
+      yield 'ModerationCase "${mc.caseId}" has invalid `status`.';
+    }
+    if ((mc.kind == ModerationKind.appeal) != (mc.appealedCaseId != null)) {
+      yield 'ModerationCase "${mc.caseId}" has mismatched `kind` and `appealedCaseId`.';
+    }
+    if (mc.status == ModerationStatus.pending) {
+      if (mc.grounds != null || mc.violation != null || mc.reason != null) {
+        yield 'ModerationCase "${mc.caseId}" is pending but has `grounds`, `violation` or `reason`.';
+      }
+    } else {
+      if (mc.grounds != ModerationGrounds.none &&
+          !ModerationGrounds.resolveValues.contains(mc.grounds)) {
+        yield 'ModerationCase "${mc.caseId}" has invalid `grounds`.';
+      }
+      if (mc.violation != ModerationViolation.none &&
+          !ModerationViolation.violationValues.contains(mc.violation)) {
+        yield 'ModerationCase "${mc.caseId}" has invalid `violation`.';
+      }
+    }
 
     if (mc.appealedCaseId != null) {
       final appealed = await primaryDatabase.withRetry(
         (db) => db.moderationCases.byKey(mc.appealedCaseId!).fetch(),
       );
       if (appealed == null) {
-        yield 'ModerationCase "${mc.caseId}" references an appealed case that does not exists.';
+        yield 'ModerationCase "${mc.caseId}" references an appealed case that does not exist.';
       }
     }
   }

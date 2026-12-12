@@ -132,7 +132,7 @@ List<NeatPeriodicTaskScheduler> createPeriodicTaskSchedulers({
       task: () async => await apiExporter.synchronizeExportedApi(),
     ),
 
-    // Deletes ModerationCase entities.
+    // Deletes old moderation cases.
     _daily(
       name: 'delete-moderation-cases',
       isRuntimeVersioned: false,

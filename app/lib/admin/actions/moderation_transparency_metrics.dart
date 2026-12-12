@@ -15,7 +15,7 @@ final moderationTransparencyMetrics = AdminAction(
   name: 'moderation-transparency-metrics',
   summary: 'Collects and provides transparency metrics.',
   description: '''
-Scans ModerationCase and User entities and collects statistics
+Scans moderation cases and users and collects statistics
 required for the  transparency metrics report.
 ''',
   options: {
