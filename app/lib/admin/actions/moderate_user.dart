@@ -25,7 +25,7 @@ The active web sessions of the user will be expired.
 ''',
   options: {
     'case':
-        'The ModerationCase.caseId that this action is part of (or `none`).',
+        'The caseId of the moderation case that this action is part of (or `none`).',
     'user': 'The user-id or the email of the user to be moderated',
     'reason':
         'The reason for user moderation. One of ${UserModeratedReason.values.join(', ')}.',

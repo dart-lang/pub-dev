@@ -11,7 +11,7 @@ import 'package:_pub_shared/data/package_api.dart';
 import 'package:clock/clock.dart';
 import 'package:http/http.dart' as http;
 import 'package:pub_dev/admin/backend.dart';
-import 'package:pub_dev/admin/models.dart';
+import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/fake/backend/fake_pub_worker.dart';
 import 'package:pub_dev/package/backend.dart';
@@ -19,7 +19,6 @@ import 'package:pub_dev/scorecard/backend.dart';
 import 'package:pub_dev/search/backend.dart';
 import 'package:pub_dev/service/async_queue/async_queue.dart';
 import 'package:pub_dev/shared/configuration.dart';
-import 'package:pub_dev/shared/datastore.dart';
 import 'package:pub_dev/shared/exceptions.dart';
 import 'package:pub_dev/shared/versions.dart';
 import 'package:pub_dev/task/backend.dart';
@@ -34,7 +33,7 @@ import '../shared/test_services.dart';
 
 void main() {
   group('Moderate package version', () {
-    Future<ModerationCase> _report(String package, String version) async {
+    Future<ModerationCaseRow> _report(String package, String version) async {
       await withRetryPubApiClient((client) async {
         await client.postReport(
           ReportForm(
@@ -44,8 +43,10 @@ void main() {
           ),
         );
       });
-      final list = await dbService.query<ModerationCase>().run().toList();
-      return list.reduce((a, b) => a.opened.isAfter(b.opened) ? a : b);
+      final list = (await adminBackend.fetchModerationCasesWithLogs()).map(
+        (e) => e.$1,
+      );
+      return list.reduce((a, b) => a.openedAt.isAfter(b.openedAt) ? a : b);
     }
 
     Future<AdminInvokeActionResponse> _moderate(
@@ -135,8 +136,8 @@ void main() {
         expect(p2!.latestVersion, '2.0.0-dev');
         await expectPackageInSqlMatchesDatastore('oxygen');
 
-        final mc2 = await adminBackend.lookupModerationCase(mc.caseId);
-        expect(mc2!.getActionLog().entries, hasLength(1));
+        final logs = await adminBackend.fetchModerationActionLogs(mc.caseId);
+        expect(logs, hasLength(1));
       },
     );
 

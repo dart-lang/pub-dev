@@ -5,7 +5,7 @@
 import 'package:_pub_shared/search/search_form.dart';
 import 'package:clock/clock.dart';
 import 'package:pub_dev/admin/backend.dart';
-import 'package:pub_dev/admin/models.dart' hide ModerationActionLog;
+import 'package:pub_dev/admin/models.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:typed_sql/typed_sql.dart';
 
@@ -13,9 +13,9 @@ import 'actions.dart';
 
 final moderationCaseList = AdminAction(
   name: 'moderation-case-list',
-  summary: 'List ModerationCase entities.',
+  summary: 'List moderation cases.',
   description: '''
-List ModerationCase entities with filter options.
+List moderation cases with filter options.
 ''',
   options: {
     'sort': 'Sort by the given attribute: `opened` (default), `resolved`.',

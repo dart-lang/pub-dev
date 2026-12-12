@@ -427,10 +427,6 @@ void main() {
           'appealedCaseId': null,
           'actionLog': {'entries': []},
         });
-
-        // the SQL-based output is the same as the Datastore-based one
-        final mc = await adminBackend.lookupModerationCase(caseId);
-        expect(rs.output, mc!.toDebugInfo());
       },
     );
 
@@ -472,7 +468,7 @@ void main() {
         );
         expect(rs.output, {'deleted': true});
 
-        expect(await adminBackend.lookupModerationCase(caseId), isNull);
+        expect(await adminBackend.lookupModerationCaseRow(caseId), isNull);
       },
     );
 
