@@ -20,7 +20,6 @@ import 'package:pub_dev/fake/backend/fake_pub_worker.dart';
 import 'package:pub_dev/frontend/handlers/pubapi.client.dart';
 import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/publisher/backend.dart';
-import 'package:pub_dev/publisher/models.dart';
 import 'package:pub_dev/scorecard/backend.dart';
 import 'package:pub_dev/service/async_queue/async_queue.dart';
 import 'package:pub_dev/shared/exceptions.dart';
@@ -633,15 +632,11 @@ void main() {
           expect(publisher!.contactEmail, isNull);
           expect(publisher.isAbandoned, isTrue);
 
-          final members = await dbService
-              .query<PublisherMember>(
-                ancestorKey: dbService.emptyKey.append(
-                  Publisher,
-                  id: 'example.com',
-                ),
-              )
-              .run()
-              .toList();
+          final members = await primaryDatabase.withRetry(
+            (db) => db.publisherMembers
+                .where((m) => m.publisherId.equalsValue('example.com'))
+                .fetch(),
+          );
           expect(members, isEmpty);
         },
       );

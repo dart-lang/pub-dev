@@ -25,7 +25,6 @@ import '../admin/models.dart' hide ModerationActionLog;
 import '../package/backend.dart';
 import '../package/model_properties.dart';
 import '../package/models.dart';
-import '../publisher/models.dart';
 import '../service/email/email_templates.dart'
     show isValidEmail, looksLikeEmail;
 import '../shared/env_config.dart';
@@ -57,7 +56,7 @@ extension _SqlMirrorGracePeriodExt on DateTime {
 /// The unmapped/unused fields that we expect to be present on some entities.
 /// The presence of such fields won't be reported as integrity issue, only
 /// the absent ones will be reported.
-const _allowedUnmappedFields = {'Package.isBlocked', 'Publisher.isBlocked'};
+const _allowedUnmappedFields = {'Package.isBlocked'};
 
 @visibleForTesting
 Stream<String> findAllIntegrityProblems() async* {
@@ -183,12 +182,9 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     yield* _checkUsers();
     yield* _checkUserSessions();
 
-    final publisherAttributes = _PublisherAttributes();
-    yield* _checkPublishers(publisherAttributes);
-    yield* _checkPublisherMembers(publisherAttributes);
-    yield* _checkPublishersAfterMembers(publisherAttributes);
-    yield* _checkPackages(publisherAttributes: publisherAttributes);
-    publisherAttributes.clear(); // no longer used
+    yield* _checkPublishers();
+    yield* _checkPackages();
+    yield* _checkPackagesOfAbandonedPublishers();
 
     yield* _checkVersions();
     yield* _checkLikes();
@@ -287,93 +283,101 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     }
   }
 
-  Stream<String> _checkPublishers(
-    _PublisherAttributes publisherAttributes,
-  ) async* {
+  /// Checks the SQL publishers and their members.
+  ///
+  /// Each check is a single SQL query that returns only the offending rows.
+  Stream<String> _checkPublishers() async* {
     _logger.info('Scanning Publishers...');
-    yield* _queryWithPool<Publisher>((p) async* {
-      publisherAttributes.addPublisher(p);
 
+    // moderated flags, and (non-)abandoned publishers without members
+    final publishers = await primaryDatabase.withRetry(
+      (db) => db.publishers
+          .where(
+            (p) =>
+                (p.isModerated & p.moderatedAt.isNull()) |
+                (p.isModerated.not() & p.moderatedAt.isNotNull()) |
+                p.members.exists().not(),
+          )
+          .select(
+            (p) => (
+              p.publisherId,
+              p.isAbandoned,
+              p.isModerated,
+              p.moderatedAt,
+              p.contactEmail,
+              p.members.exists(),
+            ),
+          )
+          .fetch(),
+    );
+    for (final (id, isAbandoned, isModerated, moderatedAt, email, hasMembers)
+        in publishers) {
       yield* _checkModeratedFlags(
         kind: 'Publisher',
-        id: p.publisherId,
-        isModerated: p.isModerated,
-        moderatedAt: p.moderatedAt,
+        id: id,
+        isModerated: isModerated,
+        moderatedAt: moderatedAt,
       );
-
-      if (p.updated != null && p.updated!.isOlderThanSqlMirrorGracePeriod) {
-        final sqlRow = await primaryDatabase.withRetry(
-          (db) => db.publishers.byKey(p.publisherId).fetch(),
-        );
-        if (sqlRow == null) {
-          yield 'Publisher "${p.publisherId}" has not been mirrored to SQL.';
-        } else if (!sqlRow.updatedAt.isAtSameMomentAs(p.updated!)) {
-          yield 'Publisher "${p.publisherId}" has different `updated` in SQL '
-              '(${sqlRow.updatedAt.toIso8601String()}) than in Datastore '
-              '(${p.updated!.toIso8601String()}).';
-        }
+      if (hasMembers) continue;
+      if (!isAbandoned) {
+        yield 'Publisher "$id" has no members, but it is not marked as abandoned.';
+      } else if (email != null && email.isNotEmpty) {
+        yield 'Publisher "$id" is marked as abandoned, has no members, '
+            'but still has contact email.';
       }
-    });
-  }
+    }
 
-  Stream<String> _checkPublishersAfterMembers(
-    _PublisherAttributes publisherAttributes,
-  ) async* {
-    for (final publisherId in publisherAttributes.publisherIds) {
-      if (publisherAttributes.isAbandoned(publisherId)) {
-        if (publisherAttributes.hasContact(publisherId) &&
-            publisherAttributes.hasNoMember(publisherId)) {
-          yield 'Publisher "$publisherId" is marked as abandoned, has no members, '
-              'but still has contact email.';
-        }
-      } else {
-        if (publisherAttributes.hasNoMember(publisherId)) {
-          yield 'Publisher "$publisherId" has no members, but it is not marked as abandoned.';
-        }
+    // members that are deleted, or non-blocked members of abandoned publishers
+    // (the existence of the User and the Publisher is enforced by foreign keys)
+    final members = await primaryDatabase.withRetry(
+      (db) => db.publisherMembers
+          .join(db.publishers)
+          .on((m, p) => m.publisherId.equals(p.publisherId))
+          .join(db.users)
+          .on((m, p, u) => m.userId.equals(u.userId))
+          .where(
+            (m, p, u) => u.isDeleted | (p.isAbandoned & u.isModerated.not()),
+          )
+          .select(
+            (m, p, u) => (m.publisherId, m.userId, p.isAbandoned, u.isDeleted),
+          )
+          .fetch(),
+    );
+    for (final (publisherId, userId, isAbandoned, isDeleted) in members) {
+      if (isDeleted) {
+        yield 'PublisherMember "$publisherId / $userId" references a deleted User "$userId".';
+      } else if (isAbandoned) {
+        yield 'Publisher "$publisherId" is marked as abandoned, but has non-blocked member ("$userId").';
       }
     }
   }
 
-  Stream<String> _checkPublisherMembers(
-    _PublisherAttributes publisherAttributes,
-  ) async* {
-    _logger.info('Scanning PublisherMembers...');
-    yield* _queryWithPool<PublisherMember>((pm) async* {
-      if (pm.id != pm.userId) {
-        yield 'PublisherMember "${pm.id}" has bad `userId` value: "${pm.userId}".';
-      }
-      publisherAttributes.increaseMemberCount(pm.publisherId);
-      if (!publisherAttributes.publisherIds.contains(pm.publisherId)) {
-        // double check actual status to prevent misreports on cache race conditions
-        final p = await _db.lookupOrNull<Publisher>(pm.publisherKey);
-        if (p == null) {
-          yield 'PublisherMember "${pm.userId}" references a non-existing `publisherId`: "${pm.publisherId}".';
-        }
-      }
-      if (pm.userId == null) {
-        yield 'PublisherMember of "${pm.publisherId}" has no `userId`.';
-      } else {
-        yield* _checkUserValid(
-          pm.userId!,
-          entityType: 'PublisherMember',
-          entityId: '${pm.publisherId} / ${pm.userId}',
-        );
-
-        if (!_blockedUsers.contains(pm.userId!) &&
-            publisherAttributes.isAbandoned(pm.publisherId)) {
-          yield 'Publisher "${pm.publisherId}" is marked as abandoned, but has non-blocked member ("${pm.userId}").';
-        }
-      }
-    });
+  /// Visible, non-discontinued packages must not have an abandoned publisher.
+  Stream<String> _checkPackagesOfAbandonedPublishers() async* {
+    final names = await primaryDatabase.withRetry(
+      (db) => db.packages
+          .join(db.publishers)
+          .on((pkg, pub) => pkg.publisherId.equals(pub.publisherId))
+          .where(
+            (pkg, pub) =>
+                pub.isAbandoned &
+                pkg.isModerated.not() &
+                pkg.isAdminDeleted.not() &
+                pkg.isDiscontinued.not(),
+          )
+          .select((pkg, pub) => (pkg.name,))
+          .fetch(),
+    );
+    for (final name in names) {
+      yield 'Package "$name" has an abandoned publisher, must be marked discontinued.';
+    }
   }
 
-  Stream<String> _checkPackages({
-    required _PublisherAttributes publisherAttributes,
-  }) async* {
+  Stream<String> _checkPackages() async* {
     _logger.info('Scanning Packages...');
     yield* _streamWithPool(
       () => packageBackend.allPackages(),
-      (p) => _checkPackage(p, publisherAttributes: publisherAttributes),
+      _checkPackage,
     );
 
     for (final r in _packageReplacedBys.entries) {
@@ -383,10 +387,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     }
   }
 
-  Stream<String> _checkPackage(
-    PackageRow p, {
-    required _PublisherAttributes publisherAttributes,
-  }) async* {
+  Stream<String> _checkPackage(PackageRow p) async* {
     _packages.add(p.name);
     if (p.replacedBy != null) {
       _packageReplacedBys[p.name] = p.replacedBy!;
@@ -401,13 +402,6 @@ class IntegrityChecker extends _BaseIntegrityChecker {
       // no publisher
       if (p.publisherId == null && p.isVisible && !p.isDiscontinued) {
         yield 'Package "${p.name}" has no uploaders, must be marked discontinued.';
-      }
-
-      if (p.publisherId != null &&
-          publisherAttributes.isAbandoned(p.publisherId!) &&
-          p.isVisible &&
-          !p.isDiscontinued) {
-        yield 'Package "${p.name}" has an abandoned publisher, must be marked discontinued.';
       }
     }
     final assignedTags = p.assignedTags;
@@ -957,45 +951,6 @@ class IntegrityChecker extends _BaseIntegrityChecker {
 
 typedef StreamingIssuesFn = Stream<String> Function();
 typedef StreamingIssuesFnCallback = void Function(StreamingIssuesFn fn);
-
-class _PublisherAttributes {
-  final publisherIds = <String>{};
-  final _abandoned = <String>{};
-  final _withoutContact = <String>{};
-  final _memberCount = <String, int>{};
-
-  void addPublisher(Publisher p) {
-    publisherIds.add(p.publisherId);
-    if (p.isAbandoned) {
-      _abandoned.add(p.publisherId);
-    }
-    if (!p.hasContactEmail) {
-      _withoutContact.add(p.publisherId);
-    }
-  }
-
-  bool isAbandoned(String publisherId) {
-    return _abandoned.contains(publisherId);
-  }
-
-  bool hasContact(String publisherId) {
-    return !_withoutContact.contains(publisherId);
-  }
-
-  bool hasNoMember(String publisherId) {
-    return (_memberCount[publisherId] ?? 0) == 0;
-  }
-
-  void increaseMemberCount(String publisherId) {
-    _memberCount[publisherId] = (_memberCount[publisherId] ?? 0) + 1;
-  }
-
-  void clear() {
-    _abandoned.clear();
-    _withoutContact.clear();
-    _memberCount.clear();
-  }
-}
 
 /// Check that `isModerated` and `moderatedAt` are consistent.
 Stream<String> _checkModeratedFlags({

@@ -22,7 +22,6 @@ import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
 
 import '../database/package_sql_utils.dart';
-import '../database/publisher_sql_utils.dart';
 import '../frontend/handlers/_utils.dart';
 import '../package/backend_test_utils.dart';
 import '../shared/handlers_test_utils.dart';
@@ -415,7 +414,6 @@ void main() {
           'example.com',
         );
         expect(members, isEmpty);
-        await expectPublisherInSqlMatchesDatastore('example.com');
       },
     );
   });

@@ -2,12 +2,10 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'package:gcloud/db.dart';
 import 'package:pub_dev/account/like_backend.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/package/backend.dart';
-import 'package:pub_dev/publisher/models.dart';
 import 'package:pub_dev/tool/test_profile/models.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
@@ -42,10 +40,14 @@ void main() {
         expect(versions.single.version, '3.1.0');
         expect(versions.single.uploader, users.single.userId);
 
-        final publishers = await dbService.query<Publisher>().run().toList();
+        final publishers = await primaryDatabase.withRetry(
+          (db) => db.publishers.fetch(),
+        );
         expect(publishers.single.publisherId, 'example.com');
 
-        final members = await dbService.query<PublisherMember>().run().toList();
+        final members = await primaryDatabase.withRetry(
+          (db) => db.publisherMembers.fetch(),
+        );
         expect(members.single.userId, users.single.userId);
         expect(members.single.role, 'admin');
       },
@@ -69,10 +71,14 @@ void main() {
         expect(packageNames, contains('http_parser'));
         expect(packageNames, contains('path'));
 
-        final publishers = await dbService.query<Publisher>().run().toList();
+        final publishers = await primaryDatabase.withRetry(
+          (db) => db.publishers.fetch(),
+        );
         expect(publishers, isEmpty);
 
-        final members = await dbService.query<PublisherMember>().run().toList();
+        final members = await primaryDatabase.withRetry(
+          (db) => db.publisherMembers.fetch(),
+        );
         expect(members, isEmpty);
       },
     );
@@ -99,10 +105,14 @@ void main() {
         expect(versions.single.version, '1.2.7');
         expect(versions.single.uploader, users.single.userId);
 
-        final publishers = await dbService.query<Publisher>().run().toList();
+        final publishers = await primaryDatabase.withRetry(
+          (db) => db.publishers.fetch(),
+        );
         expect(publishers, isEmpty);
 
-        final members = await dbService.query<PublisherMember>().run().toList();
+        final members = await primaryDatabase.withRetry(
+          (db) => db.publisherMembers.fetch(),
+        );
         expect(members, isEmpty);
       },
     );

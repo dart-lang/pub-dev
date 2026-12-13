@@ -7,7 +7,7 @@ import 'package:pub_dev/account/models.dart';
 import 'package:pub_dev/admin/backend.dart';
 import 'package:pub_dev/audit/models.dart';
 import 'package:pub_dev/package/models.dart';
-import 'package:pub_dev/publisher/backend.dart';
+import 'package:pub_dev/publisher/models.dart';
 import 'package:pub_dev/service/email/models.dart';
 import 'package:pub_dev/service/security_advisories/models.dart';
 import 'package:pub_dev/shared/datastore.dart';
@@ -20,9 +20,13 @@ final _logger = Logger('backfill_new_fields');
 /// CHANGELOG.md must be updated with the new fields, and the next
 /// release could remove the backfill from here.
 Future<void> backfillNewFields() async {
-  // NOTE: Keep this around until Publisher and PublisherMember are migrated to use SQL.
-  _logger.info('Backfilling publishers and publisher members...');
-  await publisherBackend.syncPublishersToDatastore();
+  // NOTE: Keep this around until the Publisher and PublisherMember Datastore
+  // entities are gone.
+  _logger.info('Deleting Publisher and PublisherMember entities...');
+  await dbService.deleteWithQuery<PublisherMember>(
+    dbService.query<PublisherMember>(),
+  );
+  await dbService.deleteWithQuery<Publisher>(dbService.query<Publisher>());
 
   // NOTE: Keep this around until the ModerationCase Datastore copy is removed.
   _logger.info('Backfilling moderation cases in Datastore...');

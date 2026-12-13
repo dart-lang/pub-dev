@@ -292,7 +292,7 @@ Future<R> _withPubServices<R>(FutureOr<R> Function() fn) async {
         registerScopeExitCallback(() async => nameTracker.stopTracking());
         registerPackageIndexHolder(PackageIndexHolder());
         registerIndexUpdater(IndexUpdater());
-        registerPublisherBackend(PublisherBackend(dbService));
+        registerPublisherBackend(PublisherBackend());
         registerScoreCardBackend(ScoreCardBackend());
         registerScopeExitCallback(scoreCardBackend.close);
         registerSearchBackend(

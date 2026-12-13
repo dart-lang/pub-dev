@@ -2,10 +2,7 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'package:gcloud/db.dart';
-
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
-import 'package:pub_dev/publisher/models.dart';
 import 'package:pub_dev/tool/test_profile/models.dart';
 
 final emptyTestProfile = TestProfile(defaultUser: 'admin@pub.dev');
@@ -90,15 +87,3 @@ environment:
 dependencies:
   $dependsOn: any
 ''';
-
-PublisherMember publisherMember(
-  String? userId,
-  String publisherId,
-  String role,
-) => PublisherMember()
-  ..parentKey = Key.emptyKey(Partition(null)).append(Publisher, id: publisherId)
-  ..id = userId
-  ..userId = userId
-  ..created = DateTime(2019, 07, 16)
-  ..updated = DateTime(2019, 07, 16)
-  ..role = role;
