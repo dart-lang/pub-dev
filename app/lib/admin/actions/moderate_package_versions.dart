@@ -164,10 +164,6 @@ Future<Map<String, dynamic>> adminMarkPackageVersionVisibility(
 
       return v;
     });
-    await packageBackend.mirrorPackageToDatastore(
-      package,
-      versions: [canonicalVersion!],
-    );
     await afterUpdate?.call(valueToSet);
 
     await triggerPackagePostUpdates(package, exportForceDelete: true).future;

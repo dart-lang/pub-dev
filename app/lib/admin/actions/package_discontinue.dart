@@ -54,7 +54,6 @@ Sets the `Package.isDiscontinued` and `Package.replacedBy` properties.
       await packageBackend.writePackageDraft(db, pkg);
       return pkg;
     });
-    await packageBackend.mirrorPackageToDatastore(package);
 
     return {
       'package': {

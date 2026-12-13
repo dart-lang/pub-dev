@@ -66,13 +66,6 @@ final maxAssetContentLength = 256 * 1024;
 final _defaultMaxVersionsPerPackage = 1000;
 
 final Logger _logger = Logger('pub.cloud_repository');
-const _allAssetKinds = [
-  AssetKind.pubspec,
-  AssetKind.readme,
-  AssetKind.changelog,
-  AssetKind.example,
-  AssetKind.license,
-];
 
 final _validGitHubUserOrRepoRegExp = RegExp(
   r'^[a-z0-9\-\._]+$',
@@ -216,6 +209,26 @@ class PackageBackend {
     );
   }
 
+  Stream<PackageVersionRow> allPackageVersions({int batchSize = 1000}) {
+    return fetchAllPaginated<PackageVersionRow, (String, String)>(
+      initialCursor: ('', ''),
+      batchSize: batchSize,
+      fetchPage: (db, after, batchSize) => db.packageVersions
+          .where(
+            (v) =>
+                (v.package >= toExpr(after.$1)) &
+                ((v.package > toExpr(after.$1)) |
+                    (v.version > toExpr(after.$2))),
+          )
+          .orderBy(
+            (v) => [(v.package, Order.ascending), (v.version, Order.ascending)],
+          )
+          .limit(batchSize)
+          .fetch(),
+      cursorOf: (v) => (v.package, v.version),
+    );
+  }
+
   /// Returns the names of the packages owned by [publisherId].
   Future<List<String>> packageNamesOfPublisher(String publisherId) async {
     final rows = await primaryDatabase.withRetry(
@@ -226,13 +239,6 @@ class PackageBackend {
           .fetch(),
     );
     return rows;
-  }
-
-  /// Datastore listing, for backfills only.
-  Stream<Package> datastoreAllPackages() => db.query<Package>().run();
-
-  Stream<String> datastoreAllPackageNames() {
-    return datastoreAllPackages().map((p) => p.name!);
   }
 
   /// Retrieves the packages that need to be included in sitemap.txt.
@@ -297,8 +303,9 @@ class PackageBackend {
   ///
   /// Returns `null` if the package doesn't exist.
   Future<Package?> lookupPackage(String packageName) async {
-    final packageKey = db.emptyKey.append(Package, id: packageName);
-    return await db.lookupOrNull<Package>(packageKey);
+    return await primaryDatabase.withRetry(
+      (db) => lookupPackageDraft(db, packageName),
+    );
   }
 
   /// Whether the package exists in SQL.
@@ -569,16 +576,16 @@ class PackageBackend {
     if (current == null || current.updatedAt.isAfter(p.updated!)) {
       return;
     }
-    await _syncPackageUploaders(db, p.name!, p.uploaders ?? const []);
+    await setPackageUploaders(db, p.name!, p.uploaders ?? const []);
   }
 
   /// Makes the uploader rows of [package] match [uploaders].
   ///
-  /// Must run after the package row is written, because of the foreign key.
-  Future<void> _syncPackageUploaders(
+  /// The package row must exist, because of the foreign key.
+  Future<void> setPackageUploaders(
     Database<PrimarySchema> db,
     String package,
-    List<String> uploaders,
+    Iterable<String> uploaders,
   ) async {
     final wanted = uploaders.toSet();
     final existing =
@@ -612,6 +619,91 @@ class PackageBackend {
           .delete()
           .execute();
     }
+  }
+
+  /// Reads the uploaders of [package] inside the transaction.
+  Future<List<String>> lookupPackageUploadersInTx(
+    Database<PrimarySchema> db,
+    String package,
+  ) async {
+    return await db.packageUploaders
+        .where((u) => u.package.equalsValue(package))
+        .orderBy((u) => [(u.userId, Order.ascending)])
+        .select((u) => (u.userId,))
+        .fetch();
+  }
+
+  /// Returns the `updatedAt` value to be used when [row] is updated: the
+  /// current time, but never earlier than the current value of the row.
+  DateTime nextPackageUpdatedAt(PackageRow row) {
+    final now = clock.now().toUtc();
+    return now.isAfter(row.updatedAt)
+        ? now
+        : row.updatedAt.add(const Duration(microseconds: 1));
+  }
+
+  /// Updates the provided fields of the package [row] (and its `updatedAt`
+  /// timestamp) inside the transaction.
+  ///
+  /// The `moderatedAt` and `adminDeletedAt` timestamps are set or cleared with
+  /// the matching flags.
+  Future<void> updatePackageInTx(
+    Database<PrimarySchema> db,
+    PackageRow row, {
+    String? publisherId,
+    bool clearPublisherId = false,
+    bool? isDiscontinued,
+    String? replacedBy,
+    bool clearReplacedBy = false,
+    bool? isUnlisted,
+    bool? isModerated,
+    bool? isAdminDeleted,
+    List<String>? assignedTags,
+    List<String>? deletedVersions,
+    PublishingConfig? publishingConfig,
+  }) async {
+    final newPublisherId = clearPublisherId
+        ? null
+        : (publisherId ?? row.publisherId);
+    final newReplacedBy = clearReplacedBy
+        ? null
+        : (replacedBy ?? row.replacedBy);
+    final newIsModerated = isModerated ?? row.isModerated;
+    final newIsAdminDeleted = isAdminDeleted ?? row.isAdminDeleted;
+    final now = clock.now().toUtc();
+    final newModeratedAt = isModerated == null
+        ? row.moderatedAt
+        : (isModerated ? now : null);
+    final newAdminDeletedAt = isAdminDeleted == null
+        ? row.adminDeletedAt
+        : (isAdminDeleted ? now : null);
+    final newPublishingConfigJson = publishingConfig == null
+        ? row.publishingConfigJson
+        : JsonValue(publishingConfig.toJson());
+    await db.packages
+        .byKey(row.name)
+        .update(
+          (_, set) => set(
+            updatedAt: nextPackageUpdatedAt(row).asExpr,
+            publisherId: newPublisherId.asExpr,
+            isDiscontinued: (isDiscontinued ?? row.isDiscontinued).asExpr,
+            replacedBy: newReplacedBy.asExpr,
+            isUnlisted: (isUnlisted ?? row.isUnlisted).asExpr,
+            isModerated: newIsModerated.asExpr,
+            moderatedAt: newModeratedAt.asExpr,
+            isAdminDeleted: newIsAdminDeleted.asExpr,
+            adminDeletedAt: newAdminDeletedAt.asExpr,
+            assignedTagsJson: JsonValue(
+              assignedTags ?? row.assignedTags,
+            ).asExpr,
+            deletedVersionsJson: JsonValue(
+              deletedVersions ??
+                  (row.deletedVersionsJson.value as List).cast<String>(),
+            ).asExpr,
+            publishingConfigJson: newPublishingConfigJson.asExpr,
+          ),
+        )
+        .execute();
   }
 
   Future<void> _upsertPackageVersion(
@@ -715,9 +807,6 @@ class PackageBackend {
         return true;
       },
     );
-    if (changed) {
-      await mirrorPackageToDatastore(name);
-    }
     return changed;
   }
 
@@ -785,259 +874,11 @@ class PackageBackend {
       ..adminDeletedAt = row.adminDeletedAt;
   }
 
-  /// Copies the package (and the [versions] with their derived entities) to
-  /// Datastore.
-  ///
-  /// The [deletedVersions] and the versions that no longer exist are removed.
-  /// If the package no longer exists, all of its entities are removed.
-  ///
-  /// The copy is repeated if the package changes while it is being written.
-  Future<void> mirrorPackageToDatastore(
-    String package, {
-    Iterable<String> versions = const [],
-    Iterable<String> deletedVersions = const [],
-  }) async {
-    final touched = {...versions, ...deletedVersions};
-    for (var attempt = 1; ; attempt++) {
-      final snapshot = await primaryDatabase.withRetry((db) async {
-        final row = await db.packages.byKey(package).fetch();
-        if (row == null) return null;
-        final uploaders = await db.packageUploaders
-            .where((u) => u.package.equalsValue(package))
-            .orderBy((u) => [(u.userId, Order.ascending)])
-            .select((u) => (u.userId,))
-            .fetch();
-        final versionRows = <PackageVersionRow>[];
-        final assetRows = <PackageVersionAssetRow>[];
-        for (final version in touched) {
-          final v = await db.packageVersions.byKey(package, version).fetch();
-          if (v == null) continue;
-          versionRows.add(v);
-          assetRows.addAll(
-            await db.packageVersionAssets
-                .where(
-                  (a) =>
-                      a.package.equalsValue(package) &
-                      a.version.equalsValue(version),
-                )
-                .fetch(),
-          );
-        }
-        return (row, uploaders, versionRows, assetRows);
-      });
-      await _writeDatastoreMirror(package, snapshot, touched);
-      final current = await primaryDatabase.withRetry(
-        (db) => db.packages.byKey(package).fetch(),
-      );
-      if (_sameMirroredState(snapshot?.$1, current)) return;
-      if (attempt >= 3) {
-        _logger.warning(
-          'The SQL row of package "$package" kept changing while mirroring '
-          'it to Datastore, the copy may be stale until the next backfill.',
-        );
-        return;
-      }
-    }
-  }
-
-  Future<void> _writeDatastoreMirror(
-    String package,
-    (
-      PackageRow,
-      List<String>,
-      List<PackageVersionRow>,
-      List<PackageVersionAssetRow>,
-    )?
-    snapshot,
-    Set<String> touched,
-  ) async {
-    final packageKey = db.emptyKey.append(Package, id: package);
-    if (snapshot == null) {
-      final versions = await db
-          .query<PackageVersion>(ancestorKey: packageKey)
-          .run()
-          .map((v) => v.key)
-          .toList();
-      final assets =
-          await (db.query<PackageVersionAsset>()..filter('package =', package))
-              .run()
-              .map((a) => a.key)
-              .toList();
-      final keys = [...versions, ...assets];
-      for (var i = 0; i < keys.length; i += _deleteChunkSize) {
-        await withRetryTransaction(db, (tx) async {
-          tx.queueMutations(
-            deletes: keys.skip(i).take(_deleteChunkSize).toList(),
-          );
-        });
-      }
-      await withRetryTransaction(db, (tx) async {
-        tx.queueMutations(deletes: [packageKey]);
-      });
-      return;
-    }
-    final (row, uploaders, versionRows, assetRows) = snapshot;
-    final present = {for (final v in versionRows) v.version};
-    await withRetryTransaction(db, (tx) async {
-      final existing = await tx.lookupOrNull<Package>(packageKey);
-      final inserts = <Model>[_packageFromRow(row, uploaders, existing)];
-      final deletes = <Key>[];
-      for (final v in versionRows) {
-        final versionKey = packageKey.append(PackageVersion, id: v.version);
-        final existingVersion = await tx.lookupOrNull<PackageVersion>(
-          versionKey,
-        );
-        inserts.add(_versionFromRow(v, existingVersion));
-        final assets = assetRows.where((a) => a.version == v.version).toList();
-        final key = v.qualifiedVersionKey;
-        for (final a in assets) {
-          inserts.add(_assetFromRow(a, v.createdAt));
-        }
-        for (final kind in _allAssetKinds) {
-          if (!assets.any((a) => a.kind == kind)) {
-            deletes.add(
-              db.emptyKey.append(PackageVersionAsset, id: key.assetId(kind)),
-            );
-          }
-        }
-      }
-      for (final version in touched.difference(present)) {
-        final key = QualifiedVersionKey(package: package, version: version);
-        deletes.add(packageKey.append(PackageVersion, id: version));
-        for (final kind in _allAssetKinds) {
-          deletes.add(
-            db.emptyKey.append(PackageVersionAsset, id: key.assetId(kind)),
-          );
-        }
-      }
-      tx.queueMutations(inserts: inserts, deletes: deletes);
-    });
-  }
-
-  PackageVersionAsset _assetFromRow(
-    PackageVersionAssetRow row,
-    DateTime versionCreated,
-  ) => PackageVersionAsset.init(
-    package: row.package,
-    version: row.version,
-    kind: row.kind,
-    versionCreated: versionCreated,
-    updated: row.updatedAt,
-    path: row.path,
-    textContent: row.textContent,
-  );
-
-  bool _sameMirroredState(PackageRow? a, PackageRow? b) {
-    if (a == null || b == null) return a == b;
-    return a.updatedAt.isAtSameMomentAs(b.updatedAt) &&
-        a.likesCount == b.likesCount;
-  }
-
   /// Deletes the [package] and all of its versions.
   Future<void> deletePackageFromSql(String package) async {
     await primaryDatabase.withRetry(
       (db) => db.packages.delete(package).execute(),
     );
-  }
-
-  /// Re-copies the out-of-sync packages to Datastore.
-  ///
-  /// Datastore-only packages and versions are logged and kept, as they may be
-  /// uploads of the previous (Datastore-first) runtime not yet mirrored to SQL.
-  ///
-  /// Returns the number of packages that were updated.
-  Future<int> backfillDatastoreFromSql() async {
-    var count = 0;
-    final sqlNames = <String>{};
-    await for (final name in allPackageNames()) {
-      sqlNames.add(name);
-      final drift = await _datastoreDrift(name);
-      if (drift == null) continue;
-      final versions = drift.toList();
-      // Chunked to stay below the Datastore transaction size limit.
-      for (var i = 0; i == 0 || i < versions.length; i += _mirrorChunkSize) {
-        await mirrorPackageToDatastore(
-          name,
-          versions: versions.skip(i).take(_mirrorChunkSize),
-        );
-      }
-      count++;
-    }
-    await for (final name in datastoreAllPackageNames()) {
-      if (sqlNames.contains(name)) continue;
-      _logger.warning('Skipping Datastore-only package "$name".');
-    }
-    return count;
-  }
-
-  /// Returns the versions of [name] that differ from SQL in Datastore (empty if
-  /// only the package differs), or `null` if everything is in sync.
-  Future<Set<String>?> _datastoreDrift(String name) async {
-    final snapshot = await primaryDatabase.withRetry((db) async {
-      final row = await db.packages.byKey(name).fetch();
-      if (row == null) return null;
-      final versions = await db.packageVersions
-          .where((v) => v.package.equalsValue(name))
-          .select(
-            (v) => (v.version, v.isRetracted, v.isModerated, v.isAdminDeleted),
-          )
-          .fetch();
-      final assets = await db.packageVersionAssets
-          .where((a) => a.package.equalsValue(name))
-          .select((a) => (a.version, a.kind, a.updatedAt))
-          .fetch();
-      return (row, versions, assets);
-    });
-    if (snapshot == null) return null;
-    final (row, versions, assets) = snapshot;
-
-    final p = await lookupPackage(name);
-    final packageInSync =
-        p != null && p.updated!.isAtSameMomentAs(row.updatedAt);
-
-    final datastoreFlags = <String, _VersionFlags>{
-      for (final v in await datastoreVersionsOfPackage(name))
-        v.version!: (v.isRetracted, v.isModerated, v.isAdminDeleted),
-    };
-    final datastoreAssets = <(String, String), DateTime>{};
-    final query = db.query<PackageVersionAsset>()..filter('package =', name);
-    await for (final a in query.run()) {
-      datastoreAssets[(a.version!, a.kind!)] = a.updated!;
-    }
-
-    final drifted = <String>{};
-    final sqlAssetKeys = <(String, String)>{};
-    for (final (version, retracted, moderated, deleted) in versions) {
-      if (datastoreFlags[version] != (retracted, moderated, deleted)) {
-        drifted.add(version);
-      }
-    }
-    for (final (version, kind, updatedAt) in assets) {
-      sqlAssetKeys.add((version, kind));
-      final stored = datastoreAssets[(version, kind)];
-      if (stored == null || !stored.isAtSameMomentAs(updatedAt)) {
-        drifted.add(version);
-      }
-    }
-    final sqlVersions = {for (final v in versions) v.$1};
-    for (final key in datastoreAssets.keys) {
-      if (sqlVersions.contains(key.$1) && !sqlAssetKeys.contains(key)) {
-        drifted.add(key.$1);
-      }
-    }
-    for (final v in datastoreFlags.keys) {
-      if (!sqlVersions.contains(v)) {
-        _logger.warning('Skipping Datastore-only version "$name/$v".');
-      }
-    }
-    return packageInSync && drifted.isEmpty ? null : drifted;
-  }
-
-  /// Looks up a package by name.
-  Future<List<Package>> lookupPackages(Iterable<String> packageNames) async {
-    return (await db.lookup(
-      packageNames.map((p) => db.emptyKey.append(Package, id: p)).toList(),
-    )).cast();
   }
 
   /// List all packages where the [userId] is an uploader.
@@ -1196,18 +1037,6 @@ class PackageBackend {
     );
   }
 
-  /// Looks up all versions of a package from Datastore (only for mirroring
-  /// and integrity checks).
-  Future<List<PackageVersion>> datastoreVersionsOfPackage(
-    String packageName,
-  ) async {
-    final packageKey = db.emptyKey.append(Package, id: packageName);
-    return await db
-        .query<PackageVersion>(ancestorKey: packageKey)
-        .run()
-        .toList();
-  }
-
   /// Looks up the most recently published [limit] versions of a package.
   Future<List<PackageVersionRow>> latestVersionsOfPackage(
     String packageName, {
@@ -1313,7 +1142,6 @@ class PackageBackend {
       },
     );
     if (updated) {
-      await mirrorPackageToDatastore(package);
       triggerPackagePostUpdates(
         package,
         skipReanalysis: true,
@@ -1390,9 +1218,7 @@ class PackageBackend {
     }
 
     await _requirePackageAdmin(package, user.userId);
-    var changed = false;
     await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-      changed = false;
       final p = await lookupPackageDraft(db, package);
       if (p == null) {
         throw NotFoundException.resource('package "$package"');
@@ -1437,11 +1263,7 @@ class PackageBackend {
           options: optionsChanges,
         ),
       );
-      changed = true;
     });
-    if (changed) {
-      await mirrorPackageToDatastore(package);
-    }
     triggerPackagePostUpdates(package, skipArchiveExport: true);
   }
 
@@ -1456,9 +1278,7 @@ class PackageBackend {
     final user = authenticatedUser.user;
 
     final pkg = await _requirePackageAdmin(package, user.userId);
-    var changed = false;
     await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-      changed = false;
       final p = await lookupPackageDraft(db, package);
       if (p == null) {
         throw NotFoundException.resource('package "$package"');
@@ -1491,12 +1311,8 @@ class PackageBackend {
           pv,
           options.isRetracted!,
         );
-        changed = true;
       }
     });
-    if (changed) {
-      await mirrorPackageToDatastore(package, versions: [version]);
-    }
     await purgeScorecardData(
       package,
       version,
@@ -1643,15 +1459,13 @@ class PackageBackend {
         manual: p.publishingConfig!.manualConfig,
       );
     });
-    await mirrorPackageToDatastore(package);
     return result;
   }
 
   /// Updates the retracted status inside the transaction.
   ///
   /// This is a helper method, and should be used only after appropriate
-  /// input validation. The caller must call [mirrorPackageToDatastore] after
-  /// the transaction is committed.
+  /// input validation.
   Future<void> doUpdateRetractedStatus(
     Database<PrimarySchema> db,
     AuthenticatedAgent agent,
@@ -1781,11 +1595,9 @@ class PackageBackend {
 
     String? emailId;
     String? currentPublisherId;
-    var changed = false;
     final rs = await primaryDatabase.transactWithRetry(serializable: true, (
       db,
     ) async {
-      changed = false;
       emailId = null;
       currentPublisherId = null;
       final package = await lookupPackageDraft(db, packageName);
@@ -1825,12 +1637,8 @@ class PackageBackend {
               .toList(),
         ),
       );
-      changed = true;
       return _asPackagePublisherInfo(package);
     });
-    if (changed) {
-      await mirrorPackageToDatastore(packageName);
-    }
     await purgePublisherCache(newPublisherId);
 
     if (emailId != null) {
@@ -2466,10 +2274,6 @@ class PackageBackend {
       );
       return (newVersion, outgoingEmailId);
     });
-    await mirrorPackageToDatastore(
-      newVersion.package,
-      versions: [newVersion.version!],
-    );
     _logger.info('Upload successful. [package-uploaded]');
     _logger.info('Upload transaction completed in ${sw.elapsed}.');
     sw.reset();
@@ -2713,7 +2517,6 @@ class PackageBackend {
       p.updated = clock.now().toUtc();
       await writePackageDraft(db, p);
     });
-    await mirrorPackageToDatastore(package);
   }
 
   Future<void> _checkServiceAccountAllowed(
@@ -2846,9 +2649,7 @@ class PackageBackend {
     String? uploaderEmail, {
     required String consentRequestFromAgent,
   }) async {
-    var changed = false;
     await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-      changed = false;
       final package = await lookupPackageDraft(db, packageName);
       if (package == null) {
         throw NotFoundException.resource(packageName);
@@ -2879,11 +2680,7 @@ class PackageBackend {
           package: packageName,
         ),
       );
-      changed = true;
     });
-    if (changed) {
-      await mirrorPackageToDatastore(packageName);
-    }
     await purgeAccountCache(userId: uploaderUserId);
     triggerPackagePostUpdates(
       packageName,
@@ -2971,7 +2768,6 @@ class PackageBackend {
         return uploaderId;
       },
     );
-    await mirrorPackageToDatastore(packageName);
     await purgeAccountCache(userId: uploaderUserId);
     triggerPackagePostUpdates(
       packageName,
@@ -3573,9 +3369,3 @@ String tarballObjectName(String package, String version) =>
 String _tarballObjectNamePackagePrefix(String package) => 'packages/$package-';
 
 enum ContentMatchStatus { missing, different, same }
-
-/// (isRetracted, isModerated, isAdminDeleted) of a version row.
-typedef _VersionFlags = (bool, bool, bool);
-
-const _mirrorChunkSize = 5;
-const _deleteChunkSize = 100;

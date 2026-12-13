@@ -5,15 +5,10 @@
 import 'package:pub_dev/account/like_backend.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
-import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
-import 'package:pub_dev/package/backend.dart';
-import 'package:pub_dev/package/models.dart';
-import 'package:pub_dev/shared/datastore.dart';
 import 'package:pub_dev/shared/integrity.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
 
-import '../shared/test_models.dart';
 import '../shared/test_services.dart';
 
 void main() {
@@ -56,25 +51,6 @@ void main() {
           contains(allOf(contains('"oxygen"'), contains('negative'))),
         );
         await likeBackend.reconcileLikesCount('oxygen');
-        expect(await findAllIntegrityProblems().toList(), isEmpty);
-      },
-    );
-
-    testWithProfile(
-      'package missing from Datastore does not fail the check',
-      fn: () async {
-        final client = await createFakeAuthPubApiClient(
-          email: userAtPubDevEmail,
-        );
-        await client.likePackage('oxygen');
-        final p = (await packageBackend.lookupPackage('oxygen'))!;
-        final key = dbService.emptyKey.append(Package, id: 'oxygen');
-        await dbService.commit(deletes: [key]);
-
-        final problems = await findAllIntegrityProblems().toList();
-        expect(problems, isNotEmpty);
-
-        await dbService.commit(inserts: [p]);
         expect(await findAllIntegrityProblems().toList(), isEmpty);
       },
     );

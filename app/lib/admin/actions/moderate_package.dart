@@ -117,10 +117,9 @@ Future<Map<String, dynamic>> adminMarkPackageVisibility(
       await packageBackend.writePackageDraft(db, pkg);
       return pkg;
     });
-    await packageBackend.mirrorPackageToDatastore(package!);
     await afterUpdate?.call(valueToSet);
 
-    await triggerPackagePostUpdates(package, exportForceDelete: true).future;
+    await triggerPackagePostUpdates(package!, exportForceDelete: true).future;
 
     await purgeScorecardData(package, p2!.latestVersion!, isLatest: true);
   }

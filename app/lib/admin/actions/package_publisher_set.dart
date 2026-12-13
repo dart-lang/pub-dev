@@ -50,7 +50,6 @@ final packagePublisherSet = AdminAction(
         pkg.updated = clock.now().toUtc();
         await packageBackend.writePackageDraft(db, pkg);
       });
-      await packageBackend.mirrorPackageToDatastore(packageName);
       await purgePublisherCache(publisherId);
       triggerPackagePostUpdates(
         packageName,

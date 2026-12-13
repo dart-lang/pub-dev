@@ -61,11 +61,9 @@ value of `set-retracted`, which should either be `true` or `false`.
       return {'before': before};
     }
 
-    var changed = false;
     final after = await primaryDatabase.transactWithRetry(serializable: true, (
       db,
     ) async {
-      changed = false;
       final p = await packageBackend.lookupPackageDraft(db, packageName);
       if (p == null) {
         throw NotFoundException.resource(packageName);
@@ -90,7 +88,6 @@ value of `set-retracted`, which should either be `true` or `false`.
           pv,
           isRetracted,
         );
-        changed = true;
       }
       return {
         'package': pv.package,
@@ -98,12 +95,6 @@ value of `set-retracted`, which should either be `true` or `false`.
         'isRetracted': pv.isRetracted,
       };
     });
-    if (changed) {
-      await packageBackend.mirrorPackageToDatastore(
-        packageName,
-        versions: [packageVersion.version],
-      );
-    }
     triggerPackagePostUpdates(packageName);
 
     return {'before': before, 'after': after};

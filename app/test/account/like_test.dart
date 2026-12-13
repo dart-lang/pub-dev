@@ -9,7 +9,6 @@ import 'package:pub_dev/package/backend.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
 
-import '../database/package_sql_utils.dart';
 import '../shared/handlers_test_utils.dart';
 import '../shared/test_models.dart';
 import '../shared/test_services.dart';
@@ -36,8 +35,6 @@ void main() {
         final rs3 = await client.getLikePackage(pkg1);
         expect(rs3.package, pkg1);
         expect(rs3.liked, true);
-
-        await expectPackageInSqlMatchesDatastore(pkg1);
       },
     );
 
@@ -131,9 +128,6 @@ void main() {
         final rs6 = await client.listPackageLikes();
         expect(rs6.likedPackages!.length, 1);
         expect(rs6.likedPackages![0].package, pkg2);
-
-        await expectPackageInSqlMatchesDatastore(pkg1);
-        await expectPackageInSqlMatchesDatastore(pkg2);
       },
     );
 
@@ -151,7 +145,6 @@ void main() {
         );
         await client.likePackage(pkg1);
 
-        await expectPackageInSqlMatchesDatastore(pkg1);
         final row = await primaryDatabase.withRetry(
           (db) => db.packages.byKey(pkg1).fetch(),
         );

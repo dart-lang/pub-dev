@@ -99,31 +99,22 @@ class UserMerger {
     );
     await _processNamesConcurrently(versionKeys, ((String, String) key) async {
       final (package, version) = key;
-      final changed = await primaryDatabase.transactWithRetry(
-        serializable: true,
-        (db) async {
-          final pv = await packageBackend.lookupVersionDraft(
-            db,
-            package,
-            version,
-          );
-          if (pv == null || pv.uploader != fromUserId) return false;
-          pv.uploader = toUserId;
-          // bump Package.updated, so the exports pick up the change
-          final p = await packageBackend.lookupPackageDraft(db, package);
-          if (p == null) return false;
-          p.updated = clock.now().toUtc();
-          await packageBackend.writePackageDraft(db, p);
-          await packageBackend.writeVersionDraft(db, pv);
-          return true;
-        },
-      );
-      if (changed) {
-        await packageBackend.mirrorPackageToDatastore(
+      await primaryDatabase.transactWithRetry(serializable: true, (db) async {
+        final pv = await packageBackend.lookupVersionDraft(
+          db,
           package,
-          versions: [version],
+          version,
         );
-      }
+        if (pv == null || pv.uploader != fromUserId) return false;
+        pv.uploader = toUserId;
+        // bump Package.updated, so the exports pick up the change
+        final p = await packageBackend.lookupPackageDraft(db, package);
+        if (p == null) return false;
+        p.updated = clock.now().toUtc();
+        await packageBackend.writePackageDraft(db, p);
+        await packageBackend.writeVersionDraft(db, pv);
+        return true;
+      });
     });
 
     // Like

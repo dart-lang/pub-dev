@@ -13,7 +13,6 @@ import 'package:pub_dev/tool/maintenance/update_package_likes.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
 
-import '../../database/package_sql_utils.dart';
 import '../../shared/test_models.dart';
 import '../../shared/test_services.dart';
 
@@ -25,7 +24,6 @@ void main() {
         final count = await packageBackend.lookupLikesCount('oxygen');
         expect(await updatePackageLikes(), 0);
         expect(await packageBackend.lookupLikesCount('oxygen'), count);
-        await expectPackageInSqlMatchesDatastore('oxygen');
       },
     );
 
@@ -55,7 +53,6 @@ void main() {
         expect(await updatePackageLikes(), 1);
         expect(await likeBackend.reconcileLikesCount('oxygen'), isFalse);
         expect(await packageBackend.lookupLikesCount('oxygen'), count);
-        await expectPackageInSqlMatchesDatastore('oxygen');
       },
     );
 
@@ -75,7 +72,6 @@ void main() {
         );
         expect(await updatePackageLikes(), 1);
         expect(await packageBackend.lookupLikesCount('oxygen'), count + 1);
-        await expectPackageInSqlMatchesDatastore('oxygen');
       },
     );
 

@@ -68,7 +68,6 @@ Fails if that package has no existing Package entity.
       p!.updated = clock.now().toUtc();
       await packageBackend.writePackageDraft(db, p);
     });
-    await packageBackend.mirrorPackageToDatastore(packageName);
     await packageBackend.deletePackageTombstone(packageName);
     await triggerPackagePostUpdates(packageName).future;
 

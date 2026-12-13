@@ -206,23 +206,17 @@ class AdminBackend {
     String packageName,
     String userId,
   ) async {
-    final changed = await primaryDatabase.transactWithRetry(
-      serializable: true,
-      (db) async {
-        final p = await packageBackend.lookupPackageDraft(db, packageName);
-        if (p == null) return false;
-        p.removeUploader(userId);
-        if (p.uploaders!.isEmpty) {
-          p.isDiscontinued = true;
-        }
-        p.updated = clock.now().toUtc();
-        await packageBackend.writePackageDraft(db, p);
-        return true;
-      },
-    );
-    if (changed) {
-      await packageBackend.mirrorPackageToDatastore(packageName);
-    }
+    await primaryDatabase.transactWithRetry(serializable: true, (db) async {
+      final p = await packageBackend.lookupPackageDraft(db, packageName);
+      if (p == null) return false;
+      p.removeUploader(userId);
+      if (p.uploaders!.isEmpty) {
+        p.isDiscontinued = true;
+      }
+      p.updated = clock.now().toUtc();
+      await packageBackend.writePackageDraft(db, p);
+      return true;
+    });
   }
 
   Future<void> _removeMember(UserRow user, String publisherId) async {
@@ -239,23 +233,16 @@ class AdminBackend {
       final futures = <Future>[];
       for (final packageName in packageNames) {
         final f = pool.withResource(() async {
-          final changed = await primaryDatabase.transactWithRetry(
-            serializable: true,
-            (db) async {
-              final p = await packageBackend.lookupPackageDraft(
-                db,
-                packageName,
-              );
-              if (p == null || p.isDiscontinued) return false;
-              p.isDiscontinued = true;
-              p.updated = clock.now().toUtc();
-              await packageBackend.writePackageDraft(db, p);
-              return true;
-            },
-          );
-          if (changed) {
-            await packageBackend.mirrorPackageToDatastore(packageName);
-          }
+          await primaryDatabase.transactWithRetry(serializable: true, (
+            db,
+          ) async {
+            final p = await packageBackend.lookupPackageDraft(db, packageName);
+            if (p == null || p.isDiscontinued) return false;
+            p.isDiscontinued = true;
+            p.updated = clock.now().toUtc();
+            await packageBackend.writePackageDraft(db, p);
+            return true;
+          });
         });
         futures.add(f);
       }
@@ -309,9 +296,7 @@ class AdminBackend {
     );
     var replacedByFixes = 0;
     for (final name in replacedByNames) {
-      var fixed = false;
       await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-        fixed = false;
         final p = await packageBackend.lookupPackageDraft(db, name);
         if (p == null) {
           return;
@@ -320,13 +305,9 @@ class AdminBackend {
           p.replacedBy = null;
           p.updated = clock.now().toUtc();
           await packageBackend.writePackageDraft(db, p);
-          fixed = true;
         }
         replacedByFixes++;
       });
-      if (fixed) {
-        await packageBackend.mirrorPackageToDatastore(name);
-      }
     }
 
     _logger.info('Removing package from PackageVersionAsset ...');
@@ -373,7 +354,6 @@ class AdminBackend {
 
     await packageBackend.deletePackageFromSql(packageName);
     _logger.info('Removing package from Datastore ...');
-    await packageBackend.mirrorPackageToDatastore(packageName);
 
     triggerPackagePostUpdates(packageName);
 
@@ -411,9 +391,7 @@ class AdminBackend {
         'of package $packageName $version to be $isRetracted.',
       );
 
-      var changed = false;
       await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-        changed = false;
         final p = await packageBackend.lookupPackageDraft(db, packageName);
         if (p == null) {
           throw NotFoundException.resource(packageName);
@@ -435,15 +413,8 @@ class AdminBackend {
             pv,
             isRetracted,
           );
-          changed = true;
         }
       });
-      if (changed) {
-        await packageBackend.mirrorPackageToDatastore(
-          packageName,
-          versions: [version],
-        );
-      }
       triggerPackagePostUpdates(packageName);
     }
   }
@@ -505,10 +476,6 @@ class AdminBackend {
       package.updated = clock.now().toUtc();
       await packageBackend.writePackageDraft(db, package);
     });
-    await packageBackend.mirrorPackageToDatastore(
-      packageName,
-      deletedVersions: [version],
-    );
 
     await purgeScorecardData(packageName, version, isLatest: true);
     triggerPackagePostUpdates(packageName);
@@ -556,11 +523,9 @@ class AdminBackend {
       'assignedTagsAdded cannot contain tags also removed assignedTagsRemoved',
     );
 
-    var changed = false;
     final result = await primaryDatabase.transactWithRetry(serializable: true, (
       db,
     ) async {
-      changed = false;
       final package = await packageBackend.lookupPackageDraft(db, packageName);
 
       if (package == null) {
@@ -574,14 +539,10 @@ class AdminBackend {
           ..addAll(body.assignedTagsAdded);
         package.updated = clock.now().toUtc();
         await packageBackend.writePackageDraft(db, package);
-        changed = true;
       }
 
       return api.AssignedTags(assignedTags: package.assignedTags!);
     });
-    if (changed) {
-      await packageBackend.mirrorPackageToDatastore(packageName);
-    }
     return result;
   }
 
@@ -678,9 +639,7 @@ class AdminBackend {
       'No users found for email: `$uploaderEmail`.',
     );
 
-    var changed = false;
     await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-      changed = false;
       final p = await packageBackend.lookupPackageDraft(db, packageName);
       if (p == null) {
         throw NotFoundException.resource(packageName);
@@ -720,12 +679,8 @@ class AdminBackend {
         }
         p.updated = clock.now().toUtc();
         await packageBackend.writePackageDraft(db, p);
-        changed = true;
       }
     });
-    if (changed) {
-      await packageBackend.mirrorPackageToDatastore(packageName);
-    }
     return await handleGetPackageUploaders(packageName);
   }
 
@@ -1370,23 +1325,17 @@ class AdminBackend {
       for (final name in await packageBackend.packageNamesOfPublisher(
         publisherId,
       )) {
-        final changed = await primaryDatabase.transactWithRetry(
-          serializable: true,
-          (db) async {
-            final p = await packageBackend.lookupPackageDraft(db, name);
-            if (p == null) return false;
-            if (p.publisherId != publisherId) return false;
+        await primaryDatabase.transactWithRetry(serializable: true, (db) async {
+          final p = await packageBackend.lookupPackageDraft(db, name);
+          if (p == null) return false;
+          if (p.publisherId != publisherId) return false;
 
-            p.publisherId = null;
-            p.updated = clock.now().toUtc();
-            p.isDiscontinued = true;
-            await packageBackend.writePackageDraft(db, p);
-            return true;
-          },
-        );
-        if (changed) {
-          await packageBackend.mirrorPackageToDatastore(name);
-        }
+          p.publisherId = null;
+          p.updated = clock.now().toUtc();
+          p.isDiscontinued = true;
+          await packageBackend.writePackageDraft(db, p);
+          return true;
+        });
       }
 
       // removes the publisher and its members

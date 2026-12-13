@@ -15,7 +15,6 @@ import 'package:pub_dev/tool/test_profile/models.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
 
-import '../../database/package_sql_utils.dart';
 import '../../shared/test_services.dart';
 
 void main() {
@@ -137,7 +136,6 @@ void main() {
 
       expect(firstAt, isNotNull);
       expect(firstAt!.isAfter(beforeSyncTime), isTrue);
-      await expectPackageInSqlMatchesDatastore('oxygen');
 
       final betweenSyncsTime = clock.now();
       expect(firstAt.isBefore(betweenSyncsTime), isTrue);

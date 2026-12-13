@@ -8,7 +8,6 @@ library;
 import 'dart:async';
 
 import 'package:_pub_shared/data/package_api.dart';
-import 'package:gcloud/db.dart';
 import 'package:pub_dev/account/backend.dart';
 import 'package:pub_dev/audit/backend.dart';
 import 'package:pub_dev/database/database.dart';
@@ -21,7 +20,6 @@ import 'package:pub_dev/shared/exceptions.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart' hide AuthenticationException;
 
-import '../database/package_sql_utils.dart';
 import '../shared/handlers_test_utils.dart';
 import '../shared/test_models.dart';
 import '../shared/test_services.dart';
@@ -690,7 +688,6 @@ void main() {
           // verify after change
           final pkg3 = (await packageBackend.lookupPackage('oxygen'))!;
           expect(pkg3.uploaders, isNot(contains(user.userId)));
-          await expectPackageInSqlMatchesDatastore('oxygen');
 
           // check audit log record
           final page = await auditBackend.listRecordsForPackage('oxygen');
@@ -1055,8 +1052,6 @@ void main() {
       final row = (await packageBackend.lookupPackageRow('oxygen'))!;
       expect(row.isDiscontinued, true);
       expect(row.updatedAt.isAfter(before.updatedAt), true);
-      await packageBackend.mirrorPackageToDatastore('oxygen');
-      await expectPackageInSqlMatchesDatastore('oxygen');
     },
   );
 
@@ -1125,60 +1120,4 @@ void main() {
       },
     );
   });
-
-  Future<Set<String>> sqlVersionsOf(String package) async {
-    final rows = await primaryDatabase.withRetry(
-      (db) => db.packageVersions
-          .where((v) => v.package.equalsValue(package))
-          .select((v) => (v.version,))
-          .fetch(),
-    );
-    return rows.toSet();
-  }
-
-  Future<Set<String>> datastoreVersionsOf(String package) async {
-    return (await packageBackend.datastoreVersionsOfPackage(
-      package,
-    )).map((v) => v.version!).toSet();
-  }
-
-  testWithProfile(
-    'backfill restores missing versions in Datastore',
-    fn: () async {
-      final expected = await sqlVersionsOf('oxygen');
-      expect(expected.length, greaterThan(1));
-      final first = expected.first;
-      await dbService.commit(
-        deletes: [
-          dbService.emptyKey
-              .append(Package, id: 'oxygen')
-              .append(PackageVersion, id: first),
-        ],
-      );
-      expect(await datastoreVersionsOf('oxygen'), isNot(expected));
-
-      expect(await packageBackend.backfillDatastoreFromSql(), 1);
-      expect(await datastoreVersionsOf('oxygen'), expected);
-      expect(await packageBackend.backfillDatastoreFromSql(), 0);
-    },
-  );
-
-  testWithProfile(
-    'backfill keeps extra Datastore versions',
-    fn: () async {
-      final expected = await sqlVersionsOf('oxygen');
-      final extra = (await packageBackend.datastoreVersionsOfPackage(
-        'oxygen',
-      )).first;
-      extra
-        ..id = '9.9.9'
-        ..version = '9.9.9';
-      await dbService.commit(inserts: [extra]);
-      expect(await datastoreVersionsOf('oxygen'), isNot(expected));
-
-      expect(await packageBackend.backfillDatastoreFromSql(), 0);
-      expect(await datastoreVersionsOf('oxygen'), isNot(expected));
-      await dbService.commit(deletes: [extra.key]);
-    },
-  );
 }

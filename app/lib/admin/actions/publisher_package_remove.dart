@@ -65,7 +65,6 @@ If the publisher has no members, the package will end up without uploaders.
       await packageBackend.writePackageDraft(db, pkg);
       await auditBackend.upsertIntoSql(db, auditLogRecord);
     });
-    await packageBackend.mirrorPackageToDatastore(packageName);
     triggerPackagePostUpdates(
       packageName,
       skipReanalysis: true,

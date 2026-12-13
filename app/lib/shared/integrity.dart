@@ -371,7 +371,8 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     required _PublisherAttributes publisherAttributes,
   }) async* {
     _logger.info('Scanning Packages...');
-    yield* _queryWithPool<Package>(
+    yield* _streamWithPool(
+      () => packageBackend.allPackages(),
       (p) => _checkPackage(p, publisherAttributes: publisherAttributes),
     );
 
@@ -383,25 +384,20 @@ class IntegrityChecker extends _BaseIntegrityChecker {
   }
 
   Stream<String> _checkPackage(
-    Package p, {
+    PackageRow p, {
     required _PublisherAttributes publisherAttributes,
   }) async* {
-    if (p.name == null) {
-      yield 'Package "${p.id}" has a `name` property which is null.';
-    } else if (p.name != p.id) {
-      yield 'Package "${p.id}" has a `name` property which is not the same as the id.';
-    } else {
-      _packages.add(p.name!);
-    }
+    _packages.add(p.name);
     if (p.replacedBy != null) {
-      _packageReplacedBys[p.name!] = p.replacedBy!;
+      _packageReplacedBys[p.name] = p.replacedBy!;
 
       if (!p.isDiscontinued) {
         yield 'Package "${p.name}" has a `replacedBy` property without being `isDiscontinued`.';
       }
     }
+    final uploaders = await packageBackend.lookupPackageUploaders(p.name);
     // empty uploaders
-    if (p.uploaders == null || p.uploaders!.isEmpty) {
+    if (uploaders.isEmpty) {
       // no publisher
       if (p.publisherId == null && p.isVisible && !p.isDiscontinued) {
         yield 'Package "${p.name}" has no uploaders, must be marked discontinued.';
@@ -414,10 +410,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
         yield 'Package "${p.name}" has an abandoned publisher, must be marked discontinued.';
       }
     }
-    if (p.assignedTags == null || p.assignedTags is! List<String>) {
-      yield 'Package "${p.name}" has an `assignedTags` property which is not a list.';
-    }
-    final assignedTags = p.assignedTags ?? <String>[];
+    final assignedTags = p.assignedTags;
     for (final tag in assignedTags) {
       if (!allowedTagPrefixes.any(tag.startsWith)) {
         yield 'Package "${p.name}" has assigned tag "$tag" in `assignedTags` '
@@ -427,147 +420,119 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     if (assignedTags.length != assignedTags.toSet().length) {
       yield 'Package "${p.name}" has an `assignedTags` property which contains duplicates.';
     }
-    final uploaders = p.uploaders;
-    if (uploaders != null) {
-      for (final userId in uploaders) {
-        yield* _checkUserValid(userId, entityType: 'Package', entityId: p.name);
+    for (final userId in uploaders) {
+      yield* _checkUserValid(userId, entityType: 'Package', entityId: p.name);
+    }
+    final deletedVersions = p.deletedVersions;
+    // make sure we store valid versions here
+    for (final v in deletedVersions) {
+      final c = canonicalizeVersion(v);
+      if (c == null) {
+        yield 'Package "${p.name}" has invalid deleted version "$v".';
       }
     }
-    if (p.deletedVersions != null) {
-      // make sure we store valid versions here
-      for (final v in p.deletedVersions!) {
-        final c = canonicalizeVersion(v);
-        if (c == null) {
-          yield 'Package "{p.name}" has invalid deleted version "$v".';
-        }
-      }
-    }
-    final versionKeys = <Key>{};
-    final qualifiedVersionKeys = <QualifiedVersionKey>{};
+    final versions = await primaryDatabase.withRetry(
+      (db) => db.packageVersions
+          .where((v) => v.package.equalsValue(p.name))
+          .select(
+            (v) => (v.version, v.createdAt, v.isModerated, v.isAdminDeleted),
+          )
+          .fetch(),
+    );
+    final versionNames = <String>{};
     int versionCountUntilLastPublished = 0;
-    await for (final pv
-        in _db.query<PackageVersion>(ancestorKey: p.key).run()) {
-      versionKeys.add(pv.key);
-      qualifiedVersionKeys.add(pv.qualifiedVersionKey);
-      if (p.deletedVersions != null &&
-          p.deletedVersions!.contains(pv.version!)) {
-        yield 'PackageVersion "${pv.qualifiedVersionKey}" exists, but is marked as deleted in Package "${p.name}".';
+    for (final (version, createdAt, isModerated, isAdminDeleted) in versions) {
+      versionNames.add(version);
+      if (deletedVersions.contains(version)) {
+        yield 'PackageVersion "${p.name}/$version" exists, but is marked as deleted in Package "${p.name}".';
       }
       // Count only the versions that were created before the last published timestamp,
       // to prevent false alarms that could happing if a new version is being published
       // while the integrity check is running.
-      if (!pv.created!.isAfter(p.lastVersionPublished!)) {
+      if (!createdAt.isAfter(p.lastVersionPublishedAt)) {
         // Moderated versions are not counted.
-        if (pv.isVisible) {
+        if (!isModerated && !isAdminDeleted) {
           versionCountUntilLastPublished++;
         }
       }
     }
-    if (p.versionCount != versionCountUntilLastPublished) {
-      yield 'Package "${p.name}" has `versionCount` (${p.versionCount}) that differs from the '
+    if (p.versionsCount != versionCountUntilLastPublished) {
+      yield 'Package "${p.name}" has `versionCount` (${p.versionsCount}) that differs from the '
           'number of versions until the last published date ($versionCountUntilLastPublished). '
-          'Total number of versions: ${versionKeys.length}.';
+          'Total number of versions: ${versions.length}.';
     }
-    if (p.lastVersionPublished == null) {
-      yield 'Package "${p.name}" has a `lastVersionPublished` property which is null.';
-    }
-    if (p.latestPublished == null) {
+    if (p.latestPublishedAt == null) {
       yield 'Package "${p.name}" has a `latestPublished` property which is null.';
     }
-    if (p.latestPrereleasePublished == null) {
+    if (p.latestPrereleasePublishedAt == null) {
       yield 'Package "${p.name}" has a `latestPrereleasePublished` property which is null.';
     }
-    if (p.latestPreviewPublished == null) {
+    if (p.latestPreviewPublishedAt == null) {
       yield 'Package "${p.name}" has a `latestPreviewPublished` property which is null.';
     }
-    if (p.lastVersionPublished != null &&
-        p.latestPublished != null &&
-        p.lastVersionPublished!.isBefore(p.latestPreviewPublished!)) {
+    if (p.latestPublishedAt != null &&
+        p.lastVersionPublishedAt.isBefore(p.latestPublishedAt!)) {
       yield 'Package "${p.name}" has a `lastVersionPublished` property which is before its `latestPublished`.';
     }
-    if (p.lastVersionPublished != null &&
-        p.latestPrereleasePublished != null &&
-        p.lastVersionPublished!.isBefore(p.latestPrereleasePublished!)) {
-      yield 'Package "${p.name}" has a `lastVersionPublished` property which is before its `latestPrereleasePublished`. (${p.latestVersion} ${p.latestPrereleaseVersion}, ${p.lastVersionPublished} - ${p.latestPrereleasePublished})';
+    if (p.latestPrereleasePublishedAt != null &&
+        p.lastVersionPublishedAt.isBefore(p.latestPrereleasePublishedAt!)) {
+      yield 'Package "${p.name}" has a `lastVersionPublished` property which is before its `latestPrereleasePublished`. (${p.latestVersion} ${p.latestPrereleaseVersion}, ${p.lastVersionPublishedAt} - ${p.latestPrereleasePublishedAt})';
     }
-    if (p.lastVersionPublished != null &&
-        p.latestPreviewPublished != null &&
-        p.lastVersionPublished!.isBefore(p.latestPreviewPublished!)) {
+    if (p.latestPreviewPublishedAt != null &&
+        p.lastVersionPublishedAt.isBefore(p.latestPreviewPublishedAt!)) {
       yield 'Package "${p.name}" has a `lastVersionPublished` property which is before its `latestPreviewPublished`.';
     }
 
-    if (p.latestVersionKey == null) {
-      yield 'Package "${p.name}" has a `latestVersionKey` property which is null.';
-    } else if (!versionKeys.contains(p.latestVersionKey)) {
-      'Package "${p.name}" has missing `latestVersionKey`: "${p.latestVersionKey!.id}".';
+    if (!versionNames.contains(p.latestVersion)) {
+      yield 'Package "${p.name}" has missing `latestVersion`: "${p.latestVersion}".';
     }
-    if (p.latestPrereleaseVersionKey == null) {
-      yield 'Package "${p.name}" has a `latestPrereleaseVersionKey` property which is null.';
-    } else if (!versionKeys.contains(p.latestPrereleaseVersionKey)) {
-      yield 'Package "${p.name}" has missing `latestPrereleaseVersionKey`: "${p.latestPrereleaseVersionKey!.id}".';
+    if (p.latestPrereleaseVersion == null) {
+      yield 'Package "${p.name}" has a `latestPrereleaseVersion` property which is null.';
+    } else if (!versionNames.contains(p.latestPrereleaseVersion)) {
+      yield 'Package "${p.name}" has missing `latestPrereleaseVersion`: "${p.latestPrereleaseVersion}".';
     }
-    if (p.latestPreviewVersionKey == null) {
-      yield 'Package "${p.name}" has a `latestPreviewVersionKey` property which is null.';
-    } else if (!versionKeys.contains(p.latestPreviewVersionKey)) {
-      yield 'Package "${p.name}" has missing `latestPreviewVersionKey`: "${p.latestPreviewVersionKey!.id}".';
+    if (p.latestPreviewVersion == null) {
+      yield 'Package "${p.name}" has a `latestPreviewVersion` property which is null.';
+    } else if (!versionNames.contains(p.latestPreviewVersion)) {
+      yield 'Package "${p.name}" has missing `latestPreviewVersion`: "${p.latestPreviewVersion}".';
     }
     yield* _checkModeratedFlags(
       kind: 'Package',
-      id: p.name!,
+      id: p.name,
       isModerated: p.isModerated,
       moderatedAt: p.moderatedAt,
     );
     yield* _checkAdminDeletedFlags(
       kind: 'Package',
-      id: p.name!,
+      id: p.name,
       isAdminDeleted: p.isAdminDeleted,
       adminDeletedAt: p.adminDeletedAt,
     );
     if (p.isModerated) {
-      _packagesWithIsModeratedFlag.add(p.name!);
+      _packagesWithIsModeratedFlag.add(p.name);
     }
 
-    Stream<String> checkPackageVersionKey(
-      String entityType,
-      QualifiedVersionKey key,
-    ) async* {
-      if (!qualifiedVersionKeys.contains(key)) {
-        final pv = await packageBackend.lookupPackageVersion(
-          key.package!,
-          key.version!,
-        );
-        if (pv == null) {
-          yield '$entityType "$key" has no PackageVersion.';
-        } else {
-          qualifiedVersionKeys.add(key);
+    // Checking the pubspec assets of the PackageVersion entities.
+    final pubspecAssets = await primaryDatabase.withRetry(
+      (db) => db.packageVersionAssets
+          .where(
+            (a) =>
+                a.package.equalsValue(p.name) &
+                a.kind.equalsValue(AssetKind.pubspec),
+          )
+          .select((a) => (a.version, a.textContent))
+          .fetch(),
+    );
+    for (final (version, textContent) in pubspecAssets) {
+      try {
+        final pubspec = Pubspec.fromYaml(textContent);
+        if (pubspec.hasBadVersionFormat) {
+          _badVersionInPubspec
+              .putIfAbsent(p.name, () => <String>{})
+              .add(version);
         }
-      }
-    }
-
-    // Checking if PackageVersionAsset is referenced by a PackageVersion entity.
-    final pvaQuery = _db.query<PackageVersionAsset>()
-      ..filter('package =', p.name);
-    await for (final pva in pvaQuery.run()) {
-      _updateUnmappedFields(pva);
-      final key = pva.qualifiedVersionKey;
-      if (pva.id !=
-          Uri(pathSegments: [pva.package!, pva.version!, pva.kind!]).path) {
-        yield 'PackageVersionAsset "${pva.id}" uses old id format.';
-        continue;
-      }
-      yield* checkPackageVersionKey('PackageVersionAsset', key);
-      // check pubspec content
-      if (pva.kind == AssetKind.pubspec) {
-        try {
-          final pubspec = Pubspec.fromYaml(pva.textContent!);
-          if (pubspec.hasBadVersionFormat) {
-            _badVersionInPubspec
-                .putIfAbsent(p.name!, () => <String>{})
-                .add(pva.version!);
-          }
-        } catch (e) {
-          yield 'PackageVersionAsset "${pva.id}" "pubspec" has parse error: $e.';
-        }
+      } catch (e) {
+        yield 'PackageVersionAsset "${p.name}/$version/pubspec" has parse error: $e.';
       }
     }
 
@@ -579,7 +544,10 @@ class IntegrityChecker extends _BaseIntegrityChecker {
 
   Stream<String> _checkVersions() async* {
     _logger.info('Scanning PackageVersions...');
-    yield* _queryWithPool<PackageVersion>(_checkPackageVersion);
+    yield* _streamWithPool(
+      () => packageBackend.allPackageVersions(),
+      _checkPackageVersion,
+    );
 
     for (final package in _packages.where(
       (package) => !_packagesWithVersion.contains(package),
@@ -593,58 +561,51 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     }
   }
 
-  Stream<String> _checkPackageVersion(PackageVersion pv) async* {
+  Stream<String> _checkPackageVersion(PackageVersionRow pv) async* {
     _packagesWithVersion.add(pv.package);
+    final key = pv.qualifiedVersionKey;
 
-    if (pv.uploader == null) {
-      yield 'PackageVersion "${pv.qualifiedVersionKey}" has no uploader.';
-    } else {
-      yield* _checkAgentValid(
-        pv.uploader!,
-        entityType: 'PackageVersion',
-        entityId: pv.qualifiedVersionKey.toString(),
-        isRetainedRecord: true,
-      );
-    }
-    if (pv.isRetracted && pv.retracted == null) {
-      yield 'PackageVersion "${pv.qualifiedVersionKey}" is retracted, but `retracted` property is null.';
+    yield* _checkAgentValid(
+      pv.uploader,
+      entityType: 'PackageVersion',
+      entityId: key.toString(),
+      isRetainedRecord: true,
+    );
+    if (pv.isRetracted && pv.retractedAt == null) {
+      yield 'PackageVersion "$key" is retracted, but `retracted` property is null.';
     }
 
     yield* _checkModeratedFlags(
       kind: 'PackageVersion',
-      id: pv.qualifiedVersionKey.toString(),
+      id: key.toString(),
       isModerated: pv.isModerated,
       moderatedAt: pv.moderatedAt,
     );
     yield* _checkAdminDeletedFlags(
       kind: 'PackageVersion',
-      id: pv.qualifiedVersionKey.toString(),
+      id: key.toString(),
       isAdminDeleted: pv.isAdminDeleted,
       adminDeletedAt: pv.adminDeletedAt,
     );
 
     // Sanity checks for the `created` property
-    if (pv.created == null) {
-      yield 'PackageVersion "${pv.qualifiedVersionKey}" has no `created` property.';
-    } else if (pv.created!.isAfter(clock.now().add(Duration(minutes: 15)))) {
+    if (pv.createdAt.isAfter(clock.now().add(Duration(minutes: 15)))) {
       // Can't be published in the future (+15 min to allow for clock drift).
-      yield 'PackageVersion "${pv.qualifiedVersionKey}" has `created` > now().';
-    } else if (pv.created!.isBefore(DateTime(2011))) {
+      yield 'PackageVersion "$key" has `created` > now().';
+    } else if (pv.createdAt.isBefore(DateTime(2011))) {
       // Can't be published before Dart, which was first published in 2011.
-      yield 'PackageVersion "${pv.qualifiedVersionKey}" has `created` < 2011.';
+      yield 'PackageVersion "$key" has `created` < 2011.';
     }
 
-    if (pv.pubspec == null) {
-      yield 'PackageVersion "${pv.qualifiedVersionKey}" has no `pubspec` property.';
-    } else if (pv.pubspec!.hasBadVersionFormat) {
+    if (pv.pubspec.hasBadVersionFormat) {
       _badVersionInPubspec
           .putIfAbsent(pv.package, () => <String>{})
-          .add(pv.version!);
+          .add(pv.version);
     }
 
     _versionChecked++;
     if (_versionChecked % 5000 == 0) {
-      _logger.info('  .. $_versionChecked done (${pv.qualifiedVersionKey})');
+      _logger.info('  .. $_versionChecked done ($key)');
     }
   }
 
@@ -715,7 +676,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
       }
       if (await _packageExists(packageName)) {
         // double check actual status to prevent misreports on cache race conditions
-        final p = await packageBackend.lookupPackage(packageName);
+        final p = await packageBackend.lookupPackageRow(packageName);
         if (p != null) {
           yield 'Moderated package "$packageName" also present in active packages.';
         }
@@ -922,7 +883,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     // after the integrity check started, and it would be missing
     // from the pre-populated set. Doing a second lookup to make
     // sure of the existence of the package.
-    final p = await packageBackend.lookupPackage(packageName);
+    final p = await packageBackend.lookupPackageRow(packageName);
     if (p != null) {
       _packages.add(packageName);
       return true;
@@ -1099,7 +1060,9 @@ class TarballIntegrityChecker extends _BaseIntegrityChecker {
 
   Stream<String> _checkVersions(http.Client httpClient) async* {
     _logger.info('Scanning PackageVersion tarballs...');
-    yield* _queryWithPool<PackageVersion>((pv) async* {
+    yield* _streamWithPool(() => packageBackend.allPackageVersions(), (
+      pv,
+    ) async* {
       final items = await retry(
         () => _checkTarballInBuckets(pv, httpClient).toList(),
         maxAttempts: 2,
@@ -1109,7 +1072,7 @@ class TarballIntegrityChecker extends _BaseIntegrityChecker {
   }
 
   Stream<String> _checkTarballInBuckets(
-    PackageVersion pv,
+    PackageVersionRow pv,
     http.Client httpClient,
   ) async* {
     final isPackageVisible = await packageBackend.isPackageVisible(pv.package);
@@ -1117,7 +1080,7 @@ class TarballIntegrityChecker extends _BaseIntegrityChecker {
 
     final canonicalInfo = await packageBackend.getCanonicalBucketArchiveInfo(
       pv.package,
-      pv.version!,
+      pv.version,
     );
     if (canonicalInfo == null) {
       yield 'PackageVersion "${pv.qualifiedVersionKey}" has no matching canonical archive file.';
@@ -1126,7 +1089,7 @@ class TarballIntegrityChecker extends _BaseIntegrityChecker {
 
     final info = await packageBackend.getExportedArchiveInfo(
       pv.package,
-      pv.version!,
+      pv.version,
     );
     if (info == null) {
       if (shouldBeInPublicBucket) {
@@ -1153,7 +1116,7 @@ class TarballIntegrityChecker extends _BaseIntegrityChecker {
       final archiveDownloadUri = Uri.parse(
         urls.pkgArchiveDownloadUrl(
           pv.package,
-          pv.version!,
+          pv.version,
           baseUri: activeConfiguration.primaryApiUri,
         ),
       );
@@ -1183,7 +1146,7 @@ class TarballIntegrityChecker extends _BaseIntegrityChecker {
     yield* _streamWithPool(() => Stream.fromIterable(packages), (
       package,
     ) async* {
-      final p = await packageBackend.lookupPackage(package);
+      final p = await packageBackend.lookupPackageRow(package);
       if (p == null) {
         yield 'Missing Package entity in database: "$package".';
         return;
@@ -1191,14 +1154,13 @@ class TarballIntegrityChecker extends _BaseIntegrityChecker {
       final bucketVersions = await packageBackend.listVersionsInCanonicalBucket(
         package,
       );
-      final dbVersions = await packageBackend.datastoreVersionsOfPackage(
+      final dbVersions = (await packageBackend.versionsOfPackage(
         package,
-      );
+      )).map((v) => v.version).toSet();
 
       for (final e in bucketVersions.entries) {
         final version = e.key;
-        final dbv = dbVersions.singleWhereOrNull((e) => e.version == version);
-        if (dbv == null) {
+        if (!dbVersions.contains(version)) {
           // NOTE: This check may expose files that become stale during an aborted upload.
           //       If that's the case, further bucket cleanup may be required.
           yield 'Missing PackageVersion entity in database: "$package/$version". May be a stale upload, investigatation needed!';

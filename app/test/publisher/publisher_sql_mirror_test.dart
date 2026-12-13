@@ -5,6 +5,7 @@
 import 'package:clock/clock.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
+import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/publisher/backend.dart';
 import 'package:pub_dev/publisher/models.dart';
 import 'package:pub_dev/shared/datastore.dart';
@@ -167,6 +168,21 @@ void main() {
       'SQL removal is copied to Datastore',
       fn: () async {
         await publisherBackend.mirrorPublisherToSql('example.com');
+        // the packages of the publisher lose their owner on deletion
+        for (final name in await packageBackend.packageNamesOfPublisher(
+          'example.com',
+        )) {
+          await primaryDatabase.transactWithRetry(serializable: true, (
+            db,
+          ) async {
+            final row = (await db.packages.byKey(name).fetch())!;
+            await packageBackend.updatePackageInTx(
+              db,
+              row,
+              isDiscontinued: true,
+            );
+          });
+        }
         await publisherBackend.deletePublisher('example.com');
 
         await expectPublisherInSqlMatchesDatastore('example.com');

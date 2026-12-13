@@ -6,7 +6,6 @@ import 'dart:async';
 
 import 'package:_pub_shared/data/package_api.dart';
 import 'package:clock/clock.dart';
-import 'package:gcloud/db.dart';
 import 'package:gcloud/storage.dart';
 import 'package:pub_dev/account/backend.dart';
 import 'package:pub_dev/admin/backend.dart';
@@ -31,7 +30,6 @@ import 'package:typed_sql/typed_sql.dart' hide AuthenticationException;
 import 'package:yaml/yaml.dart';
 
 import '../audit/audit_test_utils.dart';
-import '../database/package_sql_utils.dart';
 import '../shared/handlers_test_utils.dart';
 import '../shared/test_models.dart';
 import '../shared/test_services.dart';
@@ -132,8 +130,7 @@ void main() {
           expect(message.success.message, contains('1.2.3'));
 
           // verify state
-          final pkgKey = dbService.emptyKey.append(Package, id: 'new_package');
-          final package = (await dbService.lookup<Package>([pkgKey])).single!;
+          final package = (await packageBackend.lookupPackage('new_package'))!;
           expect(package.name, 'new_package');
           expect(package.latestVersion, '1.2.3');
           expect(package.uploaders, [user.userId]);
@@ -142,8 +139,13 @@ void main() {
           expect(package.updated!.compareTo(dateBeforeTest) >= 0, isTrue);
           expect(package.versionCount, 1);
 
-          final pvKey = package.latestVersionKey;
-          final pv = (await dbService.lookup<PackageVersion>([pvKey!])).single!;
+          final pv = (await primaryDatabase.withRetry(
+            (db) => packageBackend.lookupVersionDraft(
+              db,
+              package.name!,
+              package.latestVersion!,
+            ),
+          ))!;
           expect(pv.packageKey, package.key);
           expect(pv.created!.compareTo(dateBeforeTest) >= 0, isTrue);
           expect(pv.pubspec!.asJson, loadYaml(pubspecContent));
@@ -198,11 +200,15 @@ void main() {
             'email': 'user@pub.dev',
           });
 
-          final assets = await dbService
-              .query<PackageVersionAsset>()
-              .run()
-              .where((pva) => pva.qualifiedVersionKey == pv.qualifiedVersionKey)
-              .toList();
+          final assets = await primaryDatabase.withRetry(
+            (db) => db.packageVersionAssets
+                .where(
+                  (a) =>
+                      a.package.equalsValue(pv.package) &
+                      a.version.equalsValue(pv.version!),
+                )
+                .fetch(),
+          );
           final readme = assets.firstWhere(
             (pva) => pva.kind == AssetKind.readme,
           );
@@ -232,8 +238,6 @@ void main() {
           expect(sqlReadme.path, 'README.md');
           expect(sqlReadme.textContent, foobarReadmeContent);
 
-          await expectPackageInSqlMatchesDatastore('new_package');
-
           final canonicalInfo = await storageService
               .bucket(activeConfiguration.canonicalPackagesBucketName!)
               .info('packages/new_package-1.2.3.tar.gz');
@@ -261,8 +265,7 @@ void main() {
 
           // verify state
           final user = await accountBackend.lookupUserByEmail('admin@pub.dev');
-          final pkgKey = dbService.emptyKey.append(Package, id: 'neon');
-          final package = (await dbService.lookup<Package>([pkgKey])).single!;
+          final package = (await packageBackend.lookupPackage('neon'))!;
           expect(package.name, 'neon');
           expect(package.latestVersion, '7.0.0');
           expect(package.publisherId, 'example.com');
@@ -270,15 +273,19 @@ void main() {
           expect(package.created!.compareTo(dateBeforeTest) < 0, isTrue);
           expect(package.updated!.compareTo(dateBeforeTest) >= 0, isTrue);
 
-          final pvKey = package.latestVersionKey;
-          final pv = (await dbService.lookup<PackageVersion>([pvKey!])).single!;
+          final pv = (await primaryDatabase.withRetry(
+            (db) => packageBackend.lookupVersionDraft(
+              db,
+              package.name!,
+              package.latestVersion!,
+            ),
+          ))!;
           expect(pv.packageKey, package.key);
           expect(pv.created!.compareTo(dateBeforeTest) >= 0, isTrue);
           expect(pv.pubspec!.asJson, loadYaml(pubspecContent));
           expect(pv.libraries, ['test_library.dart']);
           expect(pv.uploader, user.userId);
           expect(pv.publisherId, 'example.com');
-          await expectPackageInSqlMatchesDatastore('neon');
 
           await asyncQueue.ongoingProcessing;
           expect(fakeEmailSender.sentMessages, hasLength(1));
@@ -304,11 +311,15 @@ void main() {
           );
           expect(publishedAudit.publishers, ['example.com']);
 
-          final assets = await dbService
-              .query<PackageVersionAsset>()
-              .run()
-              .where((pva) => pva.qualifiedVersionKey == pv.qualifiedVersionKey)
-              .toList();
+          final assets = await primaryDatabase.withRetry(
+            (db) => db.packageVersionAssets
+                .where(
+                  (a) =>
+                      a.package.equalsValue(pv.package) &
+                      a.version.equalsValue(pv.version!),
+                )
+                .fetch(),
+          );
           final readme = assets.firstWhere(
             (pva) => pva.kind == AssetKind.readme,
           );
@@ -480,7 +491,6 @@ void main() {
             'isEnabled': false,
             'serviceAccountEmail': 'admin@x.gserviceaccount.com',
           });
-          await expectPackageInSqlMatchesDatastore('oxygen');
         },
       );
 
@@ -827,7 +837,6 @@ void main() {
               'isPushEventEnabled': true,
               'isWorkflowDispatchEventEnabled': false,
             });
-            await expectPackageInSqlMatchesDatastore('oxygen');
           }
         },
       );
@@ -1555,7 +1564,6 @@ void main() {
 
           final p2 = await packageBackend.lookupPackage('oxygen');
           expect(p2!.versionCount, 4);
-          await expectPackageInSqlMatchesDatastore('oxygen');
 
           await asyncQueue.ongoingProcessing;
           expect(fakeEmailSender.sentMessages, hasLength(1));

@@ -21,7 +21,6 @@ import 'package:pub_dev/shared/utils.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
 
-import '../../database/package_sql_utils.dart';
 import '../../shared/test_models.dart';
 import '../../shared/test_services.dart';
 
@@ -513,8 +512,6 @@ void main() {
 
       expect(await latestAdvisoryAt('oxygen'), syncTime.toUtc());
       expect(await latestAdvisoryAt('neon'), isNull);
-      await expectPackageInSqlMatchesDatastore('oxygen');
-      await expectPackageInSqlMatchesDatastore('neon');
 
       final client = await createFakeAuthPubApiClient(
         email: adminAtPubDevEmail,
@@ -748,7 +745,6 @@ void main() {
           advisory!.advisoryId,
           clock.now(),
         );
-        await expectPackageInSqlMatchesDatastore('oxygen');
 
         final row = await primaryDatabase.withRetry(
           (db) => db.securityAdvisories.byKey('123').fetch(),
@@ -835,7 +831,6 @@ void main() {
           ),
           isEmpty,
         );
-        await expectPackageInSqlMatchesDatastore('oxygen');
       },
     );
 

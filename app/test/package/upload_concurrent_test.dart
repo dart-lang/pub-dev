@@ -7,7 +7,6 @@ import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/service/async_queue/async_queue.dart';
 import 'package:test/test.dart';
 
-import '../database/package_sql_utils.dart';
 import '../shared/test_models.dart';
 import '../shared/test_services.dart';
 import 'backend_test_utils.dart';
@@ -43,8 +42,6 @@ void main() {
         }
         expect(await versionsOf('new_one'), ['1.0.0']);
         expect(await versionsOf('new_two'), ['1.0.0']);
-        await expectPackageInSqlMatchesDatastore('new_one');
-        await expectPackageInSqlMatchesDatastore('new_two');
       },
     );
 
@@ -57,7 +54,6 @@ void main() {
         ]);
         for (final name in names) {
           expect(await versionsOf(name), ['1.0.0']);
-          await expectPackageInSqlMatchesDatastore(name);
         }
       },
     );
@@ -75,7 +71,6 @@ void main() {
         expect(await versionsOf('same_new'), ['1.0.0', '1.1.0']);
         final p = await packageBackend.lookupPackage('same_new');
         expect(p!.versionCount, 2);
-        await expectPackageInSqlMatchesDatastore('same_new');
       },
     );
 
@@ -94,7 +89,6 @@ void main() {
           await versionsOf('oxygen'),
           containsAll(['4.0.0', '4.1.0', '4.2.0']),
         );
-        await expectPackageInSqlMatchesDatastore('oxygen');
       },
     );
 
@@ -109,7 +103,6 @@ void main() {
         expect(results.singleWhere((r) => r != 'ok'), '400:PackageRejected');
         final p = (await packageBackend.lookupPackage('oxygen'))!;
         expect(p.versionCount, 4);
-        await expectPackageInSqlMatchesDatastore('oxygen');
       },
     );
 
@@ -153,7 +146,6 @@ void main() {
             versions.single,
           );
           expect(p.uploaders, [pv!.uploader]);
-          await expectPackageInSqlMatchesDatastore('contested');
         },
       );
     }

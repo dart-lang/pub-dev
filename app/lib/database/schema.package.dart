@@ -175,6 +175,9 @@ extension PackageRowExt on PackageRow {
 
   List<String> get assignedTags => (assignedTagsJson.value as List).cast();
 
+  List<String> get deletedVersions =>
+      (deletedVersionsJson.value as List).cast();
+
   bool isNewPackage() => isNewPackageCreatedAt(createdAt);
 
   PublishingConfig? get publishingConfig {
