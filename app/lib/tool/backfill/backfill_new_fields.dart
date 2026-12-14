@@ -58,19 +58,6 @@ Future<void> backfillNewFields() async {
     dbService.query<PackageVersionInfo>(),
   );
 
-  _logger.info('Deleting PackageVersionAsset entities from Datastore...');
-  await dbService.deleteWithQuery<PackageVersionAsset>(
-    dbService.query<PackageVersionAsset>(),
-  );
-
-  _logger.info('Deleting PackageVersion entities from Datastore...');
-  await dbService.deleteWithQuery<PackageVersion>(
-    dbService.query<PackageVersion>(),
-  );
-
-  _logger.info('Deleting Package entities from Datastore...');
-  await dbService.deleteWithQuery<Package>(dbService.query<Package>());
-
   _logger.info('Deleting SecurityAdvisory entities from Datastore...');
   await dbService.deleteWithQuery<SecurityAdvisory>(
     dbService.query<SecurityAdvisory>(),
