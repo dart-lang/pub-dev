@@ -9,6 +9,8 @@ import '../../shared/urls.dart';
 
 const _invitesAtPubDev = 'invites@pub.dev';
 const _noreplyAtPubDev = 'noreply@pub.dev';
+const _elementEscape = HtmlEscape(HtmlEscapeMode.element);
+const _attributeEscape = HtmlEscape(HtmlEscapeMode.attribute);
 final _lenientEmailRegExp = RegExp(r'^\S+@\S+\.\S+$');
 
 /// Strict regular expression used in <input type="email" />
@@ -144,7 +146,10 @@ class EmailMessage {
     this.replyTos = const <String>[],
   }) : bodyText = reflowBodyText(bodyText),
        bodyHtml =
-           bodyHtml ?? reflowBodyText(bodyText).replaceAll('\n', '<br/>');
+           bodyHtml ??
+           _elementEscape
+               .convert(reflowBodyText(bodyText))
+               .replaceAll('\n', '<br/>');
 
   /// Throws [ArgumentError] if the [localMessageId] or the
   /// [inReplyToLocalMessageId] field doesn't look like an approved ID.
@@ -294,16 +299,16 @@ EmailMessage createPackageUploadedEmail({
 
     final htmlLines = <String>[
       'GitHub Actions details:',
-      '- Repository: <a href="$repoUri">${htmlEscape.convert(githubRepository)}</a>',
+      '- Repository: <a href="${_attributeEscape.convert(repoUri.toString())}">${htmlEscape.convert(githubRepository)}</a>',
       if (refLabel != null && refValue != null && refUri != null)
-        '- $refLabel: <a href="$refUri"><code>${htmlEscape.convert(refValue)}</code></a>',
+        '- $refLabel: <a href="${_attributeEscape.convert(refUri.toString())}"><code>${htmlEscape.convert(refValue)}</code></a>',
       if (commitUri != null && commitSha != null)
-        '- Commit: <a href="$commitUri"><code>${htmlEscape.convert(commitSha)}</code></a>',
+        '- Commit: <a href="${_attributeEscape.convert(commitUri.toString())}"><code>${htmlEscape.convert(commitSha)}</code></a>',
       if (runUri != null && runId != null)
-        '- Action run: <a href="$runUri">#${htmlEscape.convert(runId)}</a>',
+        '- Action run: <a href="${_attributeEscape.convert(runUri.toString())}">#${htmlEscape.convert(runId)}</a>',
       if (actor != null)
         actorUri != null
-            ? '- Triggered by: <a href="$actorUri">@${htmlEscape.convert(actor)}</a>'
+            ? '- Triggered by: <a href="${_attributeEscape.convert(actorUri.toString())}">@${htmlEscape.convert(actor)}</a>'
             : '- Triggered by: @${htmlEscape.convert(actor)}',
     ];
     githubInfoHtml = htmlLines.join('<br/>\n');
@@ -322,10 +327,13 @@ EmailMessage createPackageUploadedEmail({
 
   final htmlParagraphs = [
     'Dear package maintainer,',
-    '$displayId has published a new version ($packageVersion) of the $packageName package to the Dart package site ($primaryHost).',
+    '${_elementEscape.convert(displayId)} has published a new version '
+        '(${_elementEscape.convert(packageVersion)}) of the '
+        '${_elementEscape.convert(packageName)} package to the Dart package '
+        'site (${_elementEscape.convert(primaryHost)}).',
     if (githubInfoHtml != null) githubInfoHtml,
-    'For details, go to <a href="$url">$url</a>',
-    ...uploadMessages,
+    'For details, go to <a href="${_attributeEscape.convert(url)}">${_elementEscape.convert(url)}</a>',
+    ...uploadMessages.map(_elementEscape.convert),
   ];
 
   final bodyHtmlBuffer = StringBuffer();
