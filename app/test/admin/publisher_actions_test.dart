@@ -94,22 +94,26 @@ void main() {
           'publisher-package-remove',
           AdminInvokeActionArguments(arguments: {'package': 'neon'}),
         );
-        final neon = await packageBackend.lookupPackage('neon');
+        final neon = await packageBackend.lookupPackageRow('neon');
 
         expect(result.output, {
           'previousPublisher': 'example.com',
           'package': 'neon',
           'uploaders': [
-            {'email': 'admin@pub.dev', 'userId': neon!.uploaders!.first},
+            {
+              'email': 'admin@pub.dev',
+              'userId': (await packageUploaders(neon!.name)).first,
+            },
           ],
         });
         final packagePublisherInfo = await packageBackend.getPublisherInfo(
           'neon',
         );
         expect(packagePublisherInfo.publisherId, isNull);
-        final emails = await accountBackend.getEmailsOfUserIds(neon.uploaders!);
+        final emails = await accountBackend.getEmailsOfUserIds(
+          (await packageUploaders(neon.name)),
+        );
         expect(emails, {'admin@pub.dev'});
-        await expectPackageInSqlMatchesDatastore('neon');
       },
     );
   });

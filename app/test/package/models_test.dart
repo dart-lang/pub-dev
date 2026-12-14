@@ -7,7 +7,6 @@ import 'dart:convert';
 import 'package:pub_dev/package/model_properties.dart';
 import 'package:pub_dev/package/models.dart';
 import 'package:pub_dev/scorecard/backend.dart';
-import 'package:pub_dev/shared/datastore.dart';
 import 'package:pub_dev/shared/versions.dart';
 import 'package:pub_semver/pub_semver.dart';
 import 'package:test/test.dart';
@@ -49,8 +48,7 @@ void main() {
         ps.verify('1.0.0');
 
         // verify date
-        expect(ps._p.lastVersionPublished, isNotNull);
-        expect(ps._p.lastVersionPublished!.isAfter(ps._p.created!), isTrue);
+        expect(ps._lastVersionPublished.isAfter(ps._created), isTrue);
       });
 
       test('preview', () {
@@ -355,28 +353,30 @@ class _PublishSequence {
        _currentSdk = Version.parse(currentSdk),
        _futureSdk = Version.parse(nextSdk);
 
-  final _p = Package()
-    ..parentKey = Key.emptyKey(Partition(null))
-    ..id = 'pkg'
-    ..name = 'pkg'
-    ..created = DateTime(2021, 01, 29);
+  final _created = DateTime(2021, 01, 29);
 
-  final _versions = <PackageVersion>[];
+  final _versions = <VersionCandidate>[];
+
+  late LatestVersions _latest;
+
+  DateTime get _lastVersionPublished => _latest.lastVersionPublished;
 
   void publish(String version, {int sdk = 0}) {
     final minSdk = sdk > 0 ? _futureSdk : (sdk < 0 ? _pastSdk : _currentSdk);
-    final pv = PackageVersion.init()
-      ..parentKey = _p.key
-      ..id = version
-      ..version = version
-      ..created = _p.created!.add(Duration(minutes: _counter++))
-      ..pubspec = Pubspec.fromJson({
-        'name': 'pkg',
-        'version': version,
-        'environment': {'sdk': '>=$minSdk <3.0.0'},
-      });
-    _versions.add(pv);
-    _p.updateVersions(
+    _versions.add(
+      VersionCandidate(
+        version: version,
+        created: _created.add(Duration(minutes: _counter++)),
+        isRetracted: false,
+        isVisible: true,
+        pubspec: Pubspec.fromJson({
+          'name': 'pkg',
+          'version': version,
+          'environment': {'sdk': '>=$minSdk <3.0.0'},
+        }),
+      ),
+    );
+    _latest = computeLatestVersions(
       _versions,
       dartSdkVersion: _currentSdk,
       flutterSdkVersion: Version.parse('3.20.0'),
@@ -392,10 +392,18 @@ class _PublishSequence {
   }) {
     preview ??= stable;
     prerelease ??= stable;
-    expect(_p.latestVersion, stable);
-    expect(_p.latestPreviewVersion, preview);
-    expect(_p.latestPrereleaseVersion, prerelease);
-    expect(_p.showPrereleaseVersion, showPrerelease);
-    expect(_p.showPreviewVersion, showPreview);
+    expect(_latest.stable, stable);
+    expect(_latest.preview, preview);
+    expect(_latest.prerelease, prerelease);
+    final releases = LatestReleases.select(
+      stable: _latest.stable,
+      stablePublished: _latest.stablePublished,
+      prerelease: _latest.prerelease,
+      prereleasePublished: _latest.prereleasePublished,
+      preview: _latest.preview,
+      previewPublished: _latest.previewPublished,
+    );
+    expect(releases.showPrerelease, showPrerelease);
+    expect(releases.showPreview, showPreview);
   }
 }

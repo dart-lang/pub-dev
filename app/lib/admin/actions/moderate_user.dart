@@ -87,11 +87,10 @@ The active web sessions of the user will be expired.
         await for (final p in packageBackend.streamPackagesWhereUserIsUploader(
           user.userId,
         )) {
-          await packageBackend.updatePackageDraft(p, (pkg) {
-            if (pkg.isDiscontinued || pkg.uploaderCount != 1) return false;
-            pkg.isDiscontinued = true;
-            return true;
-          });
+          await packageBackend.discontinuePackage(
+            p,
+            onlyWithSingleUploader: true,
+          );
         }
 
         final publishers = await publisherBackend.listPublishersForUser(
@@ -121,11 +120,7 @@ The active web sessions of the user will be expired.
           for (final name in await packageBackend.packageNamesOfPublisher(
             e.publisherId,
           )) {
-            await packageBackend.updatePackageDraft(name, (pkg) {
-              if (pkg.isDiscontinued) return false;
-              pkg.isDiscontinued = true;
-              return true;
-            });
+            await packageBackend.discontinuePackage(name);
           }
         }
       }

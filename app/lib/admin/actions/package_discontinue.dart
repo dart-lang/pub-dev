@@ -2,10 +2,11 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'package:clock/clock.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/package/backend.dart';
+import 'package:typed_sql/typed_sql.dart';
 
+import '../../database/schema.dart';
 import 'actions.dart';
 
 final packageDiscontinue = AdminAction(
@@ -44,17 +45,20 @@ Sets the `Package.isDiscontinued` and `Package.replacedBy` properties.
     final info = await primaryDatabase.transactWithRetry(serializable: true, (
       db,
     ) async {
-      final pkg = await packageBackend.lookupPackageDraft(db, package);
+      final pkg = await db.packages.byKey(package).fetch();
       if (pkg == null) {
         throw NotFoundException.resource(package);
       }
-      pkg.isDiscontinued = valueToSet;
-      pkg.replacedBy = valueToSet ? replacedBy : null;
-      pkg.updated = clock.now().toUtc();
-      await packageBackend.writePackageDraft(db, pkg);
-      return pkg;
+      final newReplacedBy = valueToSet ? replacedBy : null;
+      await packageBackend.updatePackageInTx(
+        db,
+        pkg,
+        isDiscontinued: valueToSet,
+        replacedBy: newReplacedBy,
+        clearReplacedBy: newReplacedBy == null,
+      );
+      return (await db.packages.byKey(package).fetch())!;
     });
-    await packageBackend.mirrorPackageToDatastore(package);
 
     return {
       'package': {

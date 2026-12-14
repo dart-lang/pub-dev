@@ -336,12 +336,11 @@ void main() {
           state: true,
           reason: 'policy-violation',
         );
-        final p1 = await packageBackend.lookupPackage('foo');
+        final p1 = await packageBackend.lookupPackageRow('foo');
         expect(p1!.isDiscontinued, true);
-        await expectPackageInSqlMatchesDatastore('foo');
 
         await _moderate('user@pub.dev', state: false);
-        final p2 = await packageBackend.lookupPackage('foo');
+        final p2 = await packageBackend.lookupPackageRow('foo');
         expect(p2!.isDiscontinued, true);
       },
     );
@@ -372,13 +371,12 @@ void main() {
           state: true,
           reason: 'policy-violation',
         );
-        final p1 = await packageBackend.lookupPackage('foo');
+        final p1 = await packageBackend.lookupPackageRow('foo');
         expect(p1!.publisherId, isNotEmpty);
         expect(p1.isDiscontinued, true);
-        await expectPackageInSqlMatchesDatastore('foo');
 
         await _moderate('user@pub.dev', state: false);
-        final p2 = await packageBackend.lookupPackage('foo');
+        final p2 = await packageBackend.lookupPackageRow('foo');
         expect(p2!.publisherId, isNotEmpty);
         expect(p2.isDiscontinued, true);
       },
@@ -406,10 +404,9 @@ void main() {
         expect(user!.isDeleted, true);
 
         // package has no uploader
-        final pkg = await packageBackend.lookupPackage('oxygen');
-        expect(pkg!.uploaders, isEmpty);
+        final pkg = await packageBackend.lookupPackageRow('oxygen');
+        expect((await packageUploaders(pkg!.name)), isEmpty);
         expect(pkg.isDiscontinued, true);
-        await expectPackageInSqlMatchesDatastore('oxygen');
 
         // publisher has no members
         final publisher = await publisherBackend.lookupPublisher('example.com');

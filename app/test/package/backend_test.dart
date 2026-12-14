@@ -8,7 +8,6 @@ library;
 import 'dart:async';
 
 import 'package:_pub_shared/data/package_api.dart';
-import 'package:gcloud/db.dart';
 import 'package:pub_dev/account/backend.dart';
 import 'package:pub_dev/audit/backend.dart';
 import 'package:pub_dev/database/database.dart';
@@ -60,7 +59,7 @@ void main() {
       testWithProfile(
         'exists',
         fn: () async {
-          final p = (await packageBackend.lookupPackage('oxygen'))!;
+          final p = (await packageBackend.lookupPackageRow('oxygen'))!;
           expect(p, isNotNull);
           expect(p.name, 'oxygen');
           expect(p.latestVersion, isNotNull);
@@ -70,7 +69,7 @@ void main() {
       testWithProfile(
         'does not exists',
         fn: () async {
-          final p = await packageBackend.lookupPackage('not_yet_a_package');
+          final p = await packageBackend.lookupPackageRow('not_yet_a_package');
           expect(p, isNull);
         },
       );
@@ -80,10 +79,10 @@ void main() {
       testWithProfile(
         'exists',
         fn: () async {
-          final p = (await packageBackend.lookupPackage('oxygen'))!;
+          final p = (await packageBackend.lookupPackageRow('oxygen'))!;
           final pv = (await packageBackend.lookupPackageVersion(
             'oxygen',
-            p.latestVersion!,
+            p.latestVersion,
           ))!;
           expect(pv, isNotNull);
           expect(pv.package, 'oxygen');
@@ -384,7 +383,7 @@ void main() {
           final rows = await packageBackend.allPackages(batchSize: 1).toList();
           expect(rows.map((r) => r.name), names);
           for (final r in rows) {
-            final p = (await packageBackend.lookupPackage(r.name))!;
+            final p = (await packageBackend.lookupPackageRow(r.name))!;
             expect(r.getTags().toSet(), p.getTags().toSet());
           }
         },
@@ -527,9 +526,9 @@ void main() {
                   ),
                 ),
               );
-              final p = (await packageBackend.lookupPackage('oxygen'))!;
+              final p = (await packageBackend.lookupPackageRow('oxygen'))!;
               final emails = await accountBackend.getEmailsOfUserIds(
-                p.uploaders!,
+                (await packageUploaders(p.name)),
               );
               expect(emails.toSet(), {'admin@pub.dev'});
             }
@@ -552,8 +551,8 @@ void main() {
             expect(rs.emailSent, isTrue);
 
             // uploaders do not change yet
-            final p = (await packageBackend.lookupPackage('oxygen'))!;
-            expect(p.uploaders, hasLength(1));
+            final p = (await packageBackend.lookupPackageRow('oxygen'))!;
+            expect((await packageUploaders(p.name)), hasLength(1));
 
             expect(fakeEmailSender.sentMessages, hasLength(1));
             final email = fakeEmailSender.sentMessages.single;
@@ -648,10 +647,10 @@ void main() {
         fn: () async {
           // adding extra uploader for the scope of this test
           final user = await accountBackend.lookupUserByEmail('user@pub.dev');
-          await packageBackend.updatePackageDraft('oxygen', (p) {
-            p.addUploader(user.userId);
-            return true;
-          });
+          await updatePackageInSql(
+            'oxygen',
+            uploaders: [...await packageUploaders('oxygen'), user.userId],
+          );
 
           await withFakeAuthRequestContext(adminAtPubDevEmail, () async {
             final rs = packageBackend.removeUploader('oxygen', 'admin@pub.dev');
@@ -674,23 +673,25 @@ void main() {
         fn: () async {
           // adding extra uploader for the scope of this test
           final user = await accountBackend.lookupUserByEmail('user@pub.dev');
-          await packageBackend.updatePackageDraft('oxygen', (p) {
-            p.addUploader(user.userId);
-            return true;
-          });
+          await updatePackageInSql(
+            'oxygen',
+            uploaders: [...await packageUploaders('oxygen'), user.userId],
+          );
 
           // verify before change
-          final pkg2 = (await packageBackend.lookupPackage('oxygen'))!;
-          expect(pkg2.uploaders, contains(user.userId));
+          final pkg2 = (await packageBackend.lookupPackageRow('oxygen'))!;
+          expect((await packageUploaders(pkg2.name)), contains(user.userId));
 
           await withFakeAuthRequestContext(adminAtPubDevEmail, () async {
             await packageBackend.removeUploader('oxygen', 'user@pub.dev');
           });
 
           // verify after change
-          final pkg3 = (await packageBackend.lookupPackage('oxygen'))!;
-          expect(pkg3.uploaders, isNot(contains(user.userId)));
-          await expectPackageInSqlMatchesDatastore('oxygen');
+          final pkg3 = (await packageBackend.lookupPackageRow('oxygen'))!;
+          expect(
+            (await packageUploaders(pkg3.name)),
+            isNot(contains(user.userId)),
+          );
 
           // check audit log record
           final page = await auditBackend.listRecordsForPackage('oxygen');
@@ -793,7 +794,7 @@ void main() {
               'oxygen',
               PkgOptions(isDiscontinued: true),
             );
-            final p = (await packageBackend.lookupPackage('oxygen'))!;
+            final p = (await packageBackend.lookupPackageRow('oxygen'))!;
             expect(p.isDiscontinued, isTrue);
             expect(p.replacedBy, isNull);
             expect(p.isUnlisted, isFalse);
@@ -923,7 +924,7 @@ void main() {
               'oxygen',
               PkgOptions(isDiscontinued: true, replacedBy: 'neon'),
             );
-            final p = (await packageBackend.lookupPackage('oxygen'))!;
+            final p = (await packageBackend.lookupPackageRow('oxygen'))!;
             expect(p.isDiscontinued, isTrue);
             expect(p.replacedBy, 'neon');
             expect(p.isUnlisted, isFalse);
@@ -932,7 +933,7 @@ void main() {
               'oxygen',
               PkgOptions(isDiscontinued: true),
             );
-            final p1 = (await packageBackend.lookupPackage('oxygen'))!;
+            final p1 = (await packageBackend.lookupPackageRow('oxygen'))!;
             expect(p1.isDiscontinued, isTrue);
             expect(p1.replacedBy, isNull);
             expect(p1.isUnlisted, isFalse);
@@ -950,7 +951,7 @@ void main() {
               'oxygen',
               PkgOptions(isDiscontinued: false),
             );
-            final p2 = (await packageBackend.lookupPackage('oxygen'))!;
+            final p2 = (await packageBackend.lookupPackageRow('oxygen'))!;
             expect(p2.isDiscontinued, isFalse);
             expect(p2.replacedBy, isNull);
             expect(p2.isUnlisted, isFalse);
@@ -966,7 +967,7 @@ void main() {
               'oxygen',
               PkgOptions(isUnlisted: true),
             );
-            final p = (await packageBackend.lookupPackage('oxygen'))!;
+            final p = (await packageBackend.lookupPackageRow('oxygen'))!;
             expect(p.isDiscontinued, isFalse);
             expect(p.replacedBy, isNull);
             expect(p.isUnlisted, isTrue);
@@ -1041,25 +1042,6 @@ void main() {
     });
   });
 
-  testWithProfile(
-    'concurrent draft writes keep updatedAt monotonic',
-    fn: () async {
-      final before = (await packageBackend.lookupPackageRow('oxygen'))!;
-      // The draft is stamped with a time that is older than the stored one.
-      await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-        final p = (await packageBackend.lookupPackageDraft(db, 'oxygen'))!;
-        p.isDiscontinued = true;
-        p.updated = before.updatedAt.subtract(const Duration(minutes: 1));
-        await packageBackend.writePackageDraft(db, p);
-      });
-      final row = (await packageBackend.lookupPackageRow('oxygen'))!;
-      expect(row.isDiscontinued, true);
-      expect(row.updatedAt.isAfter(before.updatedAt), true);
-      await packageBackend.mirrorPackageToDatastore('oxygen');
-      await expectPackageInSqlMatchesDatastore('oxygen');
-    },
-  );
-
   group('package admin checks', () {
     Future<String> userIdOf(String email) async =>
         (await accountBackend.lookupUserByEmail(email)).userId;
@@ -1069,15 +1051,7 @@ void main() {
       String userId,
       bool expected,
     ) async {
-      final entity = await primaryDatabase.withRetry(
-        (db) => packageBackend.lookupPackageDraft(db, package),
-      );
       final row = (await packageBackend.lookupPackageRow(package))!;
-      expect(
-        await packageBackend.isPackageAdmin(entity!, userId),
-        expected,
-        reason: 'isPackageAdmin',
-      );
       expect(
         await packageBackend.isPackageRowAdmin(row, userId),
         expected,
@@ -1102,10 +1076,7 @@ void main() {
       fn: () async {
         final adminId = await userIdOf(adminAtPubDevEmail);
         for (final name in ['oxygen', 'neon']) {
-          await packageBackend.updatePackageDraft(name, (p) {
-            p.updateIsModerated(isModerated: true);
-            return true;
-          });
+          await updatePackageInSql(name, isModerated: true);
           await expectAdmin(name, adminId, false);
         }
       },
@@ -1116,69 +1087,10 @@ void main() {
       fn: () async {
         final adminId = await userIdOf(adminAtPubDevEmail);
         final userId = await userIdOf(userAtPubDevEmail);
-        await packageBackend.updatePackageDraft('oxygen', (p) {
-          p.uploaders = [userId];
-          return true;
-        });
+        await updatePackageInSql('oxygen', uploaders: [userId]);
         await expectAdmin('oxygen', adminId, false);
         await expectAdmin('oxygen', userId, true);
       },
     );
   });
-
-  Future<Set<String>> sqlVersionsOf(String package) async {
-    final rows = await primaryDatabase.withRetry(
-      (db) => db.packageVersions
-          .where((v) => v.package.equalsValue(package))
-          .select((v) => (v.version,))
-          .fetch(),
-    );
-    return rows.toSet();
-  }
-
-  Future<Set<String>> datastoreVersionsOf(String package) async {
-    return (await packageBackend.datastoreVersionsOfPackage(
-      package,
-    )).map((v) => v.version!).toSet();
-  }
-
-  testWithProfile(
-    'backfill restores missing versions in Datastore',
-    fn: () async {
-      final expected = await sqlVersionsOf('oxygen');
-      expect(expected.length, greaterThan(1));
-      final first = expected.first;
-      await dbService.commit(
-        deletes: [
-          dbService.emptyKey
-              .append(Package, id: 'oxygen')
-              .append(PackageVersion, id: first),
-        ],
-      );
-      expect(await datastoreVersionsOf('oxygen'), isNot(expected));
-
-      expect(await packageBackend.backfillDatastoreFromSql(), 1);
-      expect(await datastoreVersionsOf('oxygen'), expected);
-      expect(await packageBackend.backfillDatastoreFromSql(), 0);
-    },
-  );
-
-  testWithProfile(
-    'backfill keeps extra Datastore versions',
-    fn: () async {
-      final expected = await sqlVersionsOf('oxygen');
-      final extra = (await packageBackend.datastoreVersionsOfPackage(
-        'oxygen',
-      )).first;
-      extra
-        ..id = '9.9.9'
-        ..version = '9.9.9';
-      await dbService.commit(inserts: [extra]);
-      expect(await datastoreVersionsOf('oxygen'), isNot(expected));
-
-      expect(await packageBackend.backfillDatastoreFromSql(), 0);
-      expect(await datastoreVersionsOf('oxygen'), isNot(expected));
-      await dbService.commit(deletes: [extra.key]);
-    },
-  );
 }

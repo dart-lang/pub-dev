@@ -5,7 +5,9 @@
 import 'package:pub_dev/account/agent.dart';
 import 'package:pub_dev/admin/actions/actions.dart';
 import 'package:pub_dev/database/database.dart';
+import 'package:typed_sql/typed_sql.dart';
 
+import '../../database/schema.dart';
 import '../../package/backend.dart';
 
 final packageVersionRetraction = AdminAction(
@@ -61,20 +63,16 @@ value of `set-retracted`, which should either be `true` or `false`.
       return {'before': before};
     }
 
-    var changed = false;
     final after = await primaryDatabase.transactWithRetry(serializable: true, (
       db,
     ) async {
-      changed = false;
-      final p = await packageBackend.lookupPackageDraft(db, packageName);
+      final p = await db.packages.byKey(packageName).fetch();
       if (p == null) {
         throw NotFoundException.resource(packageName);
       }
-      final pv = await packageBackend.lookupVersionDraft(
-        db,
-        packageName,
-        packageVersion.version,
-      );
+      final pv = await db.packageVersions
+          .byKey(packageName, packageVersion.version)
+          .fetch();
       if (pv == null) {
         throw NotFoundException.resource(version);
       }
@@ -90,20 +88,13 @@ value of `set-retracted`, which should either be `true` or `false`.
           pv,
           isRetracted,
         );
-        changed = true;
       }
       return {
         'package': pv.package,
         'version': pv.version,
-        'isRetracted': pv.isRetracted,
+        'isRetracted': isRetracted,
       };
     });
-    if (changed) {
-      await packageBackend.mirrorPackageToDatastore(
-        packageName,
-        versions: [packageVersion.version],
-      );
-    }
     triggerPackagePostUpdates(packageName);
 
     return {'before': before, 'after': after};

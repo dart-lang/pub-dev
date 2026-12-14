@@ -74,12 +74,12 @@ void main() {
         AdminInvokeActionArguments(arguments: {'user': 'admin@pub.dev'}),
       );
 
-      final oxygen = await packageBackend.lookupPackage('oxygen');
+      final oxygen = await packageBackend.lookupPackageRow('oxygen');
 
       expect(result.output, {
         'users': [
           {
-            'userId': oxygen!.uploaders!.first,
+            'userId': (await packageUploaders(oxygen!.name)).first,
             'email': 'admin@pub.dev',
             'packages': ['flutter_titanium', 'oxygen'],
             'publishers': ['example.com'],
@@ -135,7 +135,6 @@ void main() {
         (db) => db.packageTombstones.byKey('oxygen').fetch(),
       );
       expect(row, isNull);
-      await expectPackageInSqlMatchesDatastore('oxygen');
 
       // verify that upload is unblocked
       final rs2 = await createPubApiClient(

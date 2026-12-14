@@ -2,11 +2,11 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'package:clock/clock.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/publisher/backend.dart';
+import 'package:typed_sql/typed_sql.dart';
 
 import 'actions.dart';
 
@@ -42,15 +42,18 @@ final packagePublisherSet = AdminAction(
     final currentPublisherId = package.publisherId;
     if (currentPublisherId != publisherId) {
       await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-        final pkg = await packageBackend.lookupPackageDraft(db, packageName);
+        final pkg = await db.packages.byKey(packageName).fetch();
         if (pkg == null) {
           throw NotFoundException.resource(packageName);
         }
-        pkg.publisherId = publisherId;
-        pkg.updated = clock.now().toUtc();
-        await packageBackend.writePackageDraft(db, pkg);
+        await packageBackend.updatePackageInTx(
+          db,
+          pkg,
+          publisherId: publisherId,
+        );
+        // publisher-owned packages have no uploaders
+        await packageBackend.setPackageUploaders(db, packageName, const []);
       });
-      await packageBackend.mirrorPackageToDatastore(packageName);
       await purgePublisherCache(publisherId);
       triggerPackagePostUpdates(
         packageName,

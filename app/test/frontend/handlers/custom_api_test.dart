@@ -5,7 +5,6 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
-import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/package/name_tracker.dart';
 import 'package:pub_dev/shared/configuration.dart';
 import 'package:pub_dev/shared/redis_cache.dart';
@@ -14,6 +13,7 @@ import 'package:pub_dev/tool/test_profile/models.dart';
 import 'package:shelf/shelf.dart' as shelf;
 import 'package:test/test.dart';
 
+import '../../database/package_sql_utils.dart';
 import '../../shared/handlers_test_utils.dart';
 import '../../shared/test_services.dart';
 import '_utils.dart';
@@ -153,11 +153,7 @@ void main() {
           shelf.Response(rs1.statusCode, body: rs1.body, headers: rs1.headers),
           body: {'packages': contains('neon'), 'nextUrl': null},
         );
-        await packageBackend.updatePackageDraft('neon', (p) {
-          p.updateIsModerated(isModerated: true);
-          expect(p.isVisible, isFalse);
-          return true;
-        });
+        await updatePackageInSql('neon', isModerated: true);
         await nameTracker.reloadFromDatastore();
         await cache.packageNamesDataJsonGz().purge();
         final rs2 = await http.get(
@@ -171,10 +167,7 @@ void main() {
         );
 
         // reverting to make sure integrity check is passing
-        await packageBackend.updatePackageDraft('neon', (p) {
-          p.updateIsModerated(isModerated: false);
-          return true;
-        });
+        await updatePackageInSql('neon', isModerated: false);
       },
     );
   });

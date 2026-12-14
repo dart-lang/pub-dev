@@ -12,7 +12,6 @@ import 'package:path/path.dart' as path;
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
-import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/service/security_advisories/backend.dart';
 import 'package:pub_dev/service/security_advisories/models.dart';
 import 'package:pub_dev/shared/datastore.dart';
@@ -513,8 +512,6 @@ void main() {
 
       expect(await latestAdvisoryAt('oxygen'), syncTime.toUtc());
       expect(await latestAdvisoryAt('neon'), isNull);
-      await expectPackageInSqlMatchesDatastore('oxygen');
-      await expectPackageInSqlMatchesDatastore('neon');
 
       final client = await createFakeAuthPubApiClient(
         email: adminAtPubDevEmail,
@@ -748,7 +745,6 @@ void main() {
           advisory!.advisoryId,
           clock.now(),
         );
-        await expectPackageInSqlMatchesDatastore('oxygen');
 
         final row = await primaryDatabase.withRetry(
           (db) => db.securityAdvisories.byKey('123').fetch(),
@@ -835,7 +831,6 @@ void main() {
           ),
           isEmpty,
         );
-        await expectPackageInSqlMatchesDatastore('oxygen');
       },
     );
 
@@ -875,10 +870,7 @@ void main() {
         );
         // `isDiscontinued` verifies that the upsert did run, while the
         // advisory timestamp was kept.
-        await packageBackend.updatePackageDraft('oxygen', (p) {
-          p.isDiscontinued = true;
-          return true;
-        });
+        await updatePackageInSql('oxygen', isDiscontinued: true);
 
         final row = (await primaryDatabase.withRetry(
           (db) => db.packages.byKey('oxygen').fetch(),

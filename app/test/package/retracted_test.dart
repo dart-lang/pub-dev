@@ -5,16 +5,15 @@
 import 'dart:convert';
 
 import 'package:_pub_shared/data/package_api.dart';
-import 'package:clock/clock.dart';
 import 'package:pub_dev/database/database.dart';
+import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/package/backend.dart';
-import 'package:pub_dev/package/models.dart';
 import 'package:pub_dev/service/async_queue/async_queue.dart';
 import 'package:pub_dev/tool/test_profile/models.dart';
 import 'package:test/test.dart';
+import 'package:typed_sql/typed_sql.dart';
 
-import '../database/package_sql_utils.dart';
 import '../shared/handlers_test_utils.dart';
 import '../shared/test_models.dart';
 import '../shared/test_services.dart';
@@ -99,9 +98,11 @@ void main() {
           recentlyRetracted: [],
         );
 
-        await _updateVersion('oxygen', '1.0.0', (pv) {
-          pv.created = pv.created!.subtract(Duration(days: 7));
-        });
+        await _updateVersion(
+          'oxygen',
+          '1.0.0',
+          createdAt: (pv) => pv.createdAt.subtract(Duration(days: 7)),
+        );
         await expectVersions(
           retractable: ['1.2.0', '2.0.0-dev'],
           recentlyRetracted: [],
@@ -143,9 +144,11 @@ void main() {
           recentlyRetracted: ['1.2.0'],
         );
 
-        await _updateVersion('oxygen', '1.2.0', (pv) {
-          pv.retracted = pv.created!.subtract(Duration(days: 8));
-        });
+        await _updateVersion(
+          'oxygen',
+          '1.2.0',
+          retractedAt: (pv) => pv.createdAt.subtract(Duration(days: 8)),
+        );
         await expectVersions(
           retractable: ['1.0.0', '2.0.0-dev'],
           recentlyRetracted: [],
@@ -193,7 +196,6 @@ void main() {
         expect(u1.isRetracted, isTrue);
         final u1Info = await client.packageVersionInfo('oxygen', '1.2.0');
         expect(u1Info.retracted, isTrue);
-        await expectPackageInSqlMatchesDatastore('oxygen');
         final v1 = await client.packageVersionInfo('oxygen', '1.0.0');
         expect(v1.retracted, isNull);
         await expectVersions(
@@ -227,7 +229,6 @@ void main() {
         expect(u3.toJson(), orig.toJson());
         final u3Info = await client.packageVersionInfo('oxygen', '1.2.0');
         expect(u3Info.retracted, isNull);
-        await expectPackageInSqlMatchesDatastore('oxygen');
         await expectVersions(
           retractable: ['1.0.0', '1.2.0', '2.0.0-dev'],
           recentlyRetracted: [],
@@ -262,12 +263,12 @@ void main() {
           retractable: ['1.0.0', '1.2.0', '2.0.0-dev', '2.1.0-dev'],
           recentlyRetracted: [],
         );
-        final pkg = (await packageBackend.lookupPackage('oxygen'))!;
+        final pkg = (await packageBackend.lookupPackageRow('oxygen'))!;
         expect(pkg.latestVersion, '1.2.0');
 
-        final origLastVersionPublished = pkg.lastVersionPublished;
-        final origLatestPublished = pkg.latestPublished;
-        final origLatestPrereleasePublished = pkg.latestPrereleasePublished;
+        final origLastVersionPublished = pkg.lastVersionPublishedAt;
+        final origLatestPublished = pkg.latestPublishedAt;
+        final origLatestPrereleasePublished = pkg.latestPrereleasePublishedAt;
         final pv200devPublished = (await packageBackend.lookupPackageVersion(
           'oxygen',
           '2.0.0-dev',
@@ -291,10 +292,10 @@ void main() {
         final u1Info = await client.packageVersionInfo('oxygen', '1.2.0');
         expect(u1Info.retracted, isTrue);
 
-        final pkg1 = (await packageBackend.lookupPackage('oxygen'))!;
+        final pkg1 = (await packageBackend.lookupPackageRow('oxygen'))!;
         expect(pkg1.latestVersion, '1.0.0');
-        expect(pkg1.latestPublished, isNot(origLatestPublished));
-        expect(pkg1.lastVersionPublished, origLastVersionPublished);
+        expect(pkg1.latestPublishedAt, isNot(origLatestPublished));
+        expect(pkg1.lastVersionPublishedAt, origLastVersionPublished);
 
         // Restore latest
         final u2 = await client.setVersionOptions(
@@ -306,10 +307,10 @@ void main() {
         final u2Info = await client.packageVersionInfo('oxygen', '1.2.0');
         expect(u2Info.retracted, isNull);
 
-        final pkg2 = (await packageBackend.lookupPackage('oxygen'))!;
+        final pkg2 = (await packageBackend.lookupPackageRow('oxygen'))!;
         expect(pkg2.latestVersion, '1.2.0');
-        expect(pkg2.latestPublished, origLatestPublished);
-        expect(pkg2.lastVersionPublished, origLastVersionPublished);
+        expect(pkg2.latestPublishedAt, origLatestPublished);
+        expect(pkg2.lastVersionPublishedAt, origLastVersionPublished);
 
         // Retract latest dev
         final u3 = await client.setVersionOptions(
@@ -321,14 +322,14 @@ void main() {
         final u3Info = await client.packageVersionInfo('oxygen', '2.1.0-dev');
         expect(u3Info.retracted, isTrue);
 
-        final pkg3 = (await packageBackend.lookupPackage('oxygen'))!;
+        final pkg3 = (await packageBackend.lookupPackageRow('oxygen'))!;
         expect(pkg3.latestPrereleaseVersion, '2.0.0-dev');
         expect(
-          pkg3.latestPrereleasePublished,
+          pkg3.latestPrereleasePublishedAt,
           isNot(origLatestPrereleasePublished),
         );
-        expect(pkg3.latestPrereleasePublished, pv200devPublished);
-        expect(pkg3.lastVersionPublished, origLastVersionPublished);
+        expect(pkg3.latestPrereleasePublishedAt, pv200devPublished);
+        expect(pkg3.lastVersionPublishedAt, origLastVersionPublished);
 
         // Retract all dev
         final u4 = await client.setVersionOptions(
@@ -340,10 +341,10 @@ void main() {
         final u4Info = await client.packageVersionInfo('oxygen', '2.0.0-dev');
         expect(u4Info.retracted, isTrue);
 
-        final pkg4 = (await packageBackend.lookupPackage('oxygen'))!;
+        final pkg4 = (await packageBackend.lookupPackageRow('oxygen'))!;
         expect(pkg4.latestPrereleaseVersion, '1.2.0');
-        expect(pkg4.latestPrereleasePublished, origLatestPublished);
-        expect(pkg4.lastVersionPublished, origLastVersionPublished);
+        expect(pkg4.latestPrereleasePublishedAt, origLatestPublished);
+        expect(pkg4.lastVersionPublishedAt, origLastVersionPublished);
 
         // Restore latest dev
         final u5 = await client.setVersionOptions(
@@ -355,10 +356,10 @@ void main() {
         final u5Info = await client.packageVersionInfo('oxygen', '2.1.0-dev');
         expect(u5Info.retracted, isNull);
 
-        final pkg5 = (await packageBackend.lookupPackage('oxygen'))!;
+        final pkg5 = (await packageBackend.lookupPackageRow('oxygen'))!;
         expect(pkg5.latestPrereleaseVersion, '2.1.0-dev');
-        expect(pkg5.latestPrereleasePublished, origLatestPrereleasePublished);
-        expect(pkg5.lastVersionPublished, origLastVersionPublished);
+        expect(pkg5.latestPrereleasePublishedAt, origLatestPrereleasePublished);
+        expect(pkg5.lastVersionPublishedAt, origLastVersionPublished);
 
         // Retract all
         final u6 = await client.setVersionOptions(
@@ -388,12 +389,12 @@ void main() {
         expect(u8Info.retracted, isTrue);
         expect(u9Info.retracted, isTrue);
 
-        final pkg6 = (await packageBackend.lookupPackage('oxygen'))!;
+        final pkg6 = (await packageBackend.lookupPackageRow('oxygen'))!;
         expect(pkg6.latestVersion, '1.2.0');
         expect(pkg6.latestPrereleaseVersion, '2.1.0-dev');
-        expect(pkg6.lastVersionPublished, origLastVersionPublished);
-        expect(pkg6.latestPrereleasePublished, origLatestPrereleasePublished);
-        expect(pkg6.lastVersionPublished, origLastVersionPublished);
+        expect(pkg6.lastVersionPublishedAt, origLastVersionPublished);
+        expect(pkg6.latestPrereleasePublishedAt, origLatestPrereleasePublished);
+        expect(pkg6.lastVersionPublishedAt, origLastVersionPublished);
       },
     );
   });
@@ -426,7 +427,7 @@ void main() {
           '1.2.0',
           VersionOptions(isRetracted: true),
         );
-        final pkg1 = (await packageBackend.lookupPackage('pkg'))!;
+        final pkg1 = (await packageBackend.lookupPackageRow('pkg'))!;
         expect(pkg1.latestVersion, '2.0.0-dev');
 
         await client.setVersionOptions(
@@ -434,7 +435,7 @@ void main() {
           '2.0.0-dev',
           VersionOptions(isRetracted: true),
         );
-        final pkg2 = (await packageBackend.lookupPackage('pkg'))!;
+        final pkg2 = (await packageBackend.lookupPackageRow('pkg'))!;
         expect(pkg2.latestVersion, '1.3.0-dev');
 
         await client.setVersionOptions(
@@ -443,7 +444,7 @@ void main() {
           VersionOptions(isRetracted: true),
         );
 
-        final pkg3 = (await packageBackend.lookupPackage('pkg'))!;
+        final pkg3 = (await packageBackend.lookupPackageRow('pkg'))!;
         expect(pkg3.latestVersion, '1.2.0');
 
         final pubspecContent = generatePubspecYaml('pkg', '0.1.0');
@@ -453,7 +454,7 @@ void main() {
           await packageArchiveBytes(pubspecContent: pubspecContent),
         );
 
-        final pkg4 = (await packageBackend.lookupPackage('pkg'))!;
+        final pkg4 = (await packageBackend.lookupPackageRow('pkg'))!;
         expect(pkg4.latestVersion, '0.1.0');
       },
     );
@@ -462,16 +463,22 @@ void main() {
 
 Future<void> _updateVersion(
   String package,
-  String version,
-  void Function(PackageVersion pv) update,
-) async {
+  String version, {
+  DateTime Function(PackageVersionRow pv)? createdAt,
+  DateTime Function(PackageVersionRow pv)? retractedAt,
+}) async {
   await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-    final pv = (await packageBackend.lookupVersionDraft(db, package, version))!;
-    update(pv);
-    await packageBackend.writeVersionDraft(db, pv);
-    final p = (await packageBackend.lookupPackageDraft(db, package))!;
-    p.updated = clock.now().toUtc();
-    await packageBackend.writePackageDraft(db, p);
+    final pv = (await db.packageVersions.byKey(package, version).fetch())!;
+    await db.packageVersions
+        .byKey(package, version)
+        .update(
+          (_, set) => set(
+            createdAt: (createdAt?.call(pv) ?? pv.createdAt).asExpr,
+            retractedAt: (retractedAt?.call(pv) ?? pv.retractedAt).asExpr,
+          ),
+        )
+        .execute();
+    final p = (await db.packages.byKey(package).fetch())!;
+    await packageBackend.updatePackageInTx(db, p);
   });
-  await packageBackend.mirrorPackageToDatastore(package, versions: [version]);
 }

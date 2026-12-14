@@ -10,6 +10,7 @@ import 'package:pub_dev/tool/test_profile/models.dart';
 import 'package:pub_semver/pub_semver.dart';
 import 'package:test/test.dart';
 
+import '../database/package_sql_utils.dart';
 import '../shared/test_services.dart';
 
 void main() {
@@ -87,12 +88,12 @@ void main() {
           isFalse,
         );
 
-        final p0 = (await packageBackend.lookupPackage('pkg'))!;
+        final p0 = (await packageBackend.lookupPackageRow('pkg'))!;
         expect(p0.latestVersion, '1.0.0');
         expect(p0.latestPrereleaseVersion, '1.2.0');
         expect(p0.latestPreviewVersion, '1.2.0');
-        expect(p0.showPrereleaseVersion, isFalse);
-        expect(p0.showPreviewVersion, isTrue);
+        expect(p0.latestReleases.showPrerelease, isFalse);
+        expect(p0.latestReleases.showPreview, isTrue);
 
         final u1 = await packageBackend.updateAllPackageVersions(
           dartSdkVersion: currentSdkVersion,
@@ -100,12 +101,12 @@ void main() {
         expect(u1, 0);
 
         // check that nothing did change
-        final p1 = (await packageBackend.lookupPackage('pkg'))!;
+        final p1 = (await packageBackend.lookupPackageRow('pkg'))!;
         expect(p1.latestVersion, '1.0.0');
         expect(p1.latestPrereleaseVersion, '1.2.0');
         expect(p1.latestPreviewVersion, '1.2.0');
-        expect(p1.showPrereleaseVersion, isFalse);
-        expect(p1.showPreviewVersion, isTrue);
+        expect(p1.latestReleases.showPrerelease, isFalse);
+        expect(p1.latestReleases.showPreview, isTrue);
 
         final u2 = await packageBackend.updateAllPackageVersions(
           dartSdkVersion: futureSdkVersion,
@@ -113,12 +114,12 @@ void main() {
         expect(u2, 1);
 
         // check changes
-        final p2 = (await packageBackend.lookupPackage('pkg'))!;
+        final p2 = (await packageBackend.lookupPackageRow('pkg'))!;
         expect(p2.latestVersion, '1.2.0');
         expect(p2.latestPrereleaseVersion, '1.2.0');
         expect(p2.latestPreviewVersion, '1.2.0');
-        expect(p2.showPrereleaseVersion, isFalse);
-        expect(p2.showPreviewVersion, isFalse);
+        expect(p2.latestReleases.showPrerelease, isFalse);
+        expect(p2.latestReleases.showPreview, isFalse);
       },
     );
 
@@ -145,12 +146,11 @@ void main() {
         final created = (await packageBackend.lookupPackageRow(
           'pkg',
         ))!.createdAt;
-        await packageBackend.updatePackageDraft('pkg', (pkg) {
-          pkg.latestPreviewVersionKey = null;
-          pkg.latestPreviewPublished = null;
-          pkg.lastVersionPublished = pkg.created;
-          return true;
-        });
+        await updatePackageLatestInSql(
+          'pkg',
+          clearPreview: true,
+          lastVersionPublishedAt: created,
+        );
 
         final u1 = await packageBackend.updateAllPackageVersions(
           dartSdkVersion: currentSdkVersion,
@@ -158,14 +158,14 @@ void main() {
         expect(u1, 1);
 
         // check that fields were updated
-        final p1 = (await packageBackend.lookupPackage('pkg'))!;
+        final p1 = (await packageBackend.lookupPackageRow('pkg'))!;
         expect(p1.latestVersion, '1.0.0');
         expect(p1.latestPrereleaseVersion, '1.2.0');
         expect(p1.latestPreviewVersion, '1.2.0');
-        expect(p1.showPrereleaseVersion, isFalse);
-        expect(p1.showPreviewVersion, isTrue);
-        expect(p1.latestPreviewPublished, isNotNull);
-        expect(p1.lastVersionPublished, isNot(created));
+        expect(p1.latestReleases.showPrerelease, isFalse);
+        expect(p1.latestReleases.showPreview, isTrue);
+        expect(p1.latestPreviewPublishedAt, isNotNull);
+        expect(p1.lastVersionPublishedAt, isNot(created));
       },
     );
 
@@ -186,12 +186,11 @@ void main() {
         ],
       ),
       fn: () async {
-        await packageBackend.updatePackageDraft('pkg', (pkg) {
-          expect(pkg.latestVersion, '0.2.1-nullsafety.0');
-          pkg.latestPreviewVersionKey = null;
-          pkg.latestPreviewPublished = null;
-          return true;
-        });
+        expect(
+          (await packageBackend.lookupPackageRow('pkg'))!.latestVersion,
+          '0.2.1-nullsafety.0',
+        );
+        await updatePackageLatestInSql('pkg', clearPreview: true);
 
         final u1 = await packageBackend.updateAllPackageVersions(
           dartSdkVersion: currentSdkVersion,
@@ -199,12 +198,12 @@ void main() {
         expect(u1, 1);
 
         // check that fields were updated
-        final p1 = await packageBackend.lookupPackage('pkg');
+        final p1 = await packageBackend.lookupPackageRow('pkg');
         expect(p1!.latestVersion, '0.2.1-nullsafety.0');
         expect(p1.latestPrereleaseVersion, '0.2.1-nullsafety.0');
         expect(p1.latestPreviewVersion, '0.2.1-nullsafety.0');
-        expect(p1.showPrereleaseVersion, isFalse);
-        expect(p1.showPreviewVersion, isFalse);
+        expect(p1.latestReleases.showPrerelease, isFalse);
+        expect(p1.latestReleases.showPreview, isFalse);
       },
     );
 
@@ -229,12 +228,13 @@ void main() {
       ),
       fn: () async {
         // force-update latest stable to match preview
-        await packageBackend.updatePackageDraft('pkg', (pkg) {
-          expect(pkg.latestVersion, '1.0.0');
-          pkg.latestVersionKey = pkg.latestPreviewVersionKey;
-          expect(pkg.latestVersion, '1.2.0');
-          return true;
-        });
+        final before = (await packageBackend.lookupPackageRow('pkg'))!;
+        expect(before.latestVersion, '1.0.0');
+        expect(before.latestPreviewVersion, '1.2.0');
+        await updatePackageLatestInSql(
+          'pkg',
+          latestVersion: before.latestPreviewVersion,
+        );
 
         // trigger update
         final u1 = await packageBackend.updateAllPackageVersions(
@@ -243,14 +243,14 @@ void main() {
         expect(u1, 1);
 
         // check that fields were updated
-        final p1 = await packageBackend.lookupPackage('pkg');
+        final p1 = await packageBackend.lookupPackageRow('pkg');
         expect(p1!.latestVersion, '1.0.0');
         expect(p1.latestPrereleaseVersion, '1.2.0');
         expect(p1.latestPreviewVersion, '1.2.0');
-        expect(p1.showPrereleaseVersion, isFalse);
-        expect(p1.showPreviewVersion, isTrue);
-        expect(p1.latestPreviewPublished, isNotNull);
-        expect(p1.lastVersionPublished, isNotNull);
+        expect(p1.latestReleases.showPrerelease, isFalse);
+        expect(p1.latestReleases.showPreview, isTrue);
+        expect(p1.latestPreviewPublishedAt, isNotNull);
+        expect(p1.lastVersionPublishedAt, isNotNull);
       },
     );
   });

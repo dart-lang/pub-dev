@@ -7,7 +7,6 @@ import 'package:pub_dev/account/like_backend.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/package/backend.dart';
-import 'package:pub_dev/package/models.dart';
 import 'package:pub_dev/publisher/models.dart';
 import 'package:pub_dev/tool/test_profile/models.dart';
 import 'package:test/test.dart';
@@ -34,12 +33,12 @@ void main() {
         expect(users.single.userId, hasLength(36));
         expect(users.single.oauthUserId, 'dev-example-com');
 
-        final packages = await dbService.query<Package>().run().toList();
+        final packages = await packageBackend.allPackages().toList();
         expect(packages.single.name, 'retry');
         expect(packages.single.publisherId, 'example.com');
         expect(packages.single.latestVersion, '3.1.0');
 
-        final versions = await dbService.query<PackageVersion>().run().toList();
+        final versions = await packageBackend.allPackageVersions().toList();
         expect(versions.single.version, '3.1.0');
         expect(versions.single.uploader, users.single.userId);
 
@@ -64,7 +63,7 @@ void main() {
         expect(users.single.userId, hasLength(36));
         expect(users.single.oauthUserId, 'dev-example-com');
 
-        final packages = await dbService.query<Package>().run().toList();
+        final packages = await packageBackend.allPackages().toList();
         final packageNames = packages.map((p) => p.name).toSet();
         expect(packageNames, contains('http'));
         expect(packageNames, contains('http_parser'));
@@ -91,12 +90,12 @@ void main() {
         expect(users.single.userId, hasLength(36));
         expect(users.single.oauthUserId, 'dev-example-com');
 
-        final packages = await dbService.query<Package>().run().toList();
+        final packages = await packageBackend.allPackages().toList();
         expect(packages.single.name, 'sample');
         expect(packages.single.publisherId, isNull);
         expect(packages.single.latestVersion, '1.2.7');
 
-        final versions = await dbService.query<PackageVersion>().run().toList();
+        final versions = await packageBackend.allPackageVersions().toList();
         expect(versions.single.version, '1.2.7');
         expect(versions.single.uploader, users.single.userId);
 

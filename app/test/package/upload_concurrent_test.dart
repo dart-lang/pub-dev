@@ -43,8 +43,6 @@ void main() {
         }
         expect(await versionsOf('new_one'), ['1.0.0']);
         expect(await versionsOf('new_two'), ['1.0.0']);
-        await expectPackageInSqlMatchesDatastore('new_one');
-        await expectPackageInSqlMatchesDatastore('new_two');
       },
     );
 
@@ -57,7 +55,6 @@ void main() {
         ]);
         for (final name in names) {
           expect(await versionsOf(name), ['1.0.0']);
-          await expectPackageInSqlMatchesDatastore(name);
         }
       },
     );
@@ -73,28 +70,26 @@ void main() {
           expect(r, contains('Successfully uploaded'));
         }
         expect(await versionsOf('same_new'), ['1.0.0', '1.1.0']);
-        final p = await packageBackend.lookupPackage('same_new');
-        expect(p!.versionCount, 2);
-        await expectPackageInSqlMatchesDatastore('same_new');
+        final p = await packageBackend.lookupPackageRow('same_new');
+        expect(p!.versionsCount, 2);
       },
     );
 
     testWithProfile(
       'three versions of the same existing package',
       fn: () async {
-        final before = (await packageBackend.lookupPackage('oxygen'))!;
+        final before = (await packageBackend.lookupPackageRow('oxygen'))!;
         await Future.wait([
           upload(adminClientToken, 'oxygen', '4.0.0'),
           upload(adminClientToken, 'oxygen', '4.1.0'),
           upload(adminClientToken, 'oxygen', '4.2.0'),
         ]);
-        final p = (await packageBackend.lookupPackage('oxygen'))!;
-        expect(p.versionCount, before.versionCount + 3);
+        final p = (await packageBackend.lookupPackageRow('oxygen'))!;
+        expect(p.versionsCount, before.versionsCount + 3);
         expect(
           await versionsOf('oxygen'),
           containsAll(['4.0.0', '4.1.0', '4.2.0']),
         );
-        await expectPackageInSqlMatchesDatastore('oxygen');
       },
     );
 
@@ -107,9 +102,8 @@ void main() {
         ]);
         expect(results.where((r) => r == 'ok'), hasLength(1));
         expect(results.singleWhere((r) => r != 'ok'), '400:PackageRejected');
-        final p = (await packageBackend.lookupPackage('oxygen'))!;
-        expect(p.versionCount, 4);
-        await expectPackageInSqlMatchesDatastore('oxygen');
+        final p = (await packageBackend.lookupPackageRow('oxygen'))!;
+        expect(p.versionsCount, 4);
       },
     );
 
@@ -143,17 +137,16 @@ void main() {
           expect(results.where((r) => r == 'ok'), hasLength(1));
           final failure = results.singleWhere((r) => r != 'ok');
           expect(failure, expectedFailure);
-          final p = (await packageBackend.lookupPackage('contested'))!;
-          expect(p.uploaders, hasLength(1));
-          expect(p.versionCount, 1);
+          final p = (await packageBackend.lookupPackageRow('contested'))!;
+          expect((await packageUploaders(p.name)), hasLength(1));
+          expect(p.versionsCount, 1);
           final versions = await versionsOf('contested');
           expect(versions, hasLength(1));
           final pv = await packageBackend.lookupPackageVersion(
             'contested',
             versions.single,
           );
-          expect(p.uploaders, [pv!.uploader]);
-          await expectPackageInSqlMatchesDatastore('contested');
+          expect((await packageUploaders(p.name)), [pv!.uploader]);
         },
       );
     }

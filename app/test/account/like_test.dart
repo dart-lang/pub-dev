@@ -5,7 +5,6 @@
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
-import 'package:pub_dev/package/backend.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
 
@@ -36,8 +35,6 @@ void main() {
         final rs3 = await client.getLikePackage(pkg1);
         expect(rs3.package, pkg1);
         expect(rs3.liked, true);
-
-        await expectPackageInSqlMatchesDatastore(pkg1);
       },
     );
 
@@ -131,9 +128,6 @@ void main() {
         final rs6 = await client.listPackageLikes();
         expect(rs6.likedPackages!.length, 1);
         expect(rs6.likedPackages![0].package, pkg2);
-
-        await expectPackageInSqlMatchesDatastore(pkg1);
-        await expectPackageInSqlMatchesDatastore(pkg2);
       },
     );
 
@@ -141,17 +135,13 @@ void main() {
       'Like keeps the concurrent Package changes in SQL',
       fn: () async {
         // A concurrent operation changed the Package.
-        await packageBackend.updatePackageDraft(pkg1, (p) {
-          p.isDiscontinued = true;
-          return true;
-        });
+        await updatePackageInSql(pkg1, isDiscontinued: true);
 
         final client = await createFakeAuthPubApiClient(
           email: userAtPubDevEmail,
         );
         await client.likePackage(pkg1);
 
-        await expectPackageInSqlMatchesDatastore(pkg1);
         final row = await primaryDatabase.withRetry(
           (db) => db.packages.byKey(pkg1).fetch(),
         );

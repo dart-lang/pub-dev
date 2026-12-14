@@ -22,7 +22,6 @@ import '../../shared/urls.dart' show pkgArchiveDownloadUrl;
 import '../../shared/versions.dart';
 import '../../task/global_lock.dart';
 import '../backend.dart';
-import '../models.dart';
 import 'exported_api.dart';
 
 final Logger _log = Logger('api_export.api_exporter');
@@ -195,7 +194,7 @@ final class ApiExporter {
   ///
   /// This is intended when:
   ///  * Running a full background synchronization.
-  ///  * When a change in [Package.updated] is detected.
+  ///  * When a change in `packages.updated_at` is detected.
   ///  * A package is moderated, or other admin action is applied.
   ///
   /// When [forceDelete] is set, the age threshold limit for stray files is
