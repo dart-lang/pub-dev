@@ -613,8 +613,7 @@ class PackageBackend {
               assignedTags ?? row.assignedTags,
             ).asExpr,
             deletedVersionsJson: JsonValue(
-              deletedVersions ??
-                  (row.deletedVersionsJson.value as List).cast<String>(),
+              deletedVersions ?? row.deletedVersions,
             ).asExpr,
             publishingConfigJson: newPublishingConfigJson.asExpr,
           ),
@@ -629,7 +628,6 @@ class PackageBackend {
   Future<void> _insertNewPackage(
     Database<PrimarySchema> db,
     _UploadData v,
-    AuthenticatedAgent agent,
   ) async {
     await db.packages
         .insertValue(
@@ -731,6 +729,7 @@ class PackageBackend {
     }
     final versions = await db.packageVersions
         .where((v) => v.package.equalsValue(package))
+        .orderBy((v) => [(v.version, Order.ascending)])
         .fetch();
     final latest = computeLatestVersions(
       versions.map(
@@ -1937,7 +1936,6 @@ class PackageBackend {
     await _requireUploadAuthorization(
       agent,
       existingPackage,
-      existingUploaders,
       newVersion.version,
     );
 
@@ -2135,7 +2133,7 @@ class PackageBackend {
 
         _logger.info('Trying to commit SQL changes.');
         if (package == null) {
-          await _insertNewPackage(db, newVersion, agent);
+          await _insertNewPackage(db, newVersion);
         }
         await _insertPackageVersion(db, newVersion, publisherId: publisherId);
         for (final a in entities.assets) {
@@ -2286,7 +2284,6 @@ class PackageBackend {
   Future<void> _requireUploadAuthorization(
     AuthenticatedAgent agent,
     PackageRow? package,
-    List<String> uploaders,
     String newVersion,
   ) async {
     // new package
