@@ -148,7 +148,6 @@ class IntegrityChecker extends _BaseIntegrityChecker {
   final _users = <String>{};
   final _deletedUsers = <String>{};
   final _invalidUsers = <String>{};
-  final _blockedUsers = <String>{};
   final _packages = <String>{};
   final _tombstonedPackages = <String>{};
   final _packagesWithIsModeratedFlag = <String>{};
@@ -254,10 +253,6 @@ class IntegrityChecker extends _BaseIntegrityChecker {
             user.createdAt != null &&
             user.createdAt!.isAfter(DateTime(2022, 1, 1))) {
           yield 'User "${user.userId}" is recently created, but has no `oauthUserId`.';
-        }
-
-        if (user.isModerated || user.isDeleted) {
-          _blockedUsers.add(user.userId);
         }
 
         yield* _checkModeratedFlags(

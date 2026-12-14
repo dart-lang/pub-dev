@@ -628,7 +628,7 @@ class PublisherBackend {
             )
             .returnUpdated()
             .executeAndFetch();
-        // bump the publisher too (stale write detection)
+        // bump the publisher's `updatedAt`
         await _bumpPublisher(db, publisherId, now);
         return member!;
       },
@@ -659,7 +659,7 @@ class PublisherBackend {
     await primaryDatabase.transactWithRetry(serializable: true, (db) async {
       final pm = await db.publisherMembers.byKey(publisherId, userId).fetch();
       if (pm == null) return;
-      // bump the publisher (stale write detection)
+      // bump the publisher's `updatedAt`
       await _bumpPublisher(db, publisherId, clock.now().toUtc());
       await db.publisherMembers.delete(publisherId, userId).execute();
       await auditBackend.upsertIntoSql(db, auditLogRecord);
@@ -691,7 +691,7 @@ class PublisherBackend {
           .fetch();
       if (member != null) return;
       final now = clock.now().toUtc();
-      // bump the publisher (stale write detection)
+      // bump the publisher's `updatedAt`
       await _bumpPublisher(db, publisherId, now);
       await db.publisherMembers
           .insertValue(
@@ -708,8 +708,8 @@ class PublisherBackend {
     await purgeAccountCache(userId: userId);
   }
 
-  /// Sets `updatedAt`: every change of a publisher or its members must call
-  /// this, the mirrors use it to detect stale writes.
+  /// Sets the publisher's `updatedAt`: every change of the publisher or its
+  /// members must call this.
   Future<void> _bumpPublisher(
     Database<PrimarySchema> db,
     String publisherId,
@@ -791,7 +791,7 @@ class PublisherBackend {
           .fetch();
       if (from == null) return;
       final now = clock.now().toUtc();
-      // bump the publisher (stale write detection)
+      // bump the publisher's `updatedAt`
       await _bumpPublisher(db, publisherId, now);
       await db.publisherMembers.delete(publisherId, fromUserId).execute();
       await db.publisherMembers
@@ -854,7 +854,7 @@ class PublisherBackend {
           .byKey(publisherId)
           .update(
             (_, set) => set(
-              // bump the publisher (stale write detection)
+              // bump the publisher's `updatedAt`
               updatedAt: clock.now().toUtc().asExpr,
               isAbandoned: (abandoned || p.isAbandoned).asExpr,
               contactEmail: contactEmail.asExpr,
