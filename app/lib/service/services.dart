@@ -269,8 +269,8 @@ Future<R> _withPubServices<R>(FutureOr<R> Function() fn) async {
         await PrimaryDatabase.tryRegisterInScope();
         await setupCache();
 
-        registerAccountBackend(AccountBackend(dbService));
-        registerAdminBackend(AdminBackend(dbService));
+        registerAccountBackend(AccountBackend());
+        registerAdminBackend(AdminBackend());
         registerAnnouncementBackend(AnnouncementBackend());
         registerScopeExitCallback(announcementBackend.close);
         registerApiExporter(
@@ -284,15 +284,15 @@ Future<R> _withPubServices<R>(FutureOr<R> Function() fn) async {
         registerAsyncQueue(AsyncQueue());
         registerScopeExitCallback(asyncQueue.close);
 
-        registerAuditBackend(AuditBackend(dbService));
+        registerAuditBackend(AuditBackend());
         registerConsentBackend(ConsentBackend(dbService));
-        registerEmailBackend(EmailBackend(dbService));
-        registerLikeBackend(LikeBackend(dbService));
+        registerEmailBackend(EmailBackend());
+        registerLikeBackend(LikeBackend());
         registerNameTracker(NameTracker(scanRecent: true));
         registerScopeExitCallback(() async => nameTracker.stopTracking());
         registerPackageIndexHolder(PackageIndexHolder());
         registerIndexUpdater(IndexUpdater());
-        registerPublisherBackend(PublisherBackend(dbService));
+        registerPublisherBackend(PublisherBackend());
         registerScoreCardBackend(ScoreCardBackend());
         registerScopeExitCallback(scoreCardBackend.close);
         registerSearchBackend(
@@ -334,7 +334,7 @@ Future<R> _withPubServices<R>(FutureOr<R> Function() fn) async {
           ),
         );
         registerScopeExitCallback(taskBackend.stop);
-        registerSecurityAdvisoryBackend(SecurityAdvisoryBackend(dbService));
+        registerSecurityAdvisoryBackend(SecurityAdvisoryBackend());
         registerDownloadCountsBackend(DownloadCountsBackend());
         registerScopeExitCallback(downloadCountsBackend.close);
 

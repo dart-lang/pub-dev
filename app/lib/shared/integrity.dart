@@ -21,15 +21,12 @@ import 'package:typed_sql/typed_sql.dart';
 import '../account/agent.dart';
 import '../account/models.dart';
 import '../admin/backend.dart';
-import '../admin/models.dart' hide ModerationActionLog;
-import '../audit/models.dart';
+import '../admin/models.dart';
 import '../package/backend.dart';
 import '../package/model_properties.dart';
 import '../package/models.dart';
-import '../publisher/models.dart';
 import '../service/email/email_templates.dart'
     show isValidEmail, looksLikeEmail;
-import '../service/email/models.dart';
 import '../shared/env_config.dart';
 import '../shared/monitoring.dart';
 import 'configuration.dart';
@@ -42,7 +39,7 @@ import 'utils.dart' show canonicalizeVersion, ByteArrayEqualsExt;
 final _random = math.Random.secure();
 
 /// Grace period before a missing Datastore -> SQL mirror of an entity
-/// ([Consent], [OutgoingEmail], [AuditLogRecord]) is reported, to avoid
+/// ([Consent]) is reported, to avoid
 /// false positives while the entity is still being mirrored.
 ///
 /// Note: this is only checked in the Datastore -> SQL direction. A SQL row
@@ -59,11 +56,7 @@ extension _SqlMirrorGracePeriodExt on DateTime {
 /// The unmapped/unused fields that we expect to be present on some entities.
 /// The presence of such fields won't be reported as integrity issue, only
 /// the absent ones will be reported.
-const _allowedUnmappedFields = {
-  'Package.isBlocked',
-  'Publisher.isBlocked',
-  'User.isBlocked',
-};
+const _allowedUnmappedFields = {'Package.isBlocked'};
 
 @visibleForTesting
 Stream<String> findAllIntegrityProblems() async* {
@@ -152,13 +145,10 @@ class _BaseIntegrityChecker {
 
 /// Checks the integrity of the datastore.
 class IntegrityChecker extends _BaseIntegrityChecker {
-  final _userToOauth = <String, String?>{};
-  final _oauthToUser = <String, String>{};
+  final _users = <String>{};
   final _deletedUsers = <String>{};
   final _invalidUsers = <String>{};
-  final _blockedUsers = <String>{};
   final _packages = <String>{};
-  final _packageLikes = <String, int>{};
   final _tombstonedPackages = <String>{};
   final _packagesWithIsModeratedFlag = <String>{};
   final _packageReplacedBys = <String, String>{};
@@ -189,23 +179,17 @@ class IntegrityChecker extends _BaseIntegrityChecker {
   /// Runs integrity checks, and returns the list of problems.
   Stream<String> _findProblems() async* {
     yield* _checkUsers();
-    yield* _checkOAuthUserIDs();
     yield* _checkUserSessions();
 
-    final publisherAttributes = _PublisherAttributes();
-    yield* _checkPublishers(publisherAttributes);
-    yield* _checkPublisherMembers(publisherAttributes);
-    yield* _checkPublishersAfterMembers(publisherAttributes);
-    yield* _checkPackages(publisherAttributes: publisherAttributes);
-    publisherAttributes.clear(); // no longer used
+    yield* _checkPublishers();
+    yield* _checkPackages();
+    yield* _checkPackagesOfAbandonedPublishers();
 
     yield* _checkVersions();
     yield* _checkLikes();
     yield* _checkPackageTombstones();
-    yield* _checkAuditLogs();
     yield* _checkAuditLogsSql();
     yield* _checkConsents();
-    yield* _checkOutgoingEmails();
     yield* _checkModerationCases();
     yield* _reportPubspecVersionIssues();
 
@@ -220,187 +204,65 @@ class IntegrityChecker extends _BaseIntegrityChecker {
   Stream<String> _checkUsers() async* {
     _logger.info('Scanning Users...');
     final gmailComEmails = <String>{};
-    yield* _queryWithPool<User>((user) async* {
-      if (!looksLikeUserId(user.userId)) {
-        yield 'User has invalid userId: "${user.userId}".';
-      }
-
-      _userToOauth[user.userId] = user.oauthUserId;
-      final email = user.email;
-      if (email == null || email.isEmpty || !looksLikeEmail(email)) {
-        yield 'User "${user.userId}" has invalid email: "${user.email}".';
-        _invalidUsers.add(user.userId);
-      }
-
-      // We can have email addresses that have multiple account (also User and
-      // OAuthUserId entities), because at one point they have closed their account,
-      // and somebody (maybe the same person) later re-created one with the given email.
-      //
-      // This is considered normal for non-gmail.com accounts, but should be impossible
-      // for gmail.com accounts, as they cannot be recreated.
-      if (email != null &&
-          email.endsWith('@gmail.com') &&
-          !gmailComEmails.add(email)) {
-        yield 'Email address "$email" is present at "${user.userId}" and another Users.';
-      }
-
-      if (user.isDeleted) {
-        _deletedUsers.add(user.userId);
-        if (user.oauthUserId != null) {
-          yield 'User "${user.userId}" is deleted, but `oauthUserId` is still set.';
-        }
-        if (user.created != null) {
-          yield 'User "${user.userId}" is deleted, but `created` time is still set.';
-        }
-      }
-
-      if (user.oauthUserId == null &&
-          user.created != null &&
-          user.created!.isAfter(DateTime(2022, 1, 1))) {
-        yield 'User "${user.userId}" is recently created, but has no `oauthUserId`.';
-      }
-
-      if (user.isNotVisible) {
-        _blockedUsers.add(user.userId);
-      }
-
-      yield* _checkModeratedFlags(
-        kind: 'User',
-        id: user.userId,
-        isModerated: user.isModerated,
-        moderatedAt: user.moderatedAt,
-      );
-
-      yield* _checkUserSqlMirror(user);
-    });
-    yield* _checkSqlUsersWithoutDatastore();
-  }
-
-  /// Checks that the SQL `users` mirror of [user] exists and has the same
-  /// field values.
-  ///
-  /// Reads of [User] are served from SQL, so any difference is reported.
-  /// To prevent false positives from concurrent writes, differences are only
-  /// reported after re-reading both sides.
-  Stream<String> _checkUserSqlMirror(User user) async* {
-    final row = await _fetchSqlUser(user.userId);
-    if (row == null) {
-      // Re-check, as the User may have been removed in the meantime.
-      if (await _lookupDatastoreUser(user.userId) != null &&
-          await _fetchSqlUser(user.userId) == null) {
-        yield 'User "${user.userId}" has not been mirrored to SQL.';
-      }
-      return;
-    }
-    if (_userSqlDifferences(user, row).isEmpty) return;
-    final user2 = await _lookupDatastoreUser(user.userId);
-    final row2 = await _fetchSqlUser(user.userId);
-    if (user2 == null || row2 == null) return;
-    final diffs = _userSqlDifferences(user2, row2);
-    if (diffs.isNotEmpty) {
-      yield 'User "${user.userId}" differs in SQL: ${diffs.join(', ')}.';
-    }
-  }
-
-  /// Reports SQL `users` rows that have no Datastore [User], using the user
-  /// ids collected by [_checkUsers]. Rows are streamed page by page.
-  Stream<String> _checkSqlUsersWithoutDatastore() async* {
     yield* _streamWithPool(
-      () => fetchAllPaginated<String, String>(
+      () => fetchAllPaginated<UserRow, String>(
         initialCursor: '',
         batchSize: 1000,
-        fetchPage: (db, after, batchSize) async {
-          final rows = await db.users
-              .where((u) => u.userId.greaterThanValue(after))
-              .orderBy((u) => [(u.userId, Order.ascending)])
-              .limit(batchSize)
-              .fetch();
-          return rows.map((r) => r.userId).toList();
-        },
-        cursorOf: (userId) => userId,
-      ).where((userId) => !_userToOauth.containsKey(userId)),
-      (userId) async* {
-        // Double check, as the User may have been created after the scan.
-        if (await _userExists(userId)) return;
-        if (await _fetchSqlUser(userId) != null) {
-          yield 'SQL User "$userId" has no corresponding Datastore entity.';
+        fetchPage: (db, after, batchSize) => db.users
+            .where((u) => u.userId.greaterThanValue(after))
+            .orderBy((u) => [(u.userId, Order.ascending)])
+            .limit(batchSize)
+            .fetch(),
+        cursorOf: (row) => row.userId,
+      ),
+      (user) async* {
+        if (!looksLikeUserId(user.userId)) {
+          yield 'User has invalid userId: "${user.userId}".';
         }
+
+        _users.add(user.userId);
+        final email = user.email;
+        if (email == null || email.isEmpty || !looksLikeEmail(email)) {
+          yield 'User "${user.userId}" has invalid email: "${user.email}".';
+          _invalidUsers.add(user.userId);
+        }
+
+        // We can have email addresses that have multiple account, because at
+        // one point they have closed their account, and somebody (maybe the
+        // same person) later re-created one with the given email.
+        //
+        // This is considered normal for non-gmail.com accounts, but should be impossible
+        // for gmail.com accounts, as they cannot be recreated.
+        if (email != null &&
+            email.endsWith('@gmail.com') &&
+            !gmailComEmails.add(email)) {
+          yield 'Email address "$email" is present at "${user.userId}" and another Users.';
+        }
+
+        if (user.isDeleted) {
+          _deletedUsers.add(user.userId);
+          if (user.oauthUserId != null) {
+            yield 'User "${user.userId}" is deleted, but `oauthUserId` is still set.';
+          }
+          if (user.createdAt != null) {
+            yield 'User "${user.userId}" is deleted, but `created` time is still set.';
+          }
+        }
+
+        if (user.oauthUserId == null &&
+            user.createdAt != null &&
+            user.createdAt!.isAfter(DateTime(2022, 1, 1))) {
+          yield 'User "${user.userId}" is recently created, but has no `oauthUserId`.';
+        }
+
+        yield* _checkModeratedFlags(
+          kind: 'User',
+          id: user.userId,
+          isModerated: user.isModerated,
+          moderatedAt: user.moderatedAt,
+        );
       },
     );
-  }
-
-  Future<User?> _lookupDatastoreUser(String userId) =>
-      _db.lookupOrNull<User>(_db.emptyKey.append(User, id: userId));
-
-  Future<UserRow?> _fetchSqlUser(String userId) =>
-      primaryDatabase.withRetry((db) => db.users.byKey(userId).fetch());
-
-  List<String> _userSqlDifferences(User user, UserRow row) {
-    final diffs = <String>[];
-    void check(String field, Object? ds, Object? sql) {
-      if (ds != sql) diffs.add('`$field` (Datastore: $ds, SQL: $sql)');
-    }
-
-    bool sameMoment(DateTime? a, DateTime? b) =>
-        a == null || b == null ? a == b : a.isAtSameMomentAs(b);
-
-    check('oauthUserId', user.oauthUserId, row.oauthUserId);
-    check('email', user.email, row.email);
-    check('isDeleted', user.isDeleted, row.isDeleted);
-    check('isModerated', user.isModerated, row.isModerated);
-    check('moderatedReason', user.moderatedReason, row.moderatedReason);
-    if (!sameMoment(user.created, row.createdAt)) {
-      check('created', user.created, row.createdAt);
-    }
-    if (!sameMoment(user.moderatedAt, row.moderatedAt)) {
-      check('moderatedAt', user.moderatedAt, row.moderatedAt);
-    }
-    return diffs;
-  }
-
-  Stream<String> _checkOAuthUserIDs() async* {
-    _logger.info('Scanning OAuthUserIDs...');
-    yield* _queryWithPool<OAuthUserID>((mapping) async* {
-      if (mapping.userIdKey == null) {
-        yield 'OAuthUserID "${mapping.oauthUserId}" has no `userId`.';
-      } else {
-        if (!looksLikeUserId(mapping.userId)) {
-          yield 'OAuthUserID "${mapping.oauthUserId}" has invalid `userId`: "${mapping.userId}".';
-        }
-        _oauthToUser[mapping.oauthUserId] = mapping.userId;
-      }
-    });
-
-    for (final userId in _userToOauth.keys) {
-      final oauthUserId = _userToOauth[userId];
-      // Migrated users without login are OK.
-      if (oauthUserId == null) {
-        continue;
-      }
-      final pointer = _oauthToUser[oauthUserId];
-      if (pointer == null) {
-        yield 'User "$userId" points to OAuthUserID "$oauthUserId" but has no mapping.';
-      } else if (pointer != userId) {
-        yield 'User "$userId" points to OAuthUserID "$oauthUserId" but it points to a different one ("$pointer").';
-      }
-    }
-
-    for (final oauthUserId in _oauthToUser.keys) {
-      final userId = _oauthToUser[oauthUserId];
-      if (userId == null) {
-        yield 'OAuthUserID "$oauthUserId" has no User.';
-        continue;
-      }
-      // make sure we have the latest userId -> oauthUserId mapping
-      await _userExists(userId);
-      // check mapping
-      final pointer = _userToOauth[userId];
-      if (pointer == null) {
-        yield 'User "$userId" is mapped from OAuthUserID "$oauthUserId", but does not have it set.';
-      } else if (pointer != oauthUserId) {
-        yield 'User "$userId" is mapped from OAuthUserID "$oauthUserId", but points to a different one ("$pointer").';
-      }
-    }
   }
 
   Stream<String> _checkUserSessions() async* {
@@ -416,93 +278,99 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     }
   }
 
-  Stream<String> _checkPublishers(
-    _PublisherAttributes publisherAttributes,
-  ) async* {
+  /// Checks the SQL publishers and their members.
+  ///
+  /// Each check is a single SQL query that returns only the offending rows.
+  Stream<String> _checkPublishers() async* {
     _logger.info('Scanning Publishers...');
-    yield* _queryWithPool<Publisher>((p) async* {
-      publisherAttributes.addPublisher(p);
 
+    // moderated flags, and (non-)abandoned publishers without members
+    final publishers = await primaryDatabase.withRetry(
+      (db) => db.publishers
+          .where(
+            (p) =>
+                (p.isModerated & p.moderatedAt.isNull()) |
+                (p.isModerated.not() & p.moderatedAt.isNotNull()) |
+                p.members.exists().not(),
+          )
+          .select(
+            (p) => (
+              p.publisherId,
+              p.isAbandoned,
+              p.isModerated,
+              p.moderatedAt,
+              p.contactEmail,
+              p.members.exists(),
+            ),
+          )
+          .fetch(),
+    );
+    for (final (id, isAbandoned, isModerated, moderatedAt, email, hasMembers)
+        in publishers) {
       yield* _checkModeratedFlags(
         kind: 'Publisher',
-        id: p.publisherId,
-        isModerated: p.isModerated,
-        moderatedAt: p.moderatedAt,
+        id: id,
+        isModerated: isModerated,
+        moderatedAt: moderatedAt,
       );
-
-      if (p.updated != null && p.updated!.isOlderThanSqlMirrorGracePeriod) {
-        final sqlRow = await primaryDatabase.withRetry(
-          (db) => db.publishers.byKey(p.publisherId).fetch(),
-        );
-        if (sqlRow == null) {
-          yield 'Publisher "${p.publisherId}" has not been mirrored to SQL.';
-        } else if (!sqlRow.updatedAt.isAtSameMomentAs(p.updated!)) {
-          yield 'Publisher "${p.publisherId}" has different `updated` in SQL '
-              '(${sqlRow.updatedAt.toIso8601String()}) than in Datastore '
-              '(${p.updated!.toIso8601String()}).';
-        }
+      if (hasMembers) continue;
+      if (!isAbandoned) {
+        yield 'Publisher "$id" has no members, but it is not marked as abandoned.';
+      } else if (email != null && email.isNotEmpty) {
+        yield 'Publisher "$id" is marked as abandoned, has no members, '
+            'but still has contact email.';
       }
-    });
-  }
+    }
 
-  Stream<String> _checkPublishersAfterMembers(
-    _PublisherAttributes publisherAttributes,
-  ) async* {
-    for (final publisherId in publisherAttributes.publisherIds) {
-      if (publisherAttributes.isAbandoned(publisherId)) {
-        if (publisherAttributes.hasContact(publisherId) &&
-            publisherAttributes.hasNoMember(publisherId)) {
-          yield 'Publisher "$publisherId" is marked as abandoned, has no members, '
-              'but still has contact email.';
-        }
-      } else {
-        if (publisherAttributes.hasNoMember(publisherId)) {
-          yield 'Publisher "$publisherId" has no members, but it is not marked as abandoned.';
-        }
+    // members that are deleted, or non-blocked members of abandoned publishers
+    // (the existence of the User and the Publisher is enforced by foreign keys)
+    final members = await primaryDatabase.withRetry(
+      (db) => db.publisherMembers
+          .join(db.publishers)
+          .on((m, p) => m.publisherId.equals(p.publisherId))
+          .join(db.users)
+          .on((m, p, u) => m.userId.equals(u.userId))
+          .where(
+            (m, p, u) => u.isDeleted | (p.isAbandoned & u.isModerated.not()),
+          )
+          .select(
+            (m, p, u) => (m.publisherId, m.userId, p.isAbandoned, u.isDeleted),
+          )
+          .fetch(),
+    );
+    for (final (publisherId, userId, isAbandoned, isDeleted) in members) {
+      if (isDeleted) {
+        yield 'PublisherMember "$publisherId / $userId" references a deleted User "$userId".';
+      } else if (isAbandoned) {
+        yield 'Publisher "$publisherId" is marked as abandoned, but has non-blocked member ("$userId").';
       }
     }
   }
 
-  Stream<String> _checkPublisherMembers(
-    _PublisherAttributes publisherAttributes,
-  ) async* {
-    _logger.info('Scanning PublisherMembers...');
-    yield* _queryWithPool<PublisherMember>((pm) async* {
-      if (pm.id != pm.userId) {
-        yield 'PublisherMember "${pm.id}" has bad `userId` value: "${pm.userId}".';
-      }
-      publisherAttributes.increaseMemberCount(pm.publisherId);
-      if (!publisherAttributes.publisherIds.contains(pm.publisherId)) {
-        // double check actual status to prevent misreports on cache race conditions
-        final p = await _db.lookupOrNull<Publisher>(pm.publisherKey);
-        if (p == null) {
-          yield 'PublisherMember "${pm.userId}" references a non-existing `publisherId`: "${pm.publisherId}".';
-        }
-      }
-      if (pm.userId == null) {
-        yield 'PublisherMember of "${pm.publisherId}" has no `userId`.';
-      } else {
-        yield* _checkUserValid(
-          pm.userId!,
-          entityType: 'PublisherMember',
-          entityId: '${pm.publisherId} / ${pm.userId}',
-        );
-
-        if (!_blockedUsers.contains(pm.userId!) &&
-            publisherAttributes.isAbandoned(pm.publisherId)) {
-          yield 'Publisher "${pm.publisherId}" is marked as abandoned, but has non-blocked member ("${pm.userId}").';
-        }
-      }
-    });
+  /// Visible, non-discontinued packages must not have an abandoned publisher.
+  Stream<String> _checkPackagesOfAbandonedPublishers() async* {
+    final names = await primaryDatabase.withRetry(
+      (db) => db.packages
+          .join(db.publishers)
+          .on((pkg, pub) => pkg.publisherId.equals(pub.publisherId))
+          .where(
+            (pkg, pub) =>
+                pub.isAbandoned &
+                pkg.isModerated.not() &
+                pkg.isAdminDeleted.not() &
+                pkg.isDiscontinued.not(),
+          )
+          .select((pkg, pub) => (pkg.name,))
+          .fetch(),
+    );
+    for (final name in names) {
+      yield 'Package "$name" has an abandoned publisher, must be marked discontinued.';
+    }
   }
 
-  Stream<String> _checkPackages({
-    required _PublisherAttributes publisherAttributes,
-  }) async* {
+  Stream<String> _checkPackages() async* {
     _logger.info('Scanning Packages...');
-    yield* _queryWithPool<Package>(
-      (p) => _checkPackage(p, publisherAttributes: publisherAttributes),
-    );
+    yield* _streamWithPool(() => packageBackend.allPackages(), _checkPackage);
 
     for (final r in _packageReplacedBys.entries) {
       if (await _packageMissing(r.value)) {
@@ -511,42 +379,24 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     }
   }
 
-  Stream<String> _checkPackage(
-    Package p, {
-    required _PublisherAttributes publisherAttributes,
-  }) async* {
-    if (p.name == null) {
-      yield 'Package "${p.id}" has a `name` property which is null.';
-    } else if (p.name != p.id) {
-      yield 'Package "${p.id}" has a `name` property which is not the same as the id.';
-    } else {
-      _packages.add(p.name!);
-    }
+  Stream<String> _checkPackage(PackageRow p) async* {
+    _packages.add(p.name);
     if (p.replacedBy != null) {
-      _packageReplacedBys[p.name!] = p.replacedBy!;
+      _packageReplacedBys[p.name] = p.replacedBy!;
 
       if (!p.isDiscontinued) {
         yield 'Package "${p.name}" has a `replacedBy` property without being `isDiscontinued`.';
       }
     }
+    final uploaders = await packageBackend.lookupPackageUploaders(p.name);
     // empty uploaders
-    if (p.uploaders == null || p.uploaders!.isEmpty) {
+    if (uploaders.isEmpty) {
       // no publisher
       if (p.publisherId == null && p.isVisible && !p.isDiscontinued) {
         yield 'Package "${p.name}" has no uploaders, must be marked discontinued.';
       }
-
-      if (p.publisherId != null &&
-          publisherAttributes.isAbandoned(p.publisherId!) &&
-          p.isVisible &&
-          !p.isDiscontinued) {
-        yield 'Package "${p.name}" has an abandoned publisher, must be marked discontinued.';
-      }
     }
-    if (p.assignedTags == null || p.assignedTags is! List<String>) {
-      yield 'Package "${p.name}" has an `assignedTags` property which is not a list.';
-    }
-    final assignedTags = p.assignedTags ?? <String>[];
+    final assignedTags = p.assignedTags;
     for (final tag in assignedTags) {
       if (!allowedTagPrefixes.any(tag.startsWith)) {
         yield 'Package "${p.name}" has assigned tag "$tag" in `assignedTags` '
@@ -556,200 +406,119 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     if (assignedTags.length != assignedTags.toSet().length) {
       yield 'Package "${p.name}" has an `assignedTags` property which contains duplicates.';
     }
-    if (p.likes < 0) {
-      yield 'Package "${p.name}" has a `likes` property which is not a non-negative integer.';
+    for (final userId in uploaders) {
+      yield* _checkUserValid(userId, entityType: 'Package', entityId: p.name);
     }
-    _packageLikes[p.name!] = p.likes;
-    final uploaders = p.uploaders;
-    if (uploaders != null) {
-      for (final userId in uploaders) {
-        yield* _checkUserValid(userId, entityType: 'Package', entityId: p.name);
+    final deletedVersions = p.deletedVersions;
+    // make sure we store valid versions here
+    for (final v in deletedVersions) {
+      final c = canonicalizeVersion(v);
+      if (c == null) {
+        yield 'Package "${p.name}" has invalid deleted version "$v".';
       }
     }
-    if (p.deletedVersions != null) {
-      // make sure we store valid versions here
-      for (final v in p.deletedVersions!) {
-        final c = canonicalizeVersion(v);
-        if (c == null) {
-          yield 'Package "{p.name}" has invalid deleted version "$v".';
-        }
-      }
-    }
-    final versionKeys = <Key>{};
-    final qualifiedVersionKeys = <QualifiedVersionKey>{};
+    final versions = await primaryDatabase.withRetry(
+      (db) => db.packageVersions
+          .where((v) => v.package.equalsValue(p.name))
+          .select(
+            (v) => (v.version, v.createdAt, v.isModerated, v.isAdminDeleted),
+          )
+          .fetch(),
+    );
+    final versionNames = <String>{};
     int versionCountUntilLastPublished = 0;
-    await for (final pv
-        in _db.query<PackageVersion>(ancestorKey: p.key).run()) {
-      versionKeys.add(pv.key);
-      qualifiedVersionKeys.add(pv.qualifiedVersionKey);
-      if (p.deletedVersions != null &&
-          p.deletedVersions!.contains(pv.version!)) {
-        yield 'PackageVersion "${pv.qualifiedVersionKey}" exists, but is marked as deleted in Package "${p.name}".';
+    for (final (version, createdAt, isModerated, isAdminDeleted) in versions) {
+      versionNames.add(version);
+      if (deletedVersions.contains(version)) {
+        yield 'PackageVersion "${p.name}/$version" exists, but is marked as deleted in Package "${p.name}".';
       }
       // Count only the versions that were created before the last published timestamp,
       // to prevent false alarms that could happing if a new version is being published
       // while the integrity check is running.
-      if (!pv.created!.isAfter(p.lastVersionPublished!)) {
+      if (!createdAt.isAfter(p.lastVersionPublishedAt)) {
         // Moderated versions are not counted.
-        if (pv.isVisible) {
+        if (!isModerated && !isAdminDeleted) {
           versionCountUntilLastPublished++;
         }
       }
     }
-    if (p.versionCount != versionCountUntilLastPublished) {
-      yield 'Package "${p.name}" has `versionCount` (${p.versionCount}) that differs from the '
+    if (p.versionsCount != versionCountUntilLastPublished) {
+      yield 'Package "${p.name}" has `versionCount` (${p.versionsCount}) that differs from the '
           'number of versions until the last published date ($versionCountUntilLastPublished). '
-          'Total number of versions: ${versionKeys.length}.';
+          'Total number of versions: ${versions.length}.';
     }
-    if (p.lastVersionPublished == null) {
-      yield 'Package "${p.name}" has a `lastVersionPublished` property which is null.';
-    }
-    if (p.latestPublished == null) {
+    if (p.latestPublishedAt == null) {
       yield 'Package "${p.name}" has a `latestPublished` property which is null.';
     }
-    if (p.latestPrereleasePublished == null) {
+    if (p.latestPrereleasePublishedAt == null) {
       yield 'Package "${p.name}" has a `latestPrereleasePublished` property which is null.';
     }
-    if (p.latestPreviewPublished == null) {
+    if (p.latestPreviewPublishedAt == null) {
       yield 'Package "${p.name}" has a `latestPreviewPublished` property which is null.';
     }
-    if (p.lastVersionPublished != null &&
-        p.latestPublished != null &&
-        p.lastVersionPublished!.isBefore(p.latestPreviewPublished!)) {
+    if (p.latestPublishedAt != null &&
+        p.lastVersionPublishedAt.isBefore(p.latestPublishedAt!)) {
       yield 'Package "${p.name}" has a `lastVersionPublished` property which is before its `latestPublished`.';
     }
-    if (p.lastVersionPublished != null &&
-        p.latestPrereleasePublished != null &&
-        p.lastVersionPublished!.isBefore(p.latestPrereleasePublished!)) {
-      yield 'Package "${p.name}" has a `lastVersionPublished` property which is before its `latestPrereleasePublished`. (${p.latestVersion} ${p.latestPrereleaseVersion}, ${p.lastVersionPublished} - ${p.latestPrereleasePublished})';
+    if (p.latestPrereleasePublishedAt != null &&
+        p.lastVersionPublishedAt.isBefore(p.latestPrereleasePublishedAt!)) {
+      yield 'Package "${p.name}" has a `lastVersionPublished` property which is before its `latestPrereleasePublished`. (${p.latestVersion} ${p.latestPrereleaseVersion}, ${p.lastVersionPublishedAt} - ${p.latestPrereleasePublishedAt})';
     }
-    if (p.lastVersionPublished != null &&
-        p.latestPreviewPublished != null &&
-        p.lastVersionPublished!.isBefore(p.latestPreviewPublished!)) {
+    if (p.latestPreviewPublishedAt != null &&
+        p.lastVersionPublishedAt.isBefore(p.latestPreviewPublishedAt!)) {
       yield 'Package "${p.name}" has a `lastVersionPublished` property which is before its `latestPreviewPublished`.';
     }
 
-    if (p.latestVersionKey == null) {
-      yield 'Package "${p.name}" has a `latestVersionKey` property which is null.';
-    } else if (!versionKeys.contains(p.latestVersionKey)) {
-      'Package "${p.name}" has missing `latestVersionKey`: "${p.latestVersionKey!.id}".';
+    if (!versionNames.contains(p.latestVersion)) {
+      yield 'Package "${p.name}" has missing `latestVersion`: "${p.latestVersion}".';
     }
-    if (p.latestPrereleaseVersionKey == null) {
-      yield 'Package "${p.name}" has a `latestPrereleaseVersionKey` property which is null.';
-    } else if (!versionKeys.contains(p.latestPrereleaseVersionKey)) {
-      yield 'Package "${p.name}" has missing `latestPrereleaseVersionKey`: "${p.latestPrereleaseVersionKey!.id}".';
+    if (p.latestPrereleaseVersion == null) {
+      yield 'Package "${p.name}" has a `latestPrereleaseVersion` property which is null.';
+    } else if (!versionNames.contains(p.latestPrereleaseVersion)) {
+      yield 'Package "${p.name}" has missing `latestPrereleaseVersion`: "${p.latestPrereleaseVersion}".';
     }
-    if (p.latestPreviewVersionKey == null) {
-      yield 'Package "${p.name}" has a `latestPreviewVersionKey` property which is null.';
-    } else if (!versionKeys.contains(p.latestPreviewVersionKey)) {
-      yield 'Package "${p.name}" has missing `latestPreviewVersionKey`: "${p.latestPreviewVersionKey!.id}".';
+    if (p.latestPreviewVersion == null) {
+      yield 'Package "${p.name}" has a `latestPreviewVersion` property which is null.';
+    } else if (!versionNames.contains(p.latestPreviewVersion)) {
+      yield 'Package "${p.name}" has missing `latestPreviewVersion`: "${p.latestPreviewVersion}".';
     }
     yield* _checkModeratedFlags(
       kind: 'Package',
-      id: p.name!,
+      id: p.name,
       isModerated: p.isModerated,
       moderatedAt: p.moderatedAt,
     );
     yield* _checkAdminDeletedFlags(
       kind: 'Package',
-      id: p.name!,
+      id: p.name,
       isAdminDeleted: p.isAdminDeleted,
       adminDeletedAt: p.adminDeletedAt,
     );
     if (p.isModerated) {
-      _packagesWithIsModeratedFlag.add(p.name!);
+      _packagesWithIsModeratedFlag.add(p.name);
     }
 
-    // Checking if PackageVersionInfo is referenced by a PackageVersion entity.
-    final pviQuery = _db.query<PackageVersionInfo>()
-      ..filter('package =', p.name);
-    final pviKeys = <QualifiedVersionKey>{};
-    final referencedAssetIds = <String>[];
-
-    Stream<String> checkPackageVersionKey(
-      String entityType,
-      QualifiedVersionKey key,
-    ) async* {
-      if (!qualifiedVersionKeys.contains(key)) {
-        final pv = await packageBackend.lookupPackageVersion(
-          key.package!,
-          key.version!,
-        );
-        if (pv == null) {
-          yield '$entityType "$key" has no PackageVersion.';
-        } else {
-          qualifiedVersionKeys.add(key);
+    // Checking the pubspec assets of the PackageVersion entities.
+    final pubspecAssets = await primaryDatabase.withRetry(
+      (db) => db.packageVersionAssets
+          .where(
+            (a) =>
+                a.package.equalsValue(p.name) &
+                a.kind.equalsValue(AssetKind.pubspec),
+          )
+          .select((a) => (a.version, a.textContent))
+          .fetch(),
+    );
+    for (final (version, textContent) in pubspecAssets) {
+      try {
+        final pubspec = Pubspec.fromYaml(textContent);
+        if (pubspec.hasBadVersionFormat) {
+          _badVersionInPubspec
+              .putIfAbsent(p.name, () => <String>{})
+              .add(version);
         }
-      }
-    }
-
-    await for (final pvi in pviQuery.run()) {
-      _updateUnmappedFields(pvi);
-      final key = pvi.qualifiedVersionKey;
-      pviKeys.add(key);
-      yield* checkPackageVersionKey('PackageVersionInfo', key);
-      if (pvi.versionCreated == null) {
-        yield 'PackageVersionInfo "$key" has a `versionCreated` property which is null.';
-      }
-      if (pvi.updated == null) {
-        yield 'PackageVersionInfo "$key" has an `updated` property which is null.';
-      }
-      if (pvi.libraryCount == null) {
-        yield 'PackageVersionInfo "$key" has a `libraryCount` property which is null.';
-      }
-      for (final kind in pvi.assets) {
-        referencedAssetIds.add(key.assetId(kind));
-      }
-    }
-    for (final key in qualifiedVersionKeys) {
-      if (!pviKeys.contains(key)) {
-        yield 'PackageVersion "$key" has no PackageVersionInfo.';
-      }
-    }
-
-    // Checking if PackageVersionAsset is referenced by a PackageVersion entity.
-    final pvaQuery = _db.query<PackageVersionAsset>()
-      ..filter('package =', p.name);
-    final foundAssetIds = <String?>{};
-    await for (final pva in pvaQuery.run()) {
-      _updateUnmappedFields(pva);
-      final key = pva.qualifiedVersionKey;
-      if (pva.id !=
-          Uri(pathSegments: [pva.package!, pva.version!, pva.kind!]).path) {
-        yield 'PackageVersionAsset "${pva.id}" uses old id format.';
-        continue;
-      }
-      yield* checkPackageVersionKey('PackageVersionAsset', key);
-      foundAssetIds.add(pva.assetId);
-      // check if PackageVersionAsset is referenced in PackageVersionInfo
-      if (!referencedAssetIds.contains(pva.assetId)) {
-        // double check actual status to prevent misreports on cache race conditions
-        final info = await _db.lookupOrNull<PackageVersionInfo>(
-          _db.emptyKey.append(PackageVersionInfo, id: key.qualifiedVersion),
-        );
-        if (info == null || !info.assets.contains(pva.kind!)) {
-          yield 'PackageVersionAsset "${pva.id}" is not referenced from PackageVersionInfo.';
-        }
-      }
-      // check pubspec content
-      if (pva.kind == AssetKind.pubspec) {
-        try {
-          final pubspec = Pubspec.fromYaml(pva.textContent!);
-          if (pubspec.hasBadVersionFormat) {
-            _badVersionInPubspec
-                .putIfAbsent(p.name!, () => <String>{})
-                .add(pva.version!);
-          }
-        } catch (e) {
-          yield 'PackageVersionAsset "${pva.id}" "pubspec" has parse error: $e.';
-        }
-      }
-    }
-
-    // check if all of PackageVersionInfo.assets exist
-    for (final id in referencedAssetIds) {
-      if (!foundAssetIds.contains(id)) {
-        yield 'PackageVersionAsset "$id" is referenced from PackageVersionInfo but does not exist.';
+      } catch (e) {
+        yield 'PackageVersionAsset "${p.name}/$version/pubspec" has parse error: $e.';
       }
     }
 
@@ -761,7 +530,10 @@ class IntegrityChecker extends _BaseIntegrityChecker {
 
   Stream<String> _checkVersions() async* {
     _logger.info('Scanning PackageVersions...');
-    yield* _queryWithPool<PackageVersion>(_checkPackageVersion);
+    yield* _streamWithPool(
+      () => packageBackend.allPackageVersions(),
+      _checkPackageVersion,
+    );
 
     for (final package in _packages.where(
       (package) => !_packagesWithVersion.contains(package),
@@ -775,79 +547,56 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     }
   }
 
-  Stream<String> _checkPackageVersion(PackageVersion pv) async* {
+  Stream<String> _checkPackageVersion(PackageVersionRow pv) async* {
     _packagesWithVersion.add(pv.package);
+    final key = pv.qualifiedVersionKey;
 
-    if (pv.uploader == null) {
-      yield 'PackageVersion "${pv.qualifiedVersionKey}" has no uploader.';
-    } else {
-      yield* _checkAgentValid(
-        pv.uploader!,
-        entityType: 'PackageVersion',
-        entityId: pv.qualifiedVersionKey.toString(),
-        isRetainedRecord: true,
-      );
-    }
-    if (pv.isRetracted && pv.retracted == null) {
-      yield 'PackageVersion "${pv.qualifiedVersionKey}" is retracted, but `retracted` property is null.';
+    yield* _checkAgentValid(
+      pv.uploader,
+      entityType: 'PackageVersion',
+      entityId: key.toString(),
+      isRetainedRecord: true,
+    );
+    if (pv.isRetracted && pv.retractedAt == null) {
+      yield 'PackageVersion "$key" is retracted, but `retracted` property is null.';
     }
 
     yield* _checkModeratedFlags(
       kind: 'PackageVersion',
-      id: pv.qualifiedVersionKey.toString(),
+      id: key.toString(),
       isModerated: pv.isModerated,
       moderatedAt: pv.moderatedAt,
     );
     yield* _checkAdminDeletedFlags(
       kind: 'PackageVersion',
-      id: pv.qualifiedVersionKey.toString(),
+      id: key.toString(),
       isAdminDeleted: pv.isAdminDeleted,
       adminDeletedAt: pv.adminDeletedAt,
     );
 
     // Sanity checks for the `created` property
-    if (pv.created == null) {
-      yield 'PackageVersion "${pv.qualifiedVersionKey}" has no `created` property.';
-    } else if (pv.created!.isAfter(clock.now().add(Duration(minutes: 15)))) {
+    if (pv.createdAt.isAfter(clock.now().add(Duration(minutes: 15)))) {
       // Can't be published in the future (+15 min to allow for clock drift).
-      yield 'PackageVersion "${pv.qualifiedVersionKey}" has `created` > now().';
-    } else if (pv.created!.isBefore(DateTime(2011))) {
+      yield 'PackageVersion "$key" has `created` > now().';
+    } else if (pv.createdAt.isBefore(DateTime(2011))) {
       // Can't be published before Dart, which was first published in 2011.
-      yield 'PackageVersion "${pv.qualifiedVersionKey}" has `created` < 2011.';
+      yield 'PackageVersion "$key" has `created` < 2011.';
     }
 
-    if (pv.pubspec == null) {
-      yield 'PackageVersion "${pv.qualifiedVersionKey}" has no `pubspec` property.';
-    } else if (pv.pubspec!.hasBadVersionFormat) {
+    if (pv.pubspec.hasBadVersionFormat) {
       _badVersionInPubspec
           .putIfAbsent(pv.package, () => <String>{})
-          .add(pv.version!);
+          .add(pv.version);
     }
 
     _versionChecked++;
     if (_versionChecked % 5000 == 0) {
-      _logger.info('  .. $_versionChecked done (${pv.qualifiedVersionKey})');
+      _logger.info('  .. $_versionChecked done ($key)');
     }
   }
 
   Stream<String> _checkLikes() async* {
     _logger.info('Scanning Likes...');
-
-    yield* _queryWithPool<Like>((like) async* {
-      if (like.packageName == null) {
-        yield 'Like entity for user "${like.userId}" and package "${like.package}" has a '
-            '`packageName` property which is not a string.';
-      } else if (like.packageName != like.package) {
-        yield 'Like entity for user "${like.userId}" and package "${like.package}"'
-            ' has a `packageName` property which is not the same as `package`/`id`.';
-      }
-
-      yield* _checkUserValid(like.userId, entityType: 'Like');
-
-      if (await _packageMissing(like.package)) {
-        yield 'User "${like.userId}" likes missing package "${like.package}".';
-      }
-    });
 
     // The counts are based on the SQL rows, which are the source of truth.
     final counts = {
@@ -881,20 +630,6 @@ class IntegrityChecker extends _BaseIntegrityChecker {
       }
       yield 'Package "$package" has like count difference in SQL: observed: $counted != stored: $updatedStored.';
     }
-
-    // The Datastore `likes` is a mirror of the SQL `likesCount`.
-    for (final (package, sqlStored) in sqlLikes) {
-      final originalMirrored = _packageLikes[package];
-      if (originalMirrored == null || originalMirrored == sqlStored) continue;
-      final sqlCount = await packageBackend.lookupLikesCount(package);
-      if (sqlCount == null) continue;
-      final p = await packageBackend.lookupPackage(package);
-      if (p == null) continue;
-      final mirrored = p.likes;
-      if (sqlCount == mirrored) continue;
-      if (_isLikeDiffTolerable(sqlCount, mirrored)) continue;
-      yield 'Package "$package" has like count difference in the Datastore mirror: SQL: $sqlCount != Datastore: $mirrored.';
-    }
   }
 
   /// Allowing some difference to attribute for the likes created or removed
@@ -911,9 +646,23 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     for (final row in rows) {
       final packageName = row.name;
       _tombstonedPackages.add(packageName);
+      final uploaders = row.uploadersJson.value;
+      if (uploaders is! List || uploaders.any((e) => e is! String)) {
+        yield 'Package tombstone "$packageName" has invalid uploaders.';
+      } else {
+        for (final userId in uploaders.cast<String>()) {
+          yield* _checkUserValid(
+            userId,
+            entityType: 'PackageTombstone',
+            entityId: packageName,
+            // the user may have been deleted after the package was removed
+            isRetainedRecord: true,
+          );
+        }
+      }
       if (await _packageExists(packageName)) {
         // double check actual status to prevent misreports on cache race conditions
-        final p = await packageBackend.lookupPackage(packageName);
+        final p = await packageBackend.lookupPackageRow(packageName);
         if (p != null) {
           yield 'Moderated package "$packageName" also present in active packages.';
         }
@@ -921,71 +670,10 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     }
   }
 
-  Stream<String> _checkAuditLogs() async* {
-    _logger.info('Scanning AuditLogRecords...');
-    yield* _queryWithPool<AuditLogRecord>(_checkAuditLogRecord);
-  }
-
-  Stream<String> _checkAuditLogRecord(AuditLogRecord r) async* {
-    yield* _checkAgentValid(
-      r.agent!,
-      entityType: 'AuditLogRecord',
-      entityId: r.id,
-      isRetainedRecord: r.isNotExpired,
-    );
-
-    final users = r.users;
-    if (users == null || users.isEmpty) {
-      if (looksLikeServiceAgent(r.agent!)) {
-        // agent-initiated log records may not have users
-      } else {
-        yield 'AuditLogRecord "${r.id}" has no users.';
-      }
-    } else {
-      for (final u in users) {
-        yield* _checkUserValid(
-          u,
-          entityType: 'AuditLogRecord',
-          entityId: r.id,
-          isRetainedRecord: r.isNotExpired,
-        );
-      }
-    }
-
-    for (final p in r.packages ?? const <String>[]) {
-      if (!_tombstonedPackages.contains(p) && await _packageMissing(p)) {
-        yield 'AuditLogRecord "${r.id}" has missing package "$p".';
-      }
-    }
-
-    for (final pv in r.packageVersions ?? const <String>[]) {
-      final parts = pv.split('/');
-      if (parts.length != 2) {
-        yield 'AuditLogRecord "${r.id}" has invalid package version "$pv".';
-        continue;
-      }
-      final p = parts[0];
-      if (!_tombstonedPackages.contains(p) && await _packageMissing(p)) {
-        yield 'AuditLogRecord "${r.id}" has missing package "$p" in package version "$pv".';
-      }
-    }
-
-    // Only check once the record is old enough that the migration should have completed,
-    // to avoid false positives on freshly written records.
-    if (r.created != null && r.created!.isOlderThanSqlMirrorGracePeriod) {
-      final sqlRow = await primaryDatabase.withRetry(
-        (db) => db.auditLogRecords.byKey(r.id!).fetch(),
-      );
-      if (sqlRow == null) {
-        yield 'AuditLogRecord "${r.id}" has not been migrated to SQL.';
-      }
-    }
-  }
-
-  /// Checks the SQL mirror of [AuditLogRecord] (`auditLogRecords` +
+  /// Checks the audit log records (`auditLogRecords` +
   /// `auditLogAssociation`).
   Stream<String> _checkAuditLogsSql() async* {
-    _logger.info('Scanning SQL AuditLogRecords...');
+    _logger.info('Scanning AuditLogRecords...');
     await for (final (row, associations)
         in fetchAllPaginated<
           (AuditLogRecordRow, List<AuditLogAssociation>),
@@ -1033,12 +721,12 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     AuditLogRecordRow row, {
     required List<AuditLogAssociation> associations,
   }) async* {
-    final label = 'SQL AuditLogRecord "${row.id}"';
+    final label = 'AuditLogRecord "${row.id}"';
     final isRetainedRecord = !row.expiresAt.isBefore(clock.now().toUtc());
 
     yield* _checkAgentValid(
       row.agent,
-      entityType: 'SQL AuditLogRecord',
+      entityType: 'AuditLogRecord',
       entityId: row.id,
       isRetainedRecord: isRetainedRecord,
     );
@@ -1064,7 +752,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
       for (final u in users) {
         yield* _checkUserValid(
           u,
-          entityType: 'SQL AuditLogRecord',
+          entityType: 'AuditLogRecord',
           entityId: row.id,
           isRetainedRecord: isRetainedRecord,
         );
@@ -1104,24 +792,6 @@ class IntegrityChecker extends _BaseIntegrityChecker {
       );
       if (sqlRow == null) {
         yield 'Consent "${consent.consentId}" has no corresponding SQL mirror.';
-      }
-    });
-  }
-
-  /// Checks that [OutgoingEmail] entities older than [_sqlMirrorGracePeriod]
-  /// have a matching SQL mirror row.
-  Stream<String> _checkOutgoingEmails() async* {
-    _logger.info('Scanning OutgoingEmails...');
-    yield* _queryWithPool<OutgoingEmail>((email) async* {
-      final created = email.created;
-      if (created == null || !created.isOlderThanSqlMirrorGracePeriod) {
-        return;
-      }
-      final sqlRow = await primaryDatabase.withRetry(
-        (db) => db.outgoingEmails.byKey(email.uuid).fetch(),
-      );
-      if (sqlRow == null) {
-        yield 'OutgoingEmail "${email.uuid}" has no corresponding SQL mirror.';
       }
     });
   }
@@ -1178,16 +848,16 @@ class IntegrityChecker extends _BaseIntegrityChecker {
   }
 
   Future<bool> _userExists(String userId) async {
-    if (_userToOauth.containsKey(userId)) {
+    if (_users.contains(userId)) {
       return true;
     }
-    final user = await _db.lookupOrNull<User>(
-      _db.emptyKey.append(User, id: userId),
+    final row = await primaryDatabase.withRetry(
+      (db) => db.users.byKey(userId).fetch(),
     );
-    if (user == null) {
+    if (row == null) {
       return false;
     }
-    _userToOauth[user.userId] = user.oauthUserId;
+    _users.add(userId);
     return true;
   }
 
@@ -1199,7 +869,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     // after the integrity check started, and it would be missing
     // from the pre-populated set. Doing a second lookup to make
     // sure of the existence of the package.
-    final p = await packageBackend.lookupPackage(packageName);
+    final p = await packageBackend.lookupPackageRow(packageName);
     if (p != null) {
       _packages.add(packageName);
       return true;
@@ -1253,7 +923,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
         (db) => db.moderationCases.byKey(mc.appealedCaseId!).fetch(),
       );
       if (appealed == null) {
-        yield 'ModerationCase "${mc.caseId}" references an appealed case that does not exists.';
+        yield 'ModerationCase "${mc.caseId}" references an appealed case that does not exist.';
       }
     }
   }
@@ -1273,45 +943,6 @@ class IntegrityChecker extends _BaseIntegrityChecker {
 
 typedef StreamingIssuesFn = Stream<String> Function();
 typedef StreamingIssuesFnCallback = void Function(StreamingIssuesFn fn);
-
-class _PublisherAttributes {
-  final publisherIds = <String>{};
-  final _abandoned = <String>{};
-  final _withoutContact = <String>{};
-  final _memberCount = <String, int>{};
-
-  void addPublisher(Publisher p) {
-    publisherIds.add(p.publisherId);
-    if (p.isAbandoned) {
-      _abandoned.add(p.publisherId);
-    }
-    if (!p.hasContactEmail) {
-      _withoutContact.add(p.publisherId);
-    }
-  }
-
-  bool isAbandoned(String publisherId) {
-    return _abandoned.contains(publisherId);
-  }
-
-  bool hasContact(String publisherId) {
-    return !_withoutContact.contains(publisherId);
-  }
-
-  bool hasNoMember(String publisherId) {
-    return (_memberCount[publisherId] ?? 0) == 0;
-  }
-
-  void increaseMemberCount(String publisherId) {
-    _memberCount[publisherId] = (_memberCount[publisherId] ?? 0) + 1;
-  }
-
-  void clear() {
-    _abandoned.clear();
-    _withoutContact.clear();
-    _memberCount.clear();
-  }
-}
 
 /// Check that `isModerated` and `moderatedAt` are consistent.
 Stream<String> _checkModeratedFlags({
@@ -1376,7 +1007,9 @@ class TarballIntegrityChecker extends _BaseIntegrityChecker {
 
   Stream<String> _checkVersions(http.Client httpClient) async* {
     _logger.info('Scanning PackageVersion tarballs...');
-    yield* _queryWithPool<PackageVersion>((pv) async* {
+    yield* _streamWithPool(() => packageBackend.allPackageVersions(), (
+      pv,
+    ) async* {
       final items = await retry(
         () => _checkTarballInBuckets(pv, httpClient).toList(),
         maxAttempts: 2,
@@ -1386,7 +1019,7 @@ class TarballIntegrityChecker extends _BaseIntegrityChecker {
   }
 
   Stream<String> _checkTarballInBuckets(
-    PackageVersion pv,
+    PackageVersionRow pv,
     http.Client httpClient,
   ) async* {
     final isPackageVisible = await packageBackend.isPackageVisible(pv.package);
@@ -1394,7 +1027,7 @@ class TarballIntegrityChecker extends _BaseIntegrityChecker {
 
     final canonicalInfo = await packageBackend.getCanonicalBucketArchiveInfo(
       pv.package,
-      pv.version!,
+      pv.version,
     );
     if (canonicalInfo == null) {
       yield 'PackageVersion "${pv.qualifiedVersionKey}" has no matching canonical archive file.';
@@ -1403,7 +1036,7 @@ class TarballIntegrityChecker extends _BaseIntegrityChecker {
 
     final info = await packageBackend.getExportedArchiveInfo(
       pv.package,
-      pv.version!,
+      pv.version,
     );
     if (info == null) {
       if (shouldBeInPublicBucket) {
@@ -1430,7 +1063,7 @@ class TarballIntegrityChecker extends _BaseIntegrityChecker {
       final archiveDownloadUri = Uri.parse(
         urls.pkgArchiveDownloadUrl(
           pv.package,
-          pv.version!,
+          pv.version,
           baseUri: activeConfiguration.primaryApiUri,
         ),
       );
@@ -1460,7 +1093,7 @@ class TarballIntegrityChecker extends _BaseIntegrityChecker {
     yield* _streamWithPool(() => Stream.fromIterable(packages), (
       package,
     ) async* {
-      final p = await packageBackend.lookupPackage(package);
+      final p = await packageBackend.lookupPackageRow(package);
       if (p == null) {
         yield 'Missing Package entity in database: "$package".';
         return;
@@ -1468,14 +1101,13 @@ class TarballIntegrityChecker extends _BaseIntegrityChecker {
       final bucketVersions = await packageBackend.listVersionsInCanonicalBucket(
         package,
       );
-      final dbVersions = await packageBackend.datastoreVersionsOfPackage(
+      final dbVersions = (await packageBackend.versionsOfPackage(
         package,
-      );
+      )).map((v) => v.version).toSet();
 
       for (final e in bucketVersions.entries) {
         final version = e.key;
-        final dbv = dbVersions.singleWhereOrNull((e) => e.version == version);
-        if (dbv == null) {
+        if (!dbVersions.contains(version)) {
           // NOTE: This check may expose files that become stale during an aborted upload.
           //       If that's the case, further bucket cleanup may be required.
           yield 'Missing PackageVersion entity in database: "$package/$version". May be a stale upload, investigatation needed!';

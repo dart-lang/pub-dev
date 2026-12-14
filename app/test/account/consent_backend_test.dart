@@ -16,12 +16,11 @@ import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/fake/backend/fake_email_sender.dart';
-import 'package:pub_dev/package/backend.dart';
-import 'package:pub_dev/service/email/models.dart';
 import 'package:pub_dev/shared/configuration.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
 
+import '../database/package_sql_utils.dart';
 import '../database/publisher_sql_utils.dart';
 import '../shared/handlers_test_utils.dart';
 import '../shared/test_models.dart';
@@ -248,10 +247,7 @@ void main() {
         // remove original admin
         await withFakeAuthRequestContext('other@pub.dev', () async {
           final agent = await requireAuthenticatedWebUser();
-          await packageBackend.updatePackageDraft('oxygen', (p) {
-            p.uploaders = [agent.userId];
-            return true;
-          });
+          await updatePackageInSql('oxygen', uploaders: [agent.userId]);
         });
 
         final client = await createFakeAuthPubApiClient(
@@ -798,11 +794,11 @@ void main() {
     );
 
     testWithProfile(
-      'the notification OutgoingEmail is migrated to SQL',
+      'the notification OutgoingEmail is stored in SQL',
       fn: () async {
         // Force the immediate send attempt to fail, so the `OutgoingEmail`
         // row survives (rather than being deleted right away), and we can
-        // confirm it was migrated into SQL.
+        // confirm it was stored in SQL.
         fakeEmailSender.failNextMessageCount = 1;
         await withFakeAuthRetryPubApiClient(
           email: 'admin@pub.dev',
@@ -823,11 +819,6 @@ void main() {
               (r.recipientEmailsJson.value as List).contains(userAtPubDevEmail),
         );
         expect(row.recipientEmailsJson.value, [userAtPubDevEmail]);
-
-        final inDatastore = await dbService.lookupOrNull<OutgoingEmail>(
-          dbService.emptyKey.append(OutgoingEmail, id: row.id),
-        );
-        expect(inDatastore, isNull);
       },
     );
   });

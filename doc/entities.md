@@ -14,7 +14,6 @@ We classify the data in the following categories:
   - `Job`
 
 - **Derived data**: extracted from uploaded package content, rollup statistics
-  - `PackageVersionInfo`
   - `PackageVersionPubspec`
   - `PackageVersionAsset`
 

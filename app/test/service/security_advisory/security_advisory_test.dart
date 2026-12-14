@@ -12,7 +12,6 @@ import 'package:path/path.dart' as path;
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
-import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/service/security_advisories/backend.dart';
 import 'package:pub_dev/service/security_advisories/models.dart';
 import 'package:pub_dev/shared/datastore.dart';
@@ -486,11 +485,15 @@ void main() {
   testWithProfile(
     'api test for advisories',
     fn: () async {
-      var oxygenPkg = await packageBackend.lookupPackage('oxygen');
-      var neonPkg = await packageBackend.lookupPackage('neon');
+      Future<DateTime?> latestAdvisoryAt(String name) async {
+        final row = await primaryDatabase.withRetry(
+          (db) => db.packages.byKey(name).fetch(),
+        );
+        return row!.latestAdvisoryAt?.toUtc();
+      }
 
-      expect(oxygenPkg!.latestAdvisory, isNull);
-      expect(neonPkg!.latestAdvisory, isNull);
+      expect(await latestAdvisoryAt('oxygen'), isNull);
+      expect(await latestAdvisoryAt('neon'), isNull);
 
       final syncTime = clock.now();
       final osv = OSV(
@@ -507,19 +510,8 @@ void main() {
       );
       await securityAdvisoryBackend.ingestSecurityAdvisory(osv, syncTime);
 
-      oxygenPkg = await packageBackend.lookupPackage('oxygen');
-      neonPkg = await packageBackend.lookupPackage('neon');
-
-      expect(oxygenPkg!.latestAdvisory, syncTime);
-      expect(neonPkg!.latestAdvisory, isNull);
-      await expectPackageInSqlMatchesDatastore(
-        'oxygen',
-        datastoreUpdatedMayBeNewer: true,
-      );
-      await expectPackageInSqlMatchesDatastore(
-        'neon',
-        datastoreUpdatedMayBeNewer: true,
-      );
+      expect(await latestAdvisoryAt('oxygen'), syncTime.toUtc());
+      expect(await latestAdvisoryAt('neon'), isNull);
 
       final client = await createFakeAuthPubApiClient(
         email: adminAtPubDevEmail,
@@ -753,10 +745,6 @@ void main() {
           advisory!.advisoryId,
           clock.now(),
         );
-        await expectPackageInSqlMatchesDatastore(
-          'oxygen',
-          datastoreUpdatedMayBeNewer: true,
-        );
 
         final row = await primaryDatabase.withRetry(
           (db) => db.securityAdvisories.byKey('123').fetch(),
@@ -824,12 +812,6 @@ void main() {
         await expectPackageCachePurged();
         expect(await sqlLatestAdvisoryAt('oxygen'), syncTime.toUtc());
         expect(
-          (await packageBackend.lookupPackage(
-            'oxygen',
-          ))!.latestAdvisory?.toUtc(),
-          syncTime.toUtc(),
-        );
-        expect(
           (await securityAdvisoryBackend.lookupSecurityAdvisories(
             'oxygen',
             skipCache: true,
@@ -848,10 +830,6 @@ void main() {
             skipCache: true,
           ),
           isEmpty,
-        );
-        await expectPackageInSqlMatchesDatastore(
-          'oxygen',
-          datastoreUpdatedMayBeNewer: true,
         );
       },
     );
@@ -892,23 +870,13 @@ void main() {
         );
         // `isDiscontinued` verifies that the upsert did run, while the
         // advisory timestamp was kept.
-        final staleAdvisoryAts = [
-          syncTime.subtract(const Duration(hours: 1)),
-          null,
-        ];
-        for (final (i, staleAt) in staleAdvisoryAts.indexed) {
-          await packageBackend.updatePackageDraft('oxygen', (p) {
-            p.latestAdvisory = staleAt;
-            p.isDiscontinued = i.isEven;
-            return true;
-          });
+        await updatePackageInSql('oxygen', isDiscontinued: true);
 
-          final row = (await primaryDatabase.withRetry(
-            (db) => db.packages.byKey('oxygen').fetch(),
-          ))!;
-          expect(row.isDiscontinued, i.isEven);
-          expect(row.latestAdvisoryAt?.toUtc(), syncTime.toUtc());
-        }
+        final row = (await primaryDatabase.withRetry(
+          (db) => db.packages.byKey('oxygen').fetch(),
+        ))!;
+        expect(row.isDiscontinued, isTrue);
+        expect(row.latestAdvisoryAt?.toUtc(), syncTime.toUtc());
       },
     );
 
@@ -949,10 +917,6 @@ void main() {
         );
         expect(await securityAdvisoryBackend.lookupById('123'), isNotNull);
         expect(await sqlLatestAdvisoryAt('oxygen'), isNull);
-        expect(
-          (await packageBackend.lookupPackage('oxygen'))!.latestAdvisory,
-          isNull,
-        );
       },
     );
   });

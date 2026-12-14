@@ -8,9 +8,8 @@ import 'package:_pub_shared/data/account_api.dart' as account_api;
 import 'package:_pub_shared/data/admin_api.dart';
 import 'package:_pub_shared/data/package_api.dart';
 import 'package:clock/clock.dart';
-import 'package:gcloud/db.dart';
 import 'package:pub_dev/account/backend.dart';
-import 'package:pub_dev/account/models.dart';
+import 'package:pub_dev/account/like_backend.dart';
 import 'package:pub_dev/admin/backend.dart';
 import 'package:pub_dev/audit/backend.dart';
 import 'package:pub_dev/database/database.dart';
@@ -19,9 +18,7 @@ import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/fake/backend/fake_pub_worker.dart';
 import 'package:pub_dev/frontend/handlers/pubapi.client.dart';
 import 'package:pub_dev/package/backend.dart';
-import 'package:pub_dev/package/models.dart';
 import 'package:pub_dev/publisher/backend.dart';
-import 'package:pub_dev/publisher/models.dart';
 import 'package:pub_dev/scorecard/backend.dart';
 import 'package:pub_dev/service/async_queue/async_queue.dart';
 import 'package:pub_dev/shared/exceptions.dart';
@@ -197,8 +194,7 @@ void main() {
         ],
         fn: () async {
           final client = createPubApiClient(authToken: siteAdminToken);
-          final pkgKey = dbService.emptyKey.append(Package, id: 'oxygen');
-          final package = await dbService.lookupValue<Package>(pkgKey);
+          final package = await packageBackend.lookupPackageRow('oxygen');
           expect(package, isNotNull);
 
           // mark for deletion
@@ -229,9 +225,10 @@ void main() {
           );
 
           // package is no longer visible
-          final pkgAfterMarked = await dbService.lookupOrNull<Package>(pkgKey);
+          final pkgAfterMarked = await packageBackend.lookupPackageRow(
+            'oxygen',
+          );
           expect(pkgAfterMarked!.isVisible, false);
-          await expectPackageInSqlMatchesDatastore('oxygen');
           final archiveAfterMarked = await packageBackend
               .getExportedArchiveInfo('oxygen', '1.2.0');
           expect(archiveAfterMarked, isNull);
@@ -255,11 +252,10 @@ void main() {
           await asyncQueue.ongoingProcessing;
 
           // package is visible again
-          final pkgAfterReverted = await dbService.lookupOrNull<Package>(
-            pkgKey,
+          final pkgAfterReverted = await packageBackend.lookupPackageRow(
+            'oxygen',
           );
           expect(pkgAfterReverted!.isVisible, true);
-          await expectPackageInSqlMatchesDatastore('oxygen');
           final archiveAfterReverted = await packageBackend
               .getExportedArchiveInfo('oxygen', '1.2.0');
           expect(archiveAfterReverted, isNotNull);
@@ -286,14 +282,11 @@ void main() {
         fn: () async {
           final client = createPubApiClient(authToken: siteAdminToken);
 
-          final pkgKey = dbService.emptyKey.append(Package, id: 'oxygen');
-          final package = await dbService.lookupValue<Package>(pkgKey);
+          final package = await packageBackend.lookupPackageRow('oxygen');
           expect(package, isNotNull);
+          final uploadersBefore = await packageUploaders('oxygen');
 
-          final versionsQuery = dbService.query<PackageVersion>(
-            ancestorKey: pkgKey,
-          );
-          final versions = await versionsQuery.run().toList();
+          final versions = await packageBackend.versionsOfPackage('oxygen');
           expect(versions.map((v) => v.version), [
             '1.0.0',
             '1.2.0',
@@ -305,15 +298,12 @@ void main() {
           );
           await userClient.likePackage('oxygen');
 
-          late Key likeKey;
-          await withFakeAuthRequestContext(userAtPubDevEmail, () async {
-            final user = await requireAuthenticatedWebUser();
-            likeKey = dbService.emptyKey
-                .append(User, id: user.userId)
-                .append(Like, id: 'oxygen');
-            final like = await dbService.lookupOrNull<Like>(likeKey);
-            expect(like, isNotNull);
-          });
+          Future<List<PackageLike>> oxygenLikes() => primaryDatabase.withRetry(
+            (db) => db.packageLikes
+                .where((l) => l.package.equalsValue('oxygen'))
+                .fetch(),
+          );
+          expect(await oxygenLikes(), isNotEmpty);
 
           expect(await packageBackend.lookupPackageTombstone('oxygen'), isNull);
 
@@ -337,15 +327,17 @@ void main() {
           );
 
           // checks after actual removal
-          final pkgAfterRemoval = await dbService.lookupOrNull<Package>(pkgKey);
+          final pkgAfterRemoval = await packageBackend.lookupPackageRow(
+            'oxygen',
+          );
           expect(pkgAfterRemoval, isNull);
-          await expectPackageInSqlMatchesDatastore('oxygen');
 
-          final versionsAfterRemoval = await versionsQuery.run().toList();
+          final versionsAfterRemoval = await packageBackend.versionsOfPackage(
+            'oxygen',
+          );
           expect(versionsAfterRemoval, isEmpty);
 
-          final likeAfterRemoval = await dbService.lookupOrNull<Like>(likeKey);
-          expect(likeAfterRemoval, isNull);
+          expect(await oxygenLikes(), isEmpty);
 
           final row = await primaryDatabase.withRetry(
             (db) => db.packageTombstones.byKey('oxygen').fetch(),
@@ -353,8 +345,8 @@ void main() {
           expect(row, isNotNull);
           expect(row!.name, 'oxygen');
           expect(row.moderatedAt.isAfter(timeBeforeRemoval), isTrue);
-          expect(row.publisherId, package.publisherId);
-          expect(row.uploadersJson.value, package.uploaders);
+          expect(row.publisherId, package!.publisherId);
+          expect(row.uploadersJson.value, uploadersBefore);
           expect(row.versionsJson.value, ['1.0.0', '1.2.0', '2.0.0-dev']);
         },
       );
@@ -423,7 +415,6 @@ void main() {
             removeVersion,
           );
           expect(pvAfterMarked!.isVisible, false);
-          await expectPackageInSqlMatchesDatastore('oxygen');
           final archiveAfterMarked = await packageBackend
               .getExportedArchiveInfo('oxygen', removeVersion);
           expect(archiveAfterMarked, isNull);
@@ -495,15 +486,11 @@ void main() {
           );
           expect(sc1.packageVersion, removeVersion);
 
-          final pkgKey = dbService.emptyKey.append(Package, id: 'oxygen');
-          final package = await dbService.lookupValue<Package>(pkgKey);
+          final package = await packageBackend.lookupPackageRow('oxygen');
           expect(package, isNotNull);
-          expect(package.deletedVersions ?? [], isEmpty);
+          expect(package!.deletedVersions, isEmpty);
 
-          final versionsQuery = dbService.query<PackageVersion>(
-            ancestorKey: pkgKey,
-          );
-          final versions = await versionsQuery.run().toList();
+          final versions = await packageBackend.versionsOfPackage('oxygen');
           expect(versions.map((v) => v.version), [
             '1.0.0',
             '1.2.0',
@@ -515,15 +502,12 @@ void main() {
           );
           await userClient.likePackage('oxygen');
 
-          late Key likeKey;
-          await withFakeAuthRequestContext(userAtPubDevEmail, () async {
-            final user = await requireAuthenticatedWebUser();
-            likeKey = dbService.emptyKey
-                .append(User, id: user.userId)
-                .append(Like, id: 'oxygen');
-            final like = await dbService.lookupOrNull<Like>(likeKey);
-            expect(like, isNotNull);
-          });
+          Future<List<PackageLike>> oxygenLikes() => primaryDatabase.withRetry(
+            (db) => db.packageLikes
+                .where((l) => l.package.equalsValue('oxygen'))
+                .fetch(),
+          );
+          expect(await oxygenLikes(), isNotEmpty);
 
           expect(await packageBackend.lookupPackageTombstone('oxygen'), isNull);
 
@@ -573,22 +557,24 @@ void main() {
           );
 
           // checks after actual removal
-          final pkgAfter1stRemoval = await dbService.lookupOrNull<Package>(
-            pkgKey,
+          final pkgAfter1stRemoval = await packageBackend.lookupPackageRow(
+            'oxygen',
           );
           expect(pkgAfter1stRemoval, isNotNull);
           expect(
-            Version.parse(pkgAfter1stRemoval!.latestVersion!),
+            Version.parse(pkgAfter1stRemoval!.latestVersion),
             lessThan(Version.parse(removeVersion)),
           );
           expect(
-            pkgAfter1stRemoval.updated!.isAfter(timeBeforeRemoval),
+            pkgAfter1stRemoval.updatedAt.isAfter(timeBeforeRemoval),
             isTrue,
           );
-          expect(pkgAfter1stRemoval.versionCount, package.versionCount - 1);
+          expect(pkgAfter1stRemoval.versionsCount, package.versionsCount - 1);
           expect(pkgAfter1stRemoval.deletedVersions, [removeVersion]);
 
-          final versionsAfterRemoval = await versionsQuery.run().toList();
+          final versionsAfterRemoval = await packageBackend.versionsOfPackage(
+            'oxygen',
+          );
           final missingVersion = versions
               .map((pv) => pv.version)
               .where(
@@ -598,10 +584,8 @@ void main() {
               .single;
           expect(versionsAfterRemoval, hasLength(versions.length - 1));
           expect(missingVersion, removeVersion);
-          await expectPackageInSqlMatchesDatastore('oxygen');
 
-          final likeAfterRemoval = await dbService.lookupOrNull<Like>(likeKey);
-          expect(likeAfterRemoval, isNotNull);
+          expect(await oxygenLikes(), isNotEmpty);
 
           expect(await packageBackend.lookupPackageTombstone('oxygen'), isNull);
 
@@ -636,9 +620,9 @@ void main() {
           final rs = await client.adminRemoveUser(user.userId);
           expect(utf8.decode(rs), '{"status":"OK"}');
 
-          final oxygen = await packageBackend.lookupPackage('oxygen');
+          final oxygen = await packageBackend.lookupPackageRow('oxygen');
           expect(oxygen!.publisherId, isNull);
-          expect(oxygen.uploaders, []);
+          expect((await packageUploaders(oxygen.name)), []);
           expect(oxygen.isDiscontinued, true);
 
           final publisher = await publisherBackend.lookupPublisher(
@@ -647,15 +631,11 @@ void main() {
           expect(publisher!.contactEmail, isNull);
           expect(publisher.isAbandoned, isTrue);
 
-          final members = await dbService
-              .query<PublisherMember>(
-                ancestorKey: dbService.emptyKey.append(
-                  Publisher,
-                  id: 'example.com',
-                ),
-              )
-              .run()
-              .toList();
+          final members = await primaryDatabase.withRetry(
+            (db) => db.publisherMembers
+                .where((m) => m.publisherId.equalsValue('example.com'))
+                .fetch(),
+          );
           expect(members, isEmpty);
         },
       );
@@ -674,21 +654,16 @@ void main() {
           final r2 = await client.getPackageLikes('oxygen');
           expect(r2.likes, 1);
 
-          final likeKey = dbService.emptyKey
-              .append(User, id: user.userId)
-              .append(Like, id: 'oxygen');
-
-          Like? like = await dbService.lookupOrNull<Like>(likeKey);
-          expect(like, isNotNull);
+          Future<PackageLike?> oxygenLike() =>
+              likeBackend.getPackageLikeStatus(user.userId, 'oxygen');
+          expect(await oxygenLike(), isNotNull);
 
           await client.adminRemoveUser(user.userId);
 
           final r3 = await client.getPackageLikes('oxygen');
           expect(r3.likes, 0);
 
-          like = await dbService.lookupOrNull<Like>(likeKey);
-          expect(like, null);
-          await expectPackageInSqlMatchesDatastore('oxygen');
+          expect(await oxygenLike(), isNull);
         },
       );
 
@@ -744,7 +719,6 @@ void main() {
           );
           final r3 = await client.adminGetAssignedTags('oxygen');
           expect(r3.assignedTags, contains('is:featured'));
-          await expectPackageInSqlMatchesDatastore('oxygen');
 
           // Check that we can set is:featured (again)
           await client.adminPostAssignedTags(
@@ -761,7 +735,6 @@ void main() {
           );
           final r5 = await client.adminGetAssignedTags('oxygen');
           expect(r5.assignedTags, isNot(contains('is:featured')));
-          await expectPackageInSqlMatchesDatastore('oxygen');
 
           // Check that we can remove the tag (again).
           await client.adminPostAssignedTags(
@@ -902,7 +875,6 @@ void main() {
               'admin@pub.dev',
               'someuser@pub.dev',
             });
-            await expectPackageInSqlMatchesDatastore('oxygen');
           },
         );
       });
@@ -966,10 +938,10 @@ void main() {
               () => requireAuthenticatedWebUser(),
             );
 
-            await packageBackend.updatePackageDraft('oxygen', (p) {
-              p.uploaders = [userAtPubDev.userId, someUser.userId];
-              return true;
-            });
+            await updatePackageInSql(
+              'oxygen',
+              uploaders: [userAtPubDev.userId, someUser.userId],
+            );
 
             final client = createPubApiClient(authToken: siteAdminToken);
             final rs = await client.adminRemovePackageUploader(
@@ -977,7 +949,6 @@ void main() {
               'someuser@pub.dev',
             );
             expect(rs.uploaders.single.email, 'user@pub.dev');
-            await expectPackageInSqlMatchesDatastore('oxygen');
           },
         );
 
@@ -990,7 +961,6 @@ void main() {
               'admin@pub.dev',
             );
             expect(rs.uploaders, isEmpty);
-            await expectPackageInSqlMatchesDatastore('oxygen');
           },
         );
       });

@@ -99,21 +99,57 @@ final class CidrBlock {
   String toString() => '${baseAddress.address}/$prefixLength';
 }
 
+/// The globally routable IPv6 unicast prefix (RFC 4291).
+final CidrBlock _ipv6GlobalUnicast = CidrBlock.parse('2000::/3');
+
 /// The list of prohibited IP address blocks that must not be proxied to prevent
 /// Server-Side Request Forgery (SSRF).
+///
+/// For IPv6 addresses, [isProhibitedAddress] also denies everything outside
+/// global unicast (`2000::/3`), including unspecified (`::/128`), loopback
+/// (`::1/128`), IPv4-compatible (`::/96`), IPv4-mapped (`::ffff:0:0/96`),
+/// IPv4-translated (`::ffff:0:0:0/96`), NAT64 (`64:ff9b::/96`,
+/// `64:ff9b:1::/48`), unique local (`fc00::/7`), and link-local (`fe80::/10`).
 final List<CidrBlock> prohibitedCidrBlocks = [
   // RFC 1122 Current network (0.0.0.0/8)
   CidrBlock.parse('0.0.0.0/8'),
   // RFC 1918 Private IPv4 networks
   CidrBlock.parse('10.0.0.0/8'),
-  CidrBlock.parse('172.16.0.0/12'),
-  CidrBlock.parse('192.168.0.0/16'),
+  // RFC 6598 Carrier-grade NAT / shared address space
+  CidrBlock.parse('100.64.0.0/10'),
   // RFC 1122 Loopback IPv4
   CidrBlock.parse('127.0.0.0/8'),
   // RFC 3927 Link-local IPv4 (includes cloud metadata servers such as 169.254.169.254)
   CidrBlock.parse('169.254.0.0/16'),
-  // RFC 6598 Carrier-grade NAT / shared address space
-  CidrBlock.parse('100.64.0.0/10'),
+  // RFC 1918 Private IPv4 networks
+  CidrBlock.parse('172.16.0.0/12'),
+  // RFC 6890 IETF protocol assignments
+  CidrBlock.parse('192.0.0.0/24'),
+  // RFC 5737 Documentation (TEST-NET-1)
+  CidrBlock.parse('192.0.2.0/24'),
+  // RFC 7526 Deprecated 6to4 relay anycast
+  CidrBlock.parse('192.88.99.0/24'),
+  // RFC 1918 Private IPv4 networks
+  CidrBlock.parse('192.168.0.0/16'),
+  // RFC 2544 Benchmarking
+  CidrBlock.parse('198.18.0.0/15'),
+  // RFC 5737 Documentation (TEST-NET-2)
+  CidrBlock.parse('198.51.100.0/24'),
+  // RFC 5737 Documentation (TEST-NET-3)
+  CidrBlock.parse('203.0.113.0/24'),
+  // RFC 5771 Multicast IPv4
+  CidrBlock.parse('224.0.0.0/4'),
+  // RFC 1112 Reserved IPv4 (includes 255.255.255.255/32 limited broadcast)
+  CidrBlock.parse('240.0.0.0/4'),
+  // RFC 2928 / RFC 6890 IETF protocol assignments (includes Teredo 2001::/32,
+  // benchmarking 2001:2::/48, ORCHID 2001:10::/28, and ORCHIDv2 2001:20::/28)
+  CidrBlock.parse('2001::/23'),
+  // RFC 3849 Documentation IPv6
+  CidrBlock.parse('2001:db8::/32'),
+  // RFC 3056 6to4 IPv6
+  CidrBlock.parse('2002::/16'),
+  // RFC 9637 Documentation IPv6
+  CidrBlock.parse('3fff::/20'),
   // RFC 4193 Unique local IPv6 addresses
   CidrBlock.parse('fc00::/7'),
   // RFC 3513 Site-local IPv6 addresses (deprecated)
@@ -122,25 +158,28 @@ final List<CidrBlock> prohibitedCidrBlocks = [
   CidrBlock.parse('::1/128'),
 ];
 
-/// Checks whether [address] belongs to a private, loopback, link-local, multicast,
-/// or reserved network address range.
-///
-/// Preconditions:
-/// - [address] must not be `null`.
+/// Checks whether [address] belongs to a private, loopback, link-local,
+/// multicast, non-global IPv6, non-IP, or otherwise reserved address range.
 ///
 /// Checks:
+/// - Rejects address types other than IPv4 and IPv6.
 /// - [InternetAddress.isLoopback]
 /// - [InternetAddress.isLinkLocal]
 /// - [InternetAddress.isMulticast]
-/// - Inclusion in any of [prohibitedCidrBlocks]
+/// - For IPv6 addresses, requires inclusion in global unicast (`2000::/3`).
+/// - Inclusion in any of [prohibitedCidrBlocks].
 ///
-/// Performance:
-/// - Runs in \(O(K \cdot N)\) time where \(K\) is the number of [prohibitedCidrBlocks]
-///   and \(N\) is the byte length of [address].
-///
-/// Returns `true` if [address] is within a prohibited network range.
+/// Returns `true` if [address] must not be dialed by the proxy.
 bool isProhibitedAddress(InternetAddress address) {
+  if (address.type != InternetAddressType.IPv4 &&
+      address.type != InternetAddressType.IPv6) {
+    return true;
+  }
   if (address.isLoopback || address.isLinkLocal || address.isMulticast) {
+    return true;
+  }
+  if (address.type == InternetAddressType.IPv6 &&
+      !_ipv6GlobalUnicast.contains(address)) {
     return true;
   }
   for (final block in prohibitedCidrBlocks) {

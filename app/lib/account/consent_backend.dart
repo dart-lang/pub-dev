@@ -123,7 +123,7 @@ class ConsentBackend {
     required String email,
     required String kind,
     required List<String> args,
-    required AuditLogRecord auditLogRecord,
+    required AuditLogEntry auditLogRecord,
   }) async {
     return retry(() async {
       // First check for existing consents with identical dedupId.
@@ -187,7 +187,7 @@ class ConsentBackend {
       email: uploaderEmail,
       kind: ConsentKind.packageUploader,
       args: [packageName],
-      auditLogRecord: await AuditLogRecord.uploaderInvited(
+      auditLogRecord: await AuditLogEntry.uploaderInvited(
         agent: agent,
         package: packageName,
         uploaderEmail: uploaderEmail,
@@ -207,7 +207,7 @@ class ConsentBackend {
       email: contactEmail,
       kind: ConsentKind.publisherContact,
       args: [publisherId, contactEmail],
-      auditLogRecord: await AuditLogRecord.publisherContactInvited(
+      auditLogRecord: await AuditLogEntry.publisherContactInvited(
         userId: user.userId,
         userEmail: user.email,
         publisherId: publisherId,
@@ -227,7 +227,7 @@ class ConsentBackend {
       email: invitedUserEmail,
       kind: ConsentKind.publisherMember,
       args: [publisherId],
-      auditLogRecord: await AuditLogRecord.publisherMemberInvited(
+      auditLogRecord: await AuditLogEntry.publisherMemberInvited(
         agent: authenticatedAgent,
         publisherId: publisherId,
         memberEmail: invitedUserEmail,
@@ -239,7 +239,7 @@ class ConsentBackend {
     String activeUserEmail,
     String consentId,
   ) async {
-    final (status, email, updated) = await primaryDatabase.transactWithRetry(
+    final (status, emailId, updated) = await primaryDatabase.transactWithRetry(
       serializable: true,
       (db) async {
         final current = await db.consents.byKey(consentId).fetch();
@@ -278,7 +278,8 @@ class ConsentBackend {
           return notSent;
         }
         final action = _actions[row.kind]!;
-        final email = emailBackend.prepareEntity(
+        final emailId = await emailBackend.enqueue(
+          db,
           createInviteEmail(
             invitedEmail: row.email,
             subject: action.renderEmailSubject(row.args),
@@ -286,20 +287,19 @@ class ConsentBackend {
             consentUrl: consentUrl(row.id),
           ),
         );
-        await emailBackend.insertIntoSql(db, email);
         return (
           api.InviteStatus(
             emailSent: true,
             nextNotification: row.nextNotification,
           ),
-          email,
+          emailId,
           row,
         );
       },
     );
     await _writeCopy(updated);
-    if (email != null) {
-      await emailBackend.trySendOutgoingEmail(email);
+    if (emailId != null) {
+      await emailBackend.trySendOutgoingEmail(emailId);
     }
     return status;
   }
@@ -381,10 +381,10 @@ class ConsentBackend {
   /// removed the row. Concurrent resolutions therefore store at most one record.
   Future<void> _delete(
     ConsentRow consent,
-    Future<AuditLogRecord?> Function(ConsentAction action) fn,
+    Future<AuditLogEntry?> Function(ConsentAction action) fn,
   ) async {
     final action = _actions[consent.kind];
-    AuditLogRecord? record;
+    AuditLogEntry? record;
     await retry(() async {
       if (action != null) record ??= await fn(action);
       // The Datastore copy is removed first, otherwise the previous release could
@@ -546,14 +546,14 @@ abstract class ConsentAction {
   /// Callback on rejecting the consent.
   ///
   /// Returns the audit log record to be stored when the consent is removed.
-  Future<AuditLogRecord> onReject(
+  Future<AuditLogEntry> onReject(
     ConsentRow consent, {
     String? userId,
     String? userEmail,
   });
 
   /// Callback on timeout of the consent.
-  Future<AuditLogRecord> onExpire(ConsentRow consent);
+  Future<AuditLogEntry> onExpire(ConsentRow consent);
 
   /// Whether the user accepting the consent can have a different e-mail than
   /// the one the consent request was sent to.
@@ -605,13 +605,13 @@ class _PackageUploaderAction extends ConsentAction {
   }
 
   @override
-  Future<AuditLogRecord> onReject(
+  Future<AuditLogEntry> onReject(
     ConsentRow consent, {
     String? userId,
     String? userEmail,
   }) async {
     final packageName = consent.args[0];
-    final record = await AuditLogRecord.uploaderInviteRejected(
+    final record = await AuditLogEntry.uploaderInviteRejected(
       fromAgent: consent.fromAgent,
       package: packageName,
       uploaderEmail: userEmail ?? consent.email,
@@ -621,9 +621,9 @@ class _PackageUploaderAction extends ConsentAction {
   }
 
   @override
-  Future<AuditLogRecord> onExpire(ConsentRow consent) async {
+  Future<AuditLogEntry> onExpire(ConsentRow consent) async {
     final packageName = consent.args[0];
-    final record = await AuditLogRecord.uploaderInviteExpired(
+    final record = await AuditLogEntry.uploaderInviteExpired(
       fromAgent: consent.fromAgent,
       package: packageName,
       uploaderEmail: consent.email,
@@ -672,13 +672,13 @@ class _PublisherContactAction extends ConsentAction {
   }
 
   @override
-  Future<AuditLogRecord> onReject(
+  Future<AuditLogEntry> onReject(
     ConsentRow consent, {
     String? userId,
     String? userEmail,
   }) async {
     final publisherId = consent.args[0];
-    final record = await AuditLogRecord.publisherContactInviteRejected(
+    final record = await AuditLogEntry.publisherContactInviteRejected(
       fromAgent: consent.fromAgent,
       publisherId: publisherId,
       contactEmail: consent.email,
@@ -689,9 +689,9 @@ class _PublisherContactAction extends ConsentAction {
   }
 
   @override
-  Future<AuditLogRecord> onExpire(ConsentRow consent) async {
+  Future<AuditLogEntry> onExpire(ConsentRow consent) async {
     final publisherId = consent.args[0];
-    final record = await AuditLogRecord.publisherContactInviteExpired(
+    final record = await AuditLogEntry.publisherContactInviteExpired(
       fromAgent: consent.fromAgent,
       publisherId: publisherId,
       contactEmail: consent.email,
@@ -753,13 +753,13 @@ class _PublisherMemberAction extends ConsentAction {
   }
 
   @override
-  Future<AuditLogRecord> onReject(
+  Future<AuditLogEntry> onReject(
     ConsentRow consent, {
     String? userId,
     String? userEmail,
   }) async {
     final publisherId = consent.args[0];
-    final record = await AuditLogRecord.publisherMemberInviteRejected(
+    final record = await AuditLogEntry.publisherMemberInviteRejected(
       fromAgent: consent.fromAgent,
       publisherId: publisherId,
       memberEmail: userEmail ?? consent.email,
@@ -769,9 +769,9 @@ class _PublisherMemberAction extends ConsentAction {
   }
 
   @override
-  Future<AuditLogRecord> onExpire(ConsentRow consent) async {
+  Future<AuditLogEntry> onExpire(ConsentRow consent) async {
     final publisherId = consent.args[0];
-    final record = await AuditLogRecord.publisherMemberInviteExpired(
+    final record = await AuditLogEntry.publisherMemberInviteExpired(
       fromAgent: consent.fromAgent,
       publisherId: publisherId,
       memberEmail: consent.email,

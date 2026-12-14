@@ -13,125 +13,45 @@ import '../shared/datastore.dart' as db;
 
 part 'models.g.dart';
 
-/// User data model with a random UUID id.
+/// Legacy Datastore entity, no longer written or read.
+///
+/// Only the kind is kept, as the parent key of [Like] entities refers to it.
+///
+/// TODO: remove after the Datastore entities have been deleted
 @db.Kind(name: 'User', idType: db.IdType.String)
-class User extends db.ExpandoModel<String> {
-  /// Same as [id].
-  /// A random UUID id.
-  String get userId => id!;
+class User extends db.ExpandoModel<String> {}
 
-  /// The Google OAuth2 ID of the [User].
-  ///
-  /// This may be `null` for users that never logged in since we've started
-  /// tracking authentications, or if the user [isDeleted] and the [User] entity
-  /// is retained for audit purposes.
-  @db.StringProperty()
-  String? oauthUserId;
-
-  @db.StringProperty()
-  String? email;
-
-  /// [DateTime] the [User] entity was created.
-  ///
-  /// This may be `null` if the user [isDeleted] and the [User] entity is
-  /// retained for audit purposes.
-  @db.DateTimeProperty()
-  DateTime? created;
-
-  /// [isDeleted] is set when a user account is deleted.
-  /// When this happens user-data such as preferences are purged.
-  ///
-  /// However, we retain the user entity if and only if the user has uploaded
-  /// packages or appears in the history by other means. This is to ensure that
-  /// we can see:
-  /// (A) who uploaded a package, and,
-  /// (B) who granted the permissions that allowed said package to be uploaded.
-  @db.BoolProperty(required: true)
-  bool isDeleted = false;
-
-  /// `true` if user was moderated (pending moderation or deletion).
-  @db.BoolProperty(required: true)
-  bool isModerated = false;
-
-  /// The timestamp when the user was moderated.
-  @db.DateTimeProperty()
-  DateTime? moderatedAt;
-
-  /// One of the [UserModeratedReason] values.
-  @db.StringProperty()
-  String? moderatedReason;
-
-  User();
-  User.init() {
-    isDeleted = false;
-    isModerated = false;
-  }
-
-  late final isVisible = !isModerated && !isDeleted;
-  bool get isNotVisible => !isVisible;
-
-  /// Validates the moderation arguments of a user.
-  static void checkModeration({
-    required bool isModerated,
-    required String? moderatedReason,
-  }) {
-    if (isModerated) {
-      InvalidInputException.checkNotNull(moderatedReason, 'reason');
-      InvalidInputException.checkAnyOf(
-        moderatedReason,
-        'reason',
-        UserModeratedReason.values,
-      );
-    } else {
-      InvalidInputException.checkNull(moderatedReason, 'reason');
-    }
-  }
-}
-
-/// Maps Oauth user_id to User.id
+/// Legacy Datastore entity, no longer written or read.
+///
+/// TODO: remove after the Datastore entities have been deleted
 @db.Kind(name: 'OAuthUserID', idType: db.IdType.String)
-class OAuthUserID extends db.ExpandoModel<String> {
-  /// Same as [id].
-  String get oauthUserId => id!;
+class OAuthUserID extends db.ExpandoModel<String> {}
 
-  @db.ModelKeyProperty(required: true)
-  db.Key? userIdKey;
-
-  String get userId => userIdKey!.id as String;
-}
-
-/// Data model for [Like] entities.
-///
-/// Key properties:
-///  * `id`: name of the package that is liked.
-///  * `parentKey`: key of the user that liked the package.
-///
-/// A [Like] entity is created when [userId] likes [package].
-/// When a user unlikes a package the [Like] entity is deleted
-@db.Kind(name: 'Like', idType: db.IdType.String)
-class Like extends db.ExpandoModel<String> {
-  String get userId => parentKey!.id! as String;
-  String get package => id!;
-
-  @db.DateTimeProperty()
-  DateTime? created;
-
-  /// Same as [id]. This is added to enable filtering on queries.
-  @db.StringProperty()
-  String? packageName;
-
-  /// Returns a new [Like] object with a new parent.
-  /// Should be used only for merging users.
-  Like changeParentUser(db.Key newParentKey) {
-    return Like()
-      ..parentKey = newParentKey
-      ..id = package
-      ..created = created
-      ..packageName = packageName;
+/// Validates the moderation arguments of a user.
+void checkUserModeration({
+  required bool isModerated,
+  required String? moderatedReason,
+}) {
+  if (isModerated) {
+    InvalidInputException.checkNotNull(moderatedReason, 'reason');
+    InvalidInputException.checkAnyOf(
+      moderatedReason,
+      'reason',
+      UserModeratedReason.values,
+    );
+  } else {
+    InvalidInputException.checkNull(moderatedReason, 'reason');
   }
 }
 
-/// The cacheable version of [Like].
+/// Legacy Datastore entity, no longer written or read.
+///
+/// TODO: remove after the Datastore entities have been deleted by
+/// `backfill_new_fields`.
+@db.Kind(name: 'Like', idType: db.IdType.String)
+class Like extends db.Model {}
+
+/// The cacheable version of a package like.
 @JsonSerializable()
 class LikeData {
   final String? userId;

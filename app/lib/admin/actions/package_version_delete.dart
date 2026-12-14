@@ -2,7 +2,11 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'package:clock/clock.dart';
+import 'package:typed_sql/typed_sql.dart';
+
 import '../../account/backend.dart';
+import '../../database/schema.dart';
 import '../../shared/configuration.dart';
 import 'actions.dart';
 import 'moderate_package_versions.dart';
@@ -35,9 +39,15 @@ To undo a deletion run the same command with `state: false`.
       package,
       version,
       state: state,
-      whenUpdating: (v, valueToSet) async {
-        v.updateIsAdminDeleted(isAdminDeleted: valueToSet);
-      },
+      whenUpdating: (db, v, valueToSet) => db.packageVersions
+          .byKey(v.package, v.version)
+          .update(
+            (_, set) => set(
+              isAdminDeleted: valueToSet.asExpr,
+              adminDeletedAt: (valueToSet ? clock.now().toUtc() : null).asExpr,
+            ),
+          )
+          .execute(),
       valueFn: (v) => {
         'isAdminDeleted': v.isAdminDeleted,
         'adminDeletedAt': v.adminDeletedAt?.toIso8601String(),

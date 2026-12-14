@@ -2,19 +2,30 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'package:gcloud/db.dart';
 import 'package:pub_dev/account/auth_provider.dart';
 import 'package:pub_dev/account/backend.dart';
-import 'package:pub_dev/account/models.dart';
+import 'package:pub_dev/database/database.dart';
+import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/shared/configuration.dart';
 import 'package:pub_dev/shared/exceptions.dart';
 import 'package:pub_dev/shared/redis_cache.dart';
 import 'package:pub_dev/shared/utils.dart';
 import 'package:test/test.dart';
+import 'package:typed_sql/typed_sql.dart' hide AuthenticationException;
 
 import '../shared/test_models.dart';
 import '../shared/test_services.dart';
+
+Future<List<String>> _userIds() async {
+  final rows = await primaryDatabase.withRetry((db) => db.users.fetch());
+  return rows.map((r) => r.userId).toList();
+}
+
+Future<Set<String>> _oauthUserIds() async {
+  final rows = await primaryDatabase.withRetry((db) => db.users.fetch());
+  return rows.map((r) => r.oauthUserId).nonNulls.toSet();
+}
 
 void main() {
   group('AccountBackend', () {
@@ -51,11 +62,7 @@ void main() {
     testWithProfile(
       'Create missing user',
       fn: () async {
-        final oldIds = await dbService
-            .query<User>()
-            .run()
-            .map((u) => u.userId)
-            .toList();
+        final oldIds = await _userIds();
 
         final u = await withFakeAuthRequestContext(
           'new-user@pub.dev',
@@ -65,11 +72,7 @@ void main() {
         expect(u.oauthUserId, isNotNull);
         expect(u.email, 'new-user@pub.dev');
 
-        final ids = await dbService
-            .query<User>()
-            .run()
-            .map((u) => u.userId)
-            .toList();
+        final ids = await _userIds();
         expect(ids.length, oldIds.length + 1);
         expect(ids.contains(u.userId), isTrue);
       },
@@ -91,11 +94,7 @@ void main() {
     testWithProfile(
       'Authenticate: pre-created',
       fn: () async {
-        final ids1 = await dbService
-            .query<OAuthUserID>()
-            .run()
-            .map((u) => u.oauthUserId)
-            .toSet();
+        final ids1 = await _oauthUserIds();
         expect(ids1, {'admin-pub-dev', 'user-pub-dev'});
 
         String? userId;
@@ -110,11 +109,7 @@ void main() {
         expect(u2!.email, 'a@example.com');
         expect(u2.oauthUserId, 'a-example-com');
 
-        final ids2 = await dbService
-            .query<OAuthUserID>()
-            .run()
-            .map((u) => u.oauthUserId)
-            .toSet();
+        final ids2 = await _oauthUserIds();
         expect(ids2, {'admin-pub-dev', 'user-pub-dev', 'a-example-com'});
       },
     );
@@ -122,11 +117,7 @@ void main() {
     testWithProfile(
       'Authenticate: new user',
       fn: () async {
-        final ids1 = await dbService
-            .query<OAuthUserID>()
-            .run()
-            .map((u) => u.oauthUserId)
-            .toSet();
+        final ids1 = await _oauthUserIds();
         expect(ids1, {'admin-pub-dev', 'user-pub-dev'});
 
         await withFakeAuthRequestContext('c@example.com', () async {
@@ -139,11 +130,7 @@ void main() {
           expect(u2.oauthUserId, 'c-example-com');
         });
 
-        final ids2 = await dbService
-            .query<OAuthUserID>()
-            .run()
-            .map((u) => u.oauthUserId)
-            .toSet();
+        final ids2 = await _oauthUserIds();
         expect(ids2, {'admin-pub-dev', 'c-example-com', 'user-pub-dev'});
       },
     );
@@ -362,11 +349,7 @@ void main() {
           final userId1 = authenticatedUser1.userId;
           expect(userId1, hasLength(36));
 
-          final oauthIdsBefore = await dbService
-              .query<OAuthUserID>()
-              .run()
-              .map((u) => u.oauthUserId)
-              .toSet();
+          final oauthIdsBefore = await _oauthUserIds();
           expect(oauthIdsBefore, contains(oauthUserId1));
 
           // change the email but keep the oauthUserId
@@ -402,12 +385,8 @@ void main() {
           // the old one no longer resolves
           expect(await accountBackend.lookupUsersByEmail(email1), isEmpty);
 
-          // no new OAuthUserID mapping is created
-          final oauthIdsAfter = await dbService
-              .query<OAuthUserID>()
-              .run()
-              .map((u) => u.oauthUserId)
-              .toSet();
+          // no new oauthUserId is created
+          final oauthIdsAfter = await _oauthUserIds();
           expect(oauthIdsAfter, oauthIdsBefore);
 
           // re-authenticated session is also updated

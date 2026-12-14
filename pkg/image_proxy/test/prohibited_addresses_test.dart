@@ -98,5 +98,79 @@ void main() {
       expect(isProhibitedAddress(InternetAddress('fc00::1')), isTrue);
       expect(isProhibitedAddress(InternetAddress('fd00::1')), isTrue);
     });
+
+    test('returns true for non-global and reserved IPv6 addresses', () {
+      for (final address in [
+        '::',
+        '::169.254.169.254',
+        '::ffff:169.254.169.254',
+        '::ffff:a9fe:a9fe',
+        '::ffff:127.0.0.1',
+        '::ffff:10.0.0.1',
+        '::ffff:8.8.8.8',
+        '::ffff:0:169.254.169.254',
+        '64:ff9b::169.254.169.254',
+        '64:ff9b:1::1',
+        '100::1',
+        '2001::1',
+        '2001:2::1',
+        '2001:10::1',
+        '2001:20::1',
+        '2001:1ff:ffff::1',
+        '2001:db8::1',
+        '2002:a9fe:a9fe::',
+        '3fff::1',
+        'fec0::1',
+        'ff02::1',
+      ]) {
+        expect(
+          isProhibitedAddress(InternetAddress(address)),
+          isTrue,
+          reason: 'address=$address',
+        );
+      }
+      for (final address in [
+        '2001:200::1',
+        '2606:4700:4700::1111',
+        '2a00:1450:4001:828::200e',
+      ]) {
+        expect(
+          isProhibitedAddress(InternetAddress(address)),
+          isFalse,
+          reason: 'address=$address',
+        );
+      }
+    });
+
+    test('returns true for special-purpose reserved IPv4 addresses', () {
+      for (final address in [
+        '0.0.0.0',
+        '192.0.0.1',
+        '192.0.2.1',
+        '192.88.99.1',
+        '198.18.0.1',
+        '198.19.255.254',
+        '198.51.100.1',
+        '203.0.113.1',
+        '224.0.0.1',
+        '240.0.0.1',
+        '255.255.255.255',
+      ]) {
+        expect(
+          isProhibitedAddress(InternetAddress(address)),
+          isTrue,
+          reason: 'address=$address',
+        );
+      }
+    });
+
+    test('returns true for unix domain socket addresses', () {
+      expect(
+        isProhibitedAddress(
+          InternetAddress('/tmp/sock', type: InternetAddressType.unix),
+        ),
+        isTrue,
+      );
+    });
   });
 }

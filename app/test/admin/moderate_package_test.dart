@@ -18,18 +18,15 @@ import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/fake/backend/fake_pub_worker.dart';
 import 'package:pub_dev/package/backend.dart';
-import 'package:pub_dev/package/models.dart';
 import 'package:pub_dev/scorecard/backend.dart';
 import 'package:pub_dev/search/backend.dart';
 import 'package:pub_dev/service/async_queue/async_queue.dart';
 import 'package:pub_dev/shared/configuration.dart';
-import 'package:pub_dev/shared/datastore.dart';
 import 'package:pub_dev/shared/versions.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
 
 import '../admin/models_test.dart';
-import '../database/package_sql_utils.dart';
 import '../frontend/handlers/_utils.dart';
 import '../package/backend_test_utils.dart';
 import '../shared/handlers_test_utils.dart';
@@ -38,7 +35,7 @@ import '../shared/test_services.dart';
 
 void main() {
   group('Moderate package', () {
-    Future<ModerationCase> _report(String package) async {
+    Future<ModerationCaseRow> _report(String package) async {
       await withRetryPubApiClient((client) async {
         await client.postReport(
           ReportForm(
@@ -48,8 +45,10 @@ void main() {
           ),
         );
       });
-      final list = await dbService.query<ModerationCase>().run().toList();
-      return list.reduce((a, b) => a.opened.isAfter(b.opened) ? a : b);
+      final list = (await adminBackend.fetchModerationCasesWithLogs()).map(
+        (e) => e.$1,
+      );
+      return list.reduce((a, b) => a.openedAt.isAfter(b.openedAt) ? a : b);
     }
 
     Future<AdminInvokeActionResponse> _moderate(
@@ -102,9 +101,8 @@ void main() {
           'before': {'isModerated': false, 'moderatedAt': null},
           'after': {'isModerated': true, 'moderatedAt': isNotEmpty},
         });
-        final p2 = await packageBackend.lookupPackage('oxygen');
+        final p2 = await packageBackend.lookupPackageRow('oxygen');
         expect(p2!.isModerated, isTrue);
-        await expectPackageInSqlMatchesDatastore('oxygen');
         await expectModerationActions(
           mc.caseId,
           actions: [ModerationAction.apply],
@@ -162,7 +160,7 @@ void main() {
           'before': {'isModerated': false, 'moderatedAt': null},
           'after': {'isModerated': true, 'moderatedAt': isNotEmpty},
         });
-        final p2 = await packageBackend.lookupPackage('oxygen');
+        final p2 = await packageBackend.lookupPackageRow('oxygen');
         expect(p2!.isModerated, isTrue);
         await expectModerationActions(
           mc.caseId,
@@ -176,7 +174,7 @@ void main() {
           'before': {'isModerated': true, 'moderatedAt': isNotEmpty},
           'after': {'isModerated': false, 'moderatedAt': null},
         });
-        final p3 = await packageBackend.lookupPackage('oxygen');
+        final p3 = await packageBackend.lookupPackageRow('oxygen');
         expect(p3!.isModerated, isFalse);
         await expectModerationActions(
           mc.caseId,
@@ -194,7 +192,6 @@ void main() {
           email: adminAtPubDevEmail,
         )).setPackageOptions('oxygen', PkgOptions(isUnlisted: true));
         expect(optionsUpdates.isUnlisted, true);
-        await expectPackageInSqlMatchesDatastore('oxygen');
 
         final api = createPubApiClient(authToken: siteAdminToken);
         final info = await api.adminInvokeAction(
@@ -506,48 +503,6 @@ void main() {
         }
 
         expect(await sqlAssetVersions(), containsAll(['1.0.0', '1.2.0']));
-        await expectPackageInSqlMatchesDatastore('oxygen');
-
-        // the backfill restores the Datastore entities
-        expect(await packageBackend.backfillDatastoreFromSql(), 0);
-        final oxygenReadmeKey = dbService.emptyKey.append(
-          PackageVersionAsset,
-          id: 'oxygen/1.2.0/readme',
-        );
-        await dbService.commit(deletes: [oxygenReadmeKey]);
-        expect(await packageBackend.backfillDatastoreFromSql(), 1);
-        final restoredReadme = await dbService.lookupValue<PackageVersionAsset>(
-          oxygenReadmeKey,
-        );
-        expect(restoredReadme.textContent, isNotEmpty);
-        expect(await packageBackend.backfillDatastoreFromSql(), 0);
-
-        // diverged Datastore state is overwritten
-        final oxygen = (await packageBackend.lookupPackage('oxygen'))!;
-        oxygen.isDiscontinued = true;
-        oxygen.updated = clock.now().toUtc().add(const Duration(seconds: 1));
-        await dbService.commit(inserts: [oxygen]);
-        expect(await packageBackend.backfillDatastoreFromSql(), 1);
-        await expectPackageInSqlMatchesDatastore('oxygen');
-        expect(await packageBackend.backfillDatastoreFromSql(), 0);
-
-        final oxygenV = (await packageBackend.datastoreVersionsOfPackage(
-          'oxygen',
-        )).firstWhere((v) => v.version == '1.2.0');
-        oxygenV.isRetracted = true;
-        await dbService.commit(inserts: [oxygenV]);
-        expect(await packageBackend.backfillDatastoreFromSql(), 1);
-        await expectPackageInSqlMatchesDatastore('oxygen');
-
-        // Datastore-only entities are kept
-        final orphan = (await packageBackend.lookupPackage('oxygen'))!
-          ..id = 'orphan'
-          ..name = 'orphan'
-          ..parentKey = dbService.emptyKey;
-        await dbService.commit(inserts: [orphan]);
-        expect(await packageBackend.backfillDatastoreFromSql(), 0);
-        expect(await packageBackend.lookupPackage('orphan'), isNotNull);
-        await dbService.commit(deletes: [orphan.key]);
 
         // delete old version
         await accountBackend.withBearerToken(siteAdminToken, () async {
@@ -556,7 +511,6 @@ void main() {
         await asyncQueue.ongoingProcessing;
         expect(await sqlAssetVersions(), isNot(contains('1.0.0')));
         expect(await sqlAssetVersions(), contains('1.2.0'));
-        await expectPackageInSqlMatchesDatastore('oxygen');
 
         // canonical file is present
         expect(
@@ -572,9 +526,8 @@ void main() {
         );
 
         // no package, version or canonical file
-        expect(await packageBackend.lookupPackage('oxygen'), isNull);
+        expect(await packageBackend.lookupPackageRow('oxygen'), isNull);
         expect(await sqlAssetVersions(), isEmpty);
-        await expectPackageInSqlMatchesDatastore('oxygen');
         expect(
           await packageBackend.lookupPackageVersion('oxygen', '1.2.0'),
           isNull,

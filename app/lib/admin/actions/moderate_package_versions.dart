@@ -4,10 +4,11 @@
 
 import 'package:_pub_shared/utils/sdk_version_cache.dart';
 import 'package:clock/clock.dart';
+import 'package:typed_sql/typed_sql.dart';
 
 import '../../database/database.dart';
+import '../../database/schema.dart';
 import '../../package/backend.dart';
-import '../../package/models.dart';
 import '../../scorecard/backend.dart';
 import '../../shared/utils.dart' show canonicalizeVersion;
 import '../../shared/versions.dart';
@@ -24,7 +25,7 @@ Set the moderated flag on a package version (updating the flag and the timestamp
 ''',
   options: {
     'case':
-        'The ModerationCase.caseId that this action is part of (or `none`).',
+        'The caseId of the moderation case that this action is part of (or `none`).',
     'package': 'The package name to be moderated',
     'version': 'The version to be moderated',
     'state':
@@ -46,9 +47,15 @@ Set the moderated flag on a package version (updating the flag and the timestamp
       package,
       version,
       state: state,
-      whenUpdating: (v, valueToSet) async {
-        v.updateIsModerated(isModerated: valueToSet);
-      },
+      whenUpdating: (db, v, valueToSet) => db.packageVersions
+          .byKey(v.package, v.version)
+          .update(
+            (_, set) => set(
+              isModerated: valueToSet.asExpr,
+              moderatedAt: (valueToSet ? clock.now().toUtc() : null).asExpr,
+            ),
+          )
+          .execute(),
       valueFn: (v) => {
         'isModerated': v.isModerated,
         'moderatedAt': v.moderatedAt?.toIso8601String(),
@@ -79,11 +86,15 @@ Future<Map<String, dynamic>> adminMarkPackageVersionVisibility(
   required String? state,
 
   /// The updates to apply during the transaction.
-  required Future<void> Function(PackageVersion v, bool valueToSet)
+  required Future<void> Function(
+    Database<PrimarySchema> db,
+    PackageVersionRow v,
+    bool valueToSet,
+  )
   whenUpdating,
 
   /// The debug information to return.
-  required Map Function(PackageVersion v) valueFn,
+  required Map Function(PackageVersionRow v) valueFn,
 
   /// Called right after the updated package version is stored, before the
   /// post-update triggers.
@@ -114,15 +125,12 @@ Future<Map<String, dynamic>> adminMarkPackageVersionVisibility(
   final canonicalVersion = canonicalizeVersion(version!);
   final pv = canonicalVersion == null
       ? null
-      : await primaryDatabase.withRetry(
-          (db) =>
-              packageBackend.lookupVersionDraft(db, package, canonicalVersion),
-        );
+      : await packageBackend.lookupPackageVersion(package, canonicalVersion);
   if (pv == null) {
     throw NotFoundException.resource('$package $version');
   }
 
-  PackageVersion? pv2;
+  PackageVersionRow? pv2;
   if (valueToSet != null) {
     final currentDartSdk = await getCachedDartSdkVersion(
       lastKnownStable: toolStableDartSdkVersion,
@@ -133,41 +141,27 @@ Future<Map<String, dynamic>> adminMarkPackageVersionVisibility(
     pv2 = await primaryDatabase.transactWithRetry(serializable: true, (
       db,
     ) async {
-      final v = await packageBackend.lookupVersionDraft(
-        db,
-        package,
-        canonicalVersion!,
-      );
+      final v = await db.packageVersions
+          .byKey(package, canonicalVersion!)
+          .fetch();
       if (v == null) {
         throw NotFoundException.resource('$package $version');
       }
-      await whenUpdating(v, valueToSet!);
-      await packageBackend.writeVersionDraft(db, v);
+      await whenUpdating(db, v, valueToSet!);
 
       // Update references to latest versions.
-      final pkg = await packageBackend.lookupPackageDraft(db, package);
-      if (pkg == null) {
-        throw NotFoundException.resource(package);
-      }
-      final versions = await packageBackend.listVersionDrafts(db, package);
-      pkg.updateVersions(
-        versions,
+      await packageBackend.refreshLatestVersions(
+        db,
+        package,
         dartSdkVersion: currentDartSdk.semanticVersion,
         flutterSdkVersion: currentFlutterSdk.semanticVersion,
-        replaced: v,
+        force: true,
       );
-      if (pkg.latestVersionKey == null) {
-        throw InvalidInputException('xx');
-      }
-      pkg.updated = clock.now().toUtc();
-      await packageBackend.writePackageDraft(db, pkg);
 
-      return v;
+      return (await db.packageVersions
+          .byKey(package, canonicalVersion)
+          .fetch())!;
     });
-    await packageBackend.mirrorPackageToDatastore(
-      package,
-      versions: [canonicalVersion!],
-    );
     await afterUpdate?.call(valueToSet);
 
     await triggerPackagePostUpdates(package, exportForceDelete: true).future;

@@ -11,77 +11,14 @@ part 'models.g.dart';
 /// The type of the package lists of a publisher.
 enum PublisherPackagesPageKind { listed, unlisted }
 
-/// Canonical publisher data.
+/// Legacy Datastore entity, no longer written or read.
+///
+/// TODO: remove after the Datastore entities have been deleted by
+/// `backfill_new_fields`.
 @db.Kind(name: 'Publisher', idType: db.IdType.String)
-class Publisher extends db.ExpandoModel<String> {
-  /// The associated domain name of the publisher.
-  String get publisherId => id!;
+class Publisher extends db.ExpandoModel<String> {}
 
-  /// Markdown formatted description of the publisher.
-  ///
-  /// Limited to 64 KB in length.
-  @db.StringProperty(indexed: false)
-  String? description;
-
-  @db.StringProperty(indexed: false)
-  String? websiteUrl;
-
-  /// The email address which other users can use to contact the publisher.
-  ///
-  /// This may be `null` if the publisher [isAbandoned] and the [Publisher]
-  /// entity is retained for audit purposes.
-  @db.StringProperty(indexed: false)
-  String? contactEmail;
-
-  @db.DateTimeProperty(required: true)
-  DateTime? created;
-
-  @db.DateTimeProperty(required: true)
-  DateTime? updated;
-
-  /// [isAbandoned] is set when a [Publisher] is abandoned (all of its members left).
-  /// When this happens possible user-data such as [contactEmail] are purged.
-  ///
-  /// However, we retain the [Publisher] entity if and only if their members have
-  /// uploaded packages or appears in the history by other means. This is to
-  /// ensure that we can see:
-  /// (A) who uploaded a package, and,
-  /// (B) who granted the permissions that allowed said package to be uploaded.
-  @db.BoolProperty(required: true)
-  bool isAbandoned = false;
-
-  /// `true` if publisher was moderated (pending moderation or deletion).
-  @db.BoolProperty(required: true)
-  bool isModerated = false;
-
-  /// The timestamp when the publisher was moderated.
-  @db.DateTimeProperty()
-  DateTime? moderatedAt;
-
-  Publisher();
-
-  /// Whether the publisher has a displayable description.
-  bool get hasDescription => description != null && description!.isNotEmpty;
-
-  /// Whether the publisher has a displayable contact email.
-  bool get hasContactEmail => contactEmail != null && contactEmail!.isNotEmpty;
-
-  /// Whether we should not list the publisher page in sitemap or promote it in search engines.
-  bool get isUnlisted => isAbandoned || isModerated;
-  bool get isVisible => !isUnlisted;
-
-  PublisherStatus get status {
-    if (isModerated) {
-      return PublisherStatus.moderated;
-    } else if (isAbandoned) {
-      return PublisherStatus.abandoned;
-    } else {
-      return PublisherStatus.active;
-    }
-  }
-}
-
-/// Values for [PublisherMember.role]
+/// Values for the role of a publisher member.
 abstract class PublisherMemberRole {
   /// Administrator of the publisher.
   static const String admin = 'admin';
@@ -90,29 +27,12 @@ abstract class PublisherMemberRole {
   static const values = <String>[admin];
 }
 
-/// Stores the membership information of a single user.
+/// Legacy Datastore entity, no longer written or read.
+///
+/// TODO: remove after the Datastore entities have been deleted by
+/// `backfill_new_fields`.
 @db.Kind(name: 'PublisherMember', idType: db.IdType.String)
-class PublisherMember extends db.ExpandoModel<String> {
-  /// The key of the publisher.
-  db.Key get publisherKey => parentKey!;
-
-  /// The associated domain name of the publisher.
-  String get publisherId => publisherKey.id! as String;
-
-  /// The userId of the member.
-  @db.StringProperty(required: true)
-  String? userId;
-
-  @db.DateTimeProperty(required: true)
-  DateTime? created;
-
-  @db.DateTimeProperty(required: true)
-  DateTime? updated;
-
-  /// One of [PublisherMemberRole].
-  @db.StringProperty(required: true)
-  String? role;
-}
+class PublisherMember extends db.ExpandoModel<String> {}
 
 @JsonSerializable()
 class PublisherPage {

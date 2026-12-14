@@ -6,7 +6,6 @@ import 'package:logging/logging.dart';
 import 'package:pub_dev/account/like_backend.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
-import 'package:pub_dev/package/backend.dart';
 import 'package:typed_sql/typed_sql.dart';
 
 final _logger = Logger('adjust_like_counts');
@@ -14,9 +13,9 @@ final _logger = Logger('adjust_like_counts');
 /// Updates the like count of packages, fixing eventual consistency issues.
 ///
 /// SQL is the source of truth: the likes count of a package is recalculated
-/// from the `package_likes` rows, and the Datastore copy follows it.
+/// from the `package_likes` rows.
 ///
-/// Both comparisons are done in bulk, and only the mismatching packages are
+/// The comparison is done in bulk, and only the mismatching packages are
 /// updated individually.
 ///
 /// Return the number of packages that were updated.
@@ -47,11 +46,5 @@ Future<int> updatePackageLikes() async {
     }
   }
 
-  // The Datastore copy is compared to the recalculated counts.
-  await for (final p in packageBackend.datastoreAllPackages()) {
-    if (!stored.containsKey(p.name)) continue;
-    if (p.likes == (counted[p.name] ?? 0)) continue;
-    await likeBackend.syncPackageEntity(p.name!);
-  }
   return updatedCount;
 }

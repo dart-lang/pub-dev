@@ -25,6 +25,7 @@ import 'package:retry/retry.dart';
 
 import '../../publisher/backend.dart';
 import '../../service/download_counts/backend.dart';
+import '../../service/platforms/models.dart';
 import '../../service/topics/models.dart';
 import '../../shared/redis_cache.dart';
 import '../../shared/utils.dart';
@@ -381,7 +382,7 @@ class SearchBackend {
     return PackageDocument(
       package: pv.package,
       version: pv.version,
-      tags: tags.toList(),
+      tags: tags.where(registeredPlatforms.isIndexedTag).toList(),
       description: compactDescription(descriptionAndTopics),
       created: p.createdAt,
       updated: p.lastVersionPublishedAt,

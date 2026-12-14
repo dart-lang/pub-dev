@@ -19,34 +19,15 @@ import 'package:pub_dev/tool/test_profile/models.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
 
-import '../database/like_sql_utils.dart';
 import '../database/package_sql_utils.dart';
-import '../database/publisher_sql_utils.dart';
 import '../shared/test_services.dart';
 
 void main() {
-  Future<void> _corruptAndFix() async {
-    // Using Datastore entities, as the SQL mirror may be missing on purpose.
-    final users = await dbService.query<User>().run().toList();
-    final admin = users.singleWhere((u) => u.email == 'admin@pub.dev');
-    final user = users.singleWhere((u) => u.email == 'user@pub.dev');
-    await dbService.withTransaction((tx) async {
-      final oauth = await tx.lookupValue<OAuthUserID>(
-        dbService.emptyKey.append(OAuthUserID, id: admin.oauthUserId),
-      );
-      final u = await tx.lookupValue<User>(
-        dbService.emptyKey.append(User, id: admin.userId),
-      );
-      u.oauthUserId = user.oauthUserId;
-      tx.queueMutations(inserts: [u], deletes: [oauth.key]);
-      await tx.commit();
-    });
-    final merger = UserMerger(
-      db: dbService,
-      concurrency: 2,
-      omitEmailCheck: true,
-    );
-    await merger.fixAll();
+  Future<void> _mergeAdminIntoUser() async {
+    final admin = await accountBackend.lookupUserByEmail('admin@pub.dev');
+    final user = await accountBackend.lookupUserByEmail('user@pub.dev');
+    final merger = UserMerger(concurrency: 2);
+    await merger.mergeUser(admin.userId, user.userId);
   }
 
   testWithProfile(
@@ -54,36 +35,19 @@ void main() {
     fn: () async {
       final admin = await accountBackend.lookupUserByEmail('admin@pub.dev');
       final user = await accountBackend.lookupUserByEmail('user@pub.dev');
-      final pkg1 = (await packageBackend.lookupPackage('oxygen'))!;
-      expect(pkg1.uploaders, [admin.userId]);
+      final pkg1 = (await packageBackend.lookupPackageRow('oxygen'))!;
+      expect((await packageUploaders(pkg1.name)), [admin.userId]);
 
-      await _corruptAndFix();
+      await _mergeAdminIntoUser();
 
-      final pkg = (await packageBackend.lookupPackage('oxygen'))!;
-      expect(pkg.uploaders, [user.userId]);
+      final pkg = (await packageBackend.lookupPackageRow('oxygen'))!;
+      expect((await packageUploaders(pkg.name)), [user.userId]);
 
       final pv = (await packageBackend.lookupPackageVersion(
-        pkg.name!,
-        pkg.latestVersion!,
+        pkg.name,
+        pkg.latestVersion,
       ))!;
       expect(pv.uploader, user.userId);
-      await expectPackageInSqlMatchesDatastore('oxygen');
-    },
-  );
-
-  testWithProfile(
-    'packages and versions when the target user is missing from SQL',
-    fn: () async {
-      final user = await accountBackend.lookupUserByEmail('user@pub.dev');
-      await primaryDatabase.withRetry(
-        (db) => db.users.delete(user.userId).execute(),
-      );
-
-      await _corruptAndFix();
-
-      final pkg = (await packageBackend.lookupPackage('oxygen'))!;
-      expect(pkg.uploaders, [user.userId]);
-      await expectPackageInSqlMatchesDatastore('oxygen');
     },
   );
 
@@ -111,7 +75,7 @@ void main() {
         expires: clock.now(),
       );
 
-      await _corruptAndFix();
+      await _mergeAdminIntoUser();
 
       final target = await primaryDatabase.withRetry(
         (db) => db.userSessions.byKey('target').fetch(),
@@ -154,7 +118,7 @@ void main() {
       );
       await dbService.commit(inserts: [target1, target2, controlConsent]);
 
-      await _corruptAndFix();
+      await _mergeAdminIntoUser();
       // the merge migrates only the affected entities
       await consentBackend.migrateFromDatastore(minAge: Duration.zero);
 
@@ -185,7 +149,7 @@ void main() {
       users: [TestUser(email: 'user@pub.dev', likes: [])],
     ),
     fn: () async {
-      await _corruptAndFix();
+      await _mergeAdminIntoUser();
 
       expect(await publisherBackend.getAdminMemberEmails('example.com'), [
         'user@pub.dev',
@@ -193,8 +157,6 @@ void main() {
       expect(await publisherBackend.getAdminMemberEmails('verified.com'), [
         'control@pub.dev',
       ]);
-      await expectPublisherInSqlMatchesDatastore('example.com');
-      await expectPublisherInSqlMatchesDatastore('verified.com');
     },
   );
 
@@ -212,7 +174,7 @@ void main() {
       );
       expect(await likeBackend.listPackageLikes(user.userId), isEmpty);
 
-      await _corruptAndFix();
+      await _mergeAdminIntoUser();
 
       expect(await likeBackend.listPackageLikes(admin.userId), isEmpty);
       expect(
@@ -221,7 +183,6 @@ void main() {
         )).map((e) => e.package).toList(),
         ['oxygen'],
       );
-      await expectLikesInSqlMatchDatastore();
     },
   );
 
@@ -232,9 +193,9 @@ void main() {
       final admin = await accountBackend.lookupUserByEmail('admin@pub.dev');
       await likeBackend.likePackage(user.userId, 'oxygen');
       await likeBackend.likePackage(admin.userId, 'oxygen');
-      expect((await packageBackend.lookupPackage('oxygen'))!.likes, 2);
+      expect((await packageBackend.lookupLikesCount('oxygen')), 2);
 
-      await _corruptAndFix();
+      await _mergeAdminIntoUser();
 
       expect(await likeBackend.listPackageLikes(admin.userId), isEmpty);
       expect(
@@ -243,8 +204,36 @@ void main() {
         )).map((e) => e.package).toList(),
         ['oxygen'],
       );
-      expect((await packageBackend.lookupPackage('oxygen'))!.likes, 1);
-      await expectLikesInSqlMatchDatastore();
+      expect((await packageBackend.lookupLikesCount('oxygen')), 1);
+    },
+  );
+
+  testWithProfile(
+    'package tombstone',
+    fn: () async {
+      final user = await accountBackend.lookupUserByEmail('user@pub.dev');
+      final admin = await accountBackend.lookupUserByEmail('admin@pub.dev');
+      await packageBackend.insertPackageTombstone(
+        name: 'removed_pkg',
+        moderatedAt: DateTime(2026, 1, 1),
+        publisherId: null,
+        uploaders: [admin.userId, user.userId],
+        versions: ['1.0.0'],
+      );
+      await packageBackend.insertPackageTombstone(
+        name: 'removed_pkg2',
+        moderatedAt: DateTime(2026, 1, 1),
+        publisherId: null,
+        uploaders: [admin.userId],
+        versions: ['1.0.0'],
+      );
+
+      await _mergeAdminIntoUser();
+
+      final t1 = await packageBackend.lookupPackageTombstone('removed_pkg');
+      expect(t1!.uploaders, [user.userId]);
+      final t2 = await packageBackend.lookupPackageTombstone('removed_pkg2');
+      expect(t2!.uploaders, [user.userId]);
     },
   );
 
@@ -253,7 +242,7 @@ void main() {
     fn: () async {
       final user = await accountBackend.lookupUserByEmail('user@pub.dev');
       final admin = await accountBackend.lookupUserByEmail('admin@pub.dev');
-      await _corruptAndFix();
+      await _mergeAdminIntoUser();
       final adminRecords = await auditBackend.listRecordsForUserId(
         admin.userId,
       );

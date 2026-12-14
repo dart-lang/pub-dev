@@ -9,13 +9,15 @@ import 'package:pub_dev/fake/backend/fake_email_sender.dart';
 import 'package:pub_dev/service/email/backend.dart';
 import 'package:pub_dev/service/email/email_templates.dart';
 import 'package:pub_dev/service/email/models.dart';
-import 'package:pub_dev/shared/datastore.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
 
 import '../../shared/test_services.dart';
 
-OutgoingEmail _testEmail() => emailBackend.prepareEntity(
+Future<String> _enqueue(EmailMessage msg) =>
+    primaryDatabase.transactWithRetry((db) => emailBackend.enqueue(db, msg));
+
+Future<String> _enqueueTestEmail() => _enqueue(
   createInviteEmail(
     invitedEmail: 'recipient@pub.dev',
     subject: 'subject',
@@ -30,7 +32,7 @@ void main() {
       'one immediate success + one success on second attempt',
       fn: () async {
         fakeEmailSender.failNextMessageCount = 1;
-        final entry = emailBackend.prepareEntity(
+        final entry = await _enqueue(
           EmailMessage(
             EmailAddress('from@pub.dev'),
             [EmailAddress('to1@pub.dev'), EmailAddress('to2@pub.dev')],
@@ -38,8 +40,6 @@ void main() {
             'body',
           ),
         );
-        await dbService.commit(inserts: [entry]);
-        await emailBackend.migrateToSql(entry);
         await emailBackend.trySendOutgoingEmail(entry);
         expect(fakeEmailSender.sentMessages, hasLength(1));
         final email = fakeEmailSender.sentMessages.single;
@@ -69,7 +69,7 @@ void main() {
       'only failed attempts',
       fn: () async {
         fakeEmailSender.failNextMessageCount = outgoingEmailMaxAttempts;
-        final entry = emailBackend.prepareEntity(
+        await _enqueue(
           EmailMessage(
             EmailAddress('from@pub.dev'),
             [EmailAddress('to@pub.dev')],
@@ -77,8 +77,6 @@ void main() {
             'body',
           ),
         );
-        await dbService.commit(inserts: [entry]);
-        await emailBackend.migrateToSql(entry);
 
         for (var i = 0; i < outgoingEmailMaxAttempts; i++) {
           await withClock(
@@ -105,7 +103,7 @@ void main() {
     testWithProfile(
       'pending claim prevents sending',
       fn: () async {
-        final entry = emailBackend.prepareEntity(
+        final entry = await _enqueue(
           EmailMessage(
             EmailAddress('from@pub.dev'),
             [EmailAddress('to1@pub.dev'), EmailAddress('to2@pub.dev')],
@@ -113,9 +111,6 @@ void main() {
             'body',
           ),
         );
-        expect(entry.recipientEmails?.toSet(), {'to1@pub.dev', 'to2@pub.dev'});
-        await dbService.commit(inserts: [entry]);
-        await emailBackend.migrateToSql(entry);
 
         fakeEmailSender.failNextMessageCount = 1;
         await withClock(
@@ -124,7 +119,7 @@ void main() {
             expect(await emailBackend.trySendAllOutgoingEmails(), 1);
             expect(await emailBackend.deleteDeadOutgoingEmails(), 0);
             final pending = await primaryDatabase.withRetry(
-              (db) => db.outgoingEmails.byKey(entry.uuid).fetch(),
+              (db) => db.outgoingEmails.byKey(entry).fetch(),
             );
             expect(pending, isNotNull);
             expect(pending!.recipientEmailsJson.value as List, hasLength(1));
@@ -137,7 +132,7 @@ void main() {
           () async {
             await primaryDatabase.withRetry(
               (db) => db.outgoingEmails
-                  .byKey(entry.uuid)
+                  .byKey(entry)
                   .update((_, set) => set(claimId: 'claim-uuid'.asExpr))
                   .execute(),
             );
@@ -162,15 +157,13 @@ void main() {
     testWithProfile(
       'trySendOutgoingEmail deletes the SQL row on success',
       fn: () async {
-        final email = _testEmail();
-        await dbService.commit(inserts: [email]);
-        await emailBackend.migrateToSql(email);
+        final email = await _enqueueTestEmail();
 
         final sent = await emailBackend.trySendOutgoingEmail(email);
         expect(sent, 1);
 
         final row = await primaryDatabase.withRetry(
-          (db) => db.outgoingEmails.byKey(email.uuid).fetch(),
+          (db) => db.outgoingEmails.byKey(email).fetch(),
         );
         expect(row, isNull);
       },
@@ -180,33 +173,37 @@ void main() {
       'trySendOutgoingEmail updates the SQL row after a failed attempt',
       fn: () async {
         fakeEmailSender.failNextMessageCount = 1;
-        final email = _testEmail();
-        await dbService.commit(inserts: [email]);
-        await emailBackend.migrateToSql(email);
+        final email = await _enqueueTestEmail();
 
         final sent = await emailBackend.trySendOutgoingEmail(email);
         expect(sent, 0);
 
         final row = await primaryDatabase.withRetry(
-          (db) => db.outgoingEmails.byKey(email.uuid).fetch(),
+          (db) => db.outgoingEmails.byKey(email).fetch(),
         );
         expect(row, isNotNull);
         expect(row!.attempts, 1);
         expect(row.claimId, isNull);
-        expect(row.fromEmail, email.fromEmail);
+        expect(row.fromEmail, 'invites@pub.dev');
       },
     );
 
     testWithProfile(
       'deleteDeadOutgoingEmails removes dead rows in bulk',
       fn: () async {
-        final email = _testEmail()..attempts = outgoingEmailMaxAttempts;
-        await dbService.commit(inserts: [email]);
-        await emailBackend.migrateToSql(email);
+        final email = await _enqueueTestEmail();
+        await primaryDatabase.withRetry(
+          (db) => db.outgoingEmails
+              .byKey(email)
+              .update(
+                (_, set) => set(attempts: outgoingEmailMaxAttempts.asExpr),
+              )
+              .execute(),
+        );
 
         expect(
           await primaryDatabase.withRetry(
-            (db) => db.outgoingEmails.byKey(email.uuid).fetch(),
+            (db) => db.outgoingEmails.byKey(email).fetch(),
           ),
           isNotNull,
         );
@@ -215,7 +212,7 @@ void main() {
 
         expect(
           await primaryDatabase.withRetry(
-            (db) => db.outgoingEmails.byKey(email.uuid).fetch(),
+            (db) => db.outgoingEmails.byKey(email).fetch(),
           ),
           isNull,
         );
@@ -225,51 +222,33 @@ void main() {
     testWithProfile(
       'deleteDeadOutgoingEmails removes rows with an expired claim',
       fn: () async {
-        final email = _testEmail()
-          ..claimId = 'claim'
-          ..lastAttempted = clock.now().toUtc().subtract(
-            outgoingEmailClaimExpiration + Duration(minutes: 1),
-          );
-        await dbService.commit(inserts: [email]);
-        await emailBackend.migrateToSql(email);
+        final email = await _enqueueTestEmail();
+        await primaryDatabase.withRetry(
+          (db) => db.outgoingEmails
+              .byKey(email)
+              .update(
+                (_, set) => set(
+                  claimId: 'claim'.asExpr,
+                  lastAttemptedAt: clock
+                      .now()
+                      .toUtc()
+                      .subtract(
+                        outgoingEmailClaimExpiration + Duration(minutes: 1),
+                      )
+                      .asExpr,
+                ),
+              )
+              .execute(),
+        );
 
         await emailBackend.deleteDeadOutgoingEmails();
 
         expect(
           await primaryDatabase.withRetry(
-            (db) => db.outgoingEmails.byKey(email.uuid).fetch(),
+            (db) => db.outgoingEmails.byKey(email).fetch(),
           ),
           isNull,
         );
-      },
-    );
-
-    testWithProfile(
-      'migrateFromDatastore migrates rows and deletes the Datastore entity',
-      fn: () async {
-        final email = _testEmail();
-        await dbService.commit(inserts: [email]);
-
-        expect(
-          await primaryDatabase.withRetry(
-            (db) => db.outgoingEmails.byKey(email.uuid).fetch(),
-          ),
-          isNull,
-        );
-
-        final count = await withClock(
-          Clock.fixed(clock.now().add(Duration(minutes: 5))),
-          () => emailBackend.migrateFromDatastore(),
-        );
-        expect(count, greaterThanOrEqualTo(1));
-
-        expect(
-          await primaryDatabase.withRetry(
-            (db) => db.outgoingEmails.byKey(email.uuid).fetch(),
-          ),
-          isNotNull,
-        );
-        expect(await dbService.lookupOrNull<OutgoingEmail>(email.key), isNull);
       },
     );
   });

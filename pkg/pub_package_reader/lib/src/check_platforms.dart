@@ -6,17 +6,10 @@ import 'package:yaml/yaml.dart';
 
 import '../pub_package_reader.dart' show ArchiveIssue;
 
-final _supportedKeys = <String>{
-  'android',
-  'ios',
-  'linux',
-  'macos',
-  'web',
-  'windows',
-};
+final _validPlatformKeyRegExp = RegExp(r'^[a-z][a-z0-9_-]*$');
 
 /// Checks when the pubspec has platforms specified:
-/// - only supported platform keys are present
+/// - only valid platform keys matching `^[a-z][a-z0-9_-]*$` are present
 /// - no platform-specific configuration is present
 Iterable<ArchiveIssue> checkPlatforms(String pubspecContent) sync* {
   final map = loadYaml(pubspecContent);
@@ -27,7 +20,7 @@ Iterable<ArchiveIssue> checkPlatforms(String pubspecContent) sync* {
   if (platforms == null) return;
   if (platforms is Map) {
     for (final key in platforms.keys) {
-      if (!_supportedKeys.contains(key)) {
+      if (key is! String || !_validPlatformKeyRegExp.hasMatch(key)) {
         yield ArchiveIssue('Unsupported platform key: `$key`.');
       }
 

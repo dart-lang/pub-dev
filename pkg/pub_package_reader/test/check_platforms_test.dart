@@ -44,12 +44,49 @@ void _platforms() {
     expect(_check({'platforms': []}), ['Unsupported platforms value: `[]`.']);
   });
 
-  test('unexpected platform key', () {
+  test('valid out-of-tree platform keys', () {
     expect(
       _check({
-        'platforms': {'c64': null},
+        'platforms': {
+          'c64': null,
+          'tizen': null,
+          'webos': {},
+          'harmony_os': null,
+          'foo-2': null,
+        },
       }),
-      ['Unsupported platform key: `c64`.'],
+      isEmpty,
+    );
+  });
+
+  test('invalid out-of-tree platform config value', () {
+    expect(
+      _check({
+        'platforms': {'tizen': true},
+      }),
+      ['Unsupported platform config for `tizen`: `true`.'],
+    );
+  });
+
+  test('malformed platform keys', () {
+    for (final key in ['Android', '123', '-foo', '_foo', 'foo.bar', '']) {
+      expect(
+        _check({
+          'platforms': {key: null},
+        }),
+        ['Unsupported platform key: `$key`.'],
+        reason: key,
+      );
+    }
+    expect(
+      checkPlatforms(
+        'name: example\n'
+        'environment:\n'
+        '  sdk: ">=2.14.0 <3.0.0"\n'
+        'platforms:\n'
+        '  123:\n',
+      ).map((e) => e.message).toList(),
+      ['Unsupported platform key: `123`.'],
     );
   });
 }

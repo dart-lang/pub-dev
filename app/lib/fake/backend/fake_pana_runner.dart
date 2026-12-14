@@ -4,6 +4,7 @@
 
 import 'dart:convert';
 
+import 'package:_pub_shared/search/tags.dart';
 import 'package:clock/clock.dart';
 import 'package:crypto/crypto.dart';
 import 'package:pana/pana.dart';
@@ -37,16 +38,19 @@ Future<Summary> fakePanaSummary({
           'runtime:web',
         ].where((p) => hasher(p, max: 5) > 0).toList()
       : <String>[];
-  final platformTags = hasValidSdk
-      ? <String>[
-          'platform:android',
-          'platform:ios',
-          'platform:linux',
-          'platform:macos',
-          'platform:web',
-          'platform:windows',
-        ].where((p) => hasher(p, max: 5) > 0).toList()
-      : <String>[];
+  final declaredPlatforms = _declaredPlatforms(pubspec.asJson);
+  final platformTags = declaredPlatforms != null
+      ? declaredPlatforms.map(PlatformTag.platformTag).toList()
+      : (hasValidSdk
+            ? <String>[
+                'platform:android',
+                'platform:ios',
+                'platform:linux',
+                'platform:macos',
+                'platform:web',
+                'platform:windows',
+              ].where((p) => hasher(p, max: 5) > 0).toList()
+            : <String>[]);
   final licenseSpdx = hasher('license', max: 5) == 0
       ? 'unknown'
       : 'BSD-3-Clause';
@@ -196,4 +200,17 @@ String _renderSimpleSectionSummary({
     '### [$mark] $grantedPoints/$maxPoints points: $title',
     ' * $description',
   ].join('\n\n');
+}
+
+List<String>? _declaredPlatforms(Map<String, dynamic> pubspec) {
+  final flutter = pubspec['flutter'];
+  final plugin = flutter is Map ? flutter['plugin'] : null;
+  final Object? raw = pubspec['platforms'] is Map
+      ? pubspec['platforms']
+      : (plugin is Map ? plugin['platforms'] : null);
+  if (raw is! Map) return null;
+  return [
+    for (final key in raw.keys)
+      if (key is String && isValidPlatformKey(key)) key,
+  ];
 }

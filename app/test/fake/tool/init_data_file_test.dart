@@ -4,13 +4,12 @@
 
 import 'dart:io';
 
-import 'package:gcloud/db.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/fake/server/local_server_state.dart';
 import 'package:pub_dev/fake/tool/init_data_file.dart';
 import 'package:pub_dev/frontend/static_files.dart';
-import 'package:pub_dev/package/models.dart';
+import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/service/services.dart';
 import 'package:pub_dev/shared/versions.dart';
 import 'package:pub_dev/tool/test_profile/models.dart';
@@ -43,18 +42,17 @@ void main() {
           final state2 = LocalServerState(database: db2);
           await state2.loadIfExists(dataFile);
 
-          // Verify datastore has package data.
+          // Verify the database has package data.
           await withFakeServices(
             datastore: state2.datastore,
             storage: state2.storage,
             primaryDatabase: db2,
             fn: () async {
-              final packages = await dbService.query<Package>().run().toList();
-              expect(packages.map((p) => p.name), contains('sample'));
+              final packages = await packageBackend.allPackageNames().toList();
+              expect(packages, contains('sample'));
 
-              final versions = await dbService
-                  .query<PackageVersion>()
-                  .run()
+              final versions = await packageBackend
+                  .allPackageVersions()
                   .toList();
               expect(versions.map((v) => v.package), everyElement('sample'));
             },

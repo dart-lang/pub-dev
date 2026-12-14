@@ -39,7 +39,7 @@ This should generally only be done with PM approval as it skips actual domain ve
     final user = users.single;
 
     // Create the publisher
-    final auditLogRecord = await AuditLogRecord.publisherCreated(
+    final auditLogRecord = await AuditLogEntry.publisherCreated(
       userId: user.userId,
       userEmail: user.email,
       publisherId: publisherId,

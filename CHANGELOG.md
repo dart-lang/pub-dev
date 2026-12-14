@@ -2,6 +2,17 @@ Important changes to data models, configuration, and migrations between each
 AppEngine version, listed here to ease deployment and troubleshooting.
 
 ## Next Release (replace with git tag when deployed)
+ * Note: `OutgoingEmail` Datastore entities are no longer written, read or migrated.
+ * Note: `AuditLogRecord` Datastore entities are no longer written, read or migrated (deleted by `backfill-new-fields`).
+ * Note: `ModeratedPackage` Datastore entities are no longer written, read or migrated, Datastore entities are removed.
+ * Note: `Like` Datastore entities are no longer written, read or migrated, Datastore entries are removed.
+ * Note: `User` and `OAuthUserID` Datastore entities are no longer written, read or migrated.
+ * Note: `PackageVersionInfo` Datastore entities are no longer written, read or migrated, Datastore entries will be deleted.
+ * Note: `Package`, `PackageVersion` and `PackageVersionAsset` Datastore entities are no longer written, read or migrated.
+ * Note: `Package.latestAdvisory` is no longer written or read in Datastore, the value is stored in SQL only.
+ * Note: `SecurityAdvisory` Datastore entities are no longer written or read, entries are removed.
+ * Note: `Publisher` and `PublisherMember` Datastore entities are no longer written, read or migrated; Datastore entries will be deleted in a follow-up release.
+ * Note: `ModerationCase` Datastore entities are no longer written, read or migrated, Datastore entities are deleted.
 
 ## `20261210t124300-all`
  * Bump runtimeVersion to `2026.12.10`.

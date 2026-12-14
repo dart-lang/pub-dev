@@ -2,11 +2,12 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'package:typed_sql/typed_sql.dart';
 import '../../admin/backend.dart';
 import '../../admin/models.dart';
 import '../../database/database.dart';
+import '../../database/schema.dart';
 import '../../package/backend.dart';
-import '../../package/models.dart';
 import '../../scorecard/backend.dart';
 import 'actions.dart';
 
@@ -22,7 +23,7 @@ Note: the action may take a longer time to complete as the public archive bucket
 ''',
   options: {
     'case':
-        'The ModerationCase.caseId that this action is part of (or `none`).',
+        'The caseId of the moderation case that this action is part of (or `none`).',
     'package': 'The package name to be moderated',
     'state':
         'Set moderated state true / false. Returns current state if omitted.',
@@ -41,9 +42,8 @@ Note: the action may take a longer time to complete as the public archive bucket
     final result = await adminMarkPackageVisibility(
       package,
       state: state,
-      whenUpdating: (p, valueToSet) async {
-        p.updateIsModerated(isModerated: valueToSet);
-      },
+      whenUpdating: (db, p, valueToSet) =>
+          packageBackend.updatePackageInTx(db, p, isModerated: valueToSet),
       valueFn: (p) => {
         'isModerated': p.isModerated,
         'moderatedAt': p.moderatedAt?.toIso8601String(),
@@ -73,10 +73,15 @@ Future<Map<String, dynamic>> adminMarkPackageVisibility(
   required String? state,
 
   /// The updates to apply during the transaction.
-  required Future<void> Function(Package v, bool valueToSet) whenUpdating,
+  required Future<void> Function(
+    Database<PrimarySchema> db,
+    PackageRow v,
+    bool valueToSet,
+  )
+  whenUpdating,
 
   /// The debug information to return.
-  required Map Function(Package v) valueFn,
+  required Map Function(PackageRow v) valueFn,
 
   /// Called right after the updated package is stored, before the post-update
   /// triggers.
@@ -97,32 +102,28 @@ Future<Map<String, dynamic>> adminMarkPackageVisibility(
       break;
   }
 
-  final p = await primaryDatabase.withRetry(
-    (db) => packageBackend.lookupPackageDraft(db, package!),
-  );
+  final p = await packageBackend.lookupPackageRow(package!);
   if (p == null) {
-    throw NotFoundException.resource(package!);
+    throw NotFoundException.resource(package);
   }
 
-  Package? p2;
+  PackageRow? p2;
   if (valueToSet != null) {
     p2 = await primaryDatabase.transactWithRetry(serializable: true, (
       db,
     ) async {
-      final pkg = await packageBackend.lookupPackageDraft(db, package!);
+      final pkg = await db.packages.byKey(package).fetch();
       if (pkg == null) {
         throw NotFoundException.resource(package);
       }
-      await whenUpdating(pkg, valueToSet!);
-      await packageBackend.writePackageDraft(db, pkg);
-      return pkg;
+      await whenUpdating(db, pkg, valueToSet!);
+      return (await db.packages.byKey(package).fetch())!;
     });
-    await packageBackend.mirrorPackageToDatastore(package!);
     await afterUpdate?.call(valueToSet);
 
     await triggerPackagePostUpdates(package, exportForceDelete: true).future;
 
-    await purgeScorecardData(package, p2!.latestVersion!, isLatest: true);
+    await purgeScorecardData(package, p2!.latestVersion, isLatest: true);
   }
 
   return {

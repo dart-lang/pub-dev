@@ -7,15 +7,14 @@ import 'package:_pub_shared/data/admin_api.dart';
 import 'package:_pub_shared/data/publisher_api.dart';
 import 'package:clock/clock.dart';
 import 'package:pub_dev/admin/backend.dart';
-import 'package:pub_dev/admin/models.dart';
+import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/publisher/backend.dart';
 import 'package:pub_dev/search/backend.dart';
-import 'package:pub_dev/shared/datastore.dart';
 import 'package:test/test.dart';
 
-import '../database/publisher_sql_utils.dart';
+import '../database/package_sql_utils.dart';
 import '../frontend/handlers/_utils.dart';
 import '../package/backend_test_utils.dart';
 import '../shared/handlers_test_utils.dart';
@@ -24,7 +23,7 @@ import '../shared/test_services.dart';
 
 void main() {
   group('Moderate Publisher', () {
-    Future<ModerationCase> _report(String publisherId) async {
+    Future<ModerationCaseRow> _report(String publisherId) async {
       await withRetryPubApiClient((client) async {
         await client.postReport(
           ReportForm(
@@ -34,8 +33,10 @@ void main() {
           ),
         );
       });
-      final list = await dbService.query<ModerationCase>().run().toList();
-      return list.reduce((a, b) => a.opened.isAfter(b.opened) ? a : b);
+      final list = (await adminBackend.fetchModerationCasesWithLogs()).map(
+        (e) => e.$1,
+      );
+      return list.reduce((a, b) => a.openedAt.isAfter(b.openedAt) ? a : b);
     }
 
     Future<AdminInvokeActionResponse> _moderate(
@@ -79,7 +80,6 @@ void main() {
         });
         final p2 = await publisherBackend.lookupPublisher('example.com');
         expect(p2!.isModerated, isTrue);
-        await expectPublisherInSqlMatchesDatastore('example.com');
 
         final r3 = await _moderate(
           'example.com',
@@ -93,7 +93,6 @@ void main() {
         });
         final p3 = await publisherBackend.lookupPublisher('example.com');
         expect(p3!.isModerated, isFalse);
-        await expectPublisherInSqlMatchesDatastore('example.com');
       },
     );
 
@@ -242,17 +241,16 @@ void main() {
           await publisherBackend.listPublisherMembers('example.com'),
           isEmpty,
         );
-        await expectPublisherInSqlMatchesDatastore('example.com');
 
         // publisher package has no publisher or uploader
-        final pkg = await packageBackend.lookupPackage('neon');
+        final pkg = await packageBackend.lookupPackageRow('neon');
         expect(pkg!.publisherId, isNull);
-        expect(pkg.uploaders, isEmpty);
+        expect((await packageUploaders(pkg.name)), isEmpty);
 
         // other packages are not affected
-        final other = await packageBackend.lookupPackage('oxygen');
+        final other = await packageBackend.lookupPackageRow('oxygen');
         expect(other!.isDiscontinued, false);
-        expect(other.uploaders, isNotEmpty);
+        expect((await packageUploaders(other.name)), isNotEmpty);
       },
     );
   });
