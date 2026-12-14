@@ -366,5 +366,64 @@ void main() {
         ),
       );
     });
+
+    test('escapes interpolated HTML and href attributes', () {
+      final message = createPackageUploadedEmail(
+        packageName: 'pkg_foo',
+        packageVersion: '1.0.0',
+        displayId: 'user<b>@example.com',
+        authorizedUploaders: [EmailAddress('uploader@example.com')],
+        uploadMessages: ['Note: <tag> & "quoted"'],
+        githubRepository: 'dart-lang/browser_launcher',
+        githubRef: 'refs/heads/a&b',
+      );
+      expect(message.bodyHtml, contains('user&lt;b&gt;@example.com'));
+      expect(
+        message.bodyHtml,
+        contains('<p>Note: &lt;tag&gt; &amp; "quoted"</p>'),
+      );
+      expect(
+        message.bodyHtml,
+        contains(
+          '<a href="https://github.com/dart-lang/browser_launcher/tree/a&amp;b">',
+        ),
+      );
+    });
+  });
+
+  group('Default bodyHtml escaping', () {
+    test('escapes HTML markup in default bodyHtml and preserves URLs', () {
+      final message = EmailMessage(
+        EmailAddress('noreply@pub.dev'),
+        [EmailAddress('recipient@example.com')],
+        'Subject',
+        'Hello <a href="https://example.com">click</a> & "quote"\n'
+            'See https://pub.dev/consent?id=abc',
+      );
+      expect(
+        message.bodyText,
+        'Hello <a href="https://example.com">click</a> & "quote"\n'
+        'See https://pub.dev/consent?id=abc',
+      );
+      expect(
+        message.bodyHtml,
+        'Hello &lt;a href="https://example.com"&gt;click&lt;/a&gt; &amp; "quote"<br/>'
+        'See https://pub.dev/consent?id=abc',
+      );
+    });
+
+    test('createReportPageAdminEmail escapes report body in bodyHtml', () {
+      final message = createReportPageAdminEmail(
+        caseId: '20261214-000000000000',
+        kindLabel: 'content policy violation',
+        userEmail: 'reporter@example.com',
+        bodyText: 'Message:\n<img src="https://example.com/x"> & <b>bold</b>',
+      );
+      expect(
+        message.bodyHtml,
+        'Message:<br/>'
+        '&lt;img src="https://example.com/x"&gt; &amp; &lt;b&gt;bold&lt;/b&gt;',
+      );
+    });
   });
 }
