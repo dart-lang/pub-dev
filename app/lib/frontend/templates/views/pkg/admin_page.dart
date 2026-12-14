@@ -589,7 +589,8 @@ d.Node _deletionRequestFormNode({
           label:
               'I understand that deleted package names and version numbers are '
               'permanently blocked and cannot be reused, and that other '
-              'administrators of this package will be notified.',
+              'administrators of this package will be copied on the request '
+              'email.',
           checked: false,
         ),
       ),

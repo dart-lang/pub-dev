@@ -275,12 +275,12 @@ class _PkgAdminWidget {
       final packageName = pageData.pkgData!.package;
       final confirmText = versions == null
           ? 'Submit a deletion request for the entire package "$packageName"? '
-                'This will email support@pub.dev and notify all other '
+                'This will email support@pub.dev and copy all other '
                 'administrators of the package.'
           : 'Submit a deletion request for ${versions.length} '
                 '${versions.length == 1 ? 'version' : 'versions'} of '
                 '"$packageName" (${versions.join(', ')})? This will email '
-                'support@pub.dev and notify all other administrators of the '
+                'support@pub.dev and copy all other administrators of the '
                 'package.';
       final confirmed = await modalConfirm(
         HTMLParagraphElement()..textContent = confirmText,

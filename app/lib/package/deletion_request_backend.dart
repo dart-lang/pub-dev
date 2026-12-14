@@ -18,7 +18,6 @@ import '../database/database.dart';
 import '../database/schema.dart';
 import '../scorecard/backend.dart';
 import '../service/download_counts/backend.dart';
-import '../service/email/backend.dart';
 import '../service/email/email_sender.dart';
 import '../service/email/email_templates.dart';
 import '../shared/exceptions.dart';
@@ -295,16 +294,12 @@ final class PackageDeletionRequestBackend {
     final categoryLabel =
         api.PackageDeletionReasonCategory.labels[req.reasonCategory] ??
         req.reasonCategory;
-    late final List<String> otherAdminEmails;
     try {
-      final allAdminEmails = await packageBackend
-          .listAdminNotificationEmailsForPackage(pkg.name, pkg.publisherId);
-      otherAdminEmails =
-          allAdminEmails
-              .where((e) => e.toLowerCase() != userEmail!.toLowerCase())
-              .toSet()
-              .toList()
-            ..sort();
+      final otherAdminEmails = await _listOtherAdminEmails(
+        pkg.name,
+        pkg.publisherId,
+        excludeEmail: userEmail!,
+      );
 
       final downloads30Days = downloadCountsBackend.lookup30DaysTotalCounts(
         pkg.name,
@@ -312,7 +307,7 @@ final class PackageDeletionRequestBackend {
       final supportBody = _buildSupportEmailBody(
         request: req,
         package: pkg,
-        requesterEmail: userEmail!,
+        requesterEmail: userEmail,
         categoryLabel: categoryLabel,
         reason: reason,
         visibleByVersion: created.visibleByVersion,
@@ -324,7 +319,10 @@ final class PackageDeletionRequestBackend {
         createPackageDeletionRequestSupportEmail(
           requestId: req.id,
           packageName: pkg.name,
-          requesterEmail: userEmail,
+          ccRecipients: [
+            EmailAddress(userEmail),
+            for (final email in otherAdminEmails) EmailAddress(email),
+          ],
           bodyText: supportBody,
         ),
       );
@@ -337,30 +335,6 @@ final class PackageDeletionRequestBackend {
       );
       await _rollbackUnsentRequest(req.id, created.auditRecordId);
       rethrow;
-    }
-
-    if (otherAdminEmails.isNotEmpty) {
-      try {
-        final notice = createPackageDeletionRequestAdminNoticeEmail(
-          requestId: req.id,
-          packageName: pkg.name,
-          versions: req.versions,
-          requesterEmail: userEmail,
-          reasonCategoryLabel: categoryLabel,
-          otherAdmins: otherAdminEmails.map(EmailAddress.new).toList(),
-        );
-        final emailId = await primaryDatabase.transactWithRetry(
-          (db) => emailBackend.enqueue(db, notice),
-        );
-        await emailBackend.trySendOutgoingEmail(emailId);
-      } catch (e, st) {
-        _logger.warning(
-          'Failed to enqueue/send co-admin notice for deletion request '
-          '${req.id} (${pkg.name}).',
-          e,
-          st,
-        );
-      }
     }
 
     return _toApiInfo(req);
@@ -385,7 +359,7 @@ final class PackageDeletionRequestBackend {
     final authenticatedUser = await requireAuthenticatedWebUser();
     final user = authenticatedUser.user;
 
-    final updated = await primaryDatabase.transactWithRetry(
+    final outcome = await primaryDatabase.transactWithRetry(
       serializable: true,
       (db) async {
         final pkg = await db.packages.byKey(packageName).fetch();
@@ -437,13 +411,22 @@ final class PackageDeletionRequestBackend {
           ),
         );
 
-        return (await db.packageDeletionRequests.byKey(requestId).fetch())!;
+        return (
+          request: (await db.packageDeletionRequests.byKey(requestId).fetch())!,
+          publisherId: pkg.publisherId,
+        );
       },
     );
 
+    final updated = outcome.request;
     final userEmail = user.email;
     if (userEmail != null && isValidEmail(userEmail)) {
       try {
+        final otherAdminEmails = await _listOtherAdminEmails(
+          updated.package,
+          outcome.publisherId,
+          excludeEmail: userEmail,
+        );
         await emailSender.sendMessage(
           createPackageDeletionRequestWithdrawnEmail(
             messageId: createUuid(),
@@ -451,6 +434,10 @@ final class PackageDeletionRequestBackend {
             packageName: updated.package,
             versions: updated.versions,
             withdrawnByEmail: userEmail,
+            ccRecipients: [
+              EmailAddress(userEmail),
+              for (final email in otherAdminEmails) EmailAddress(email),
+            ],
           ),
         );
       } catch (e, st) {
@@ -1078,6 +1065,23 @@ String _windowLabel(DateTime publishedAt, DateTime referenceTime) =>
     ? 'within 48 hours'
     : 'older than 48 hours';
 
+Future<List<String>> _listOtherAdminEmails(
+  String packageName,
+  String? publisherId, {
+  required String excludeEmail,
+}) async {
+  final allAdminEmails = await packageBackend
+      .listAdminNotificationEmailsForPackage(packageName, publisherId);
+  final seen = <String>{excludeEmail.toLowerCase(), 'support@pub.dev'};
+  final otherEmails = <String>[];
+  for (final email in [...allAdminEmails]..sort()) {
+    if (isValidEmail(email) && seen.add(email.toLowerCase())) {
+      otherEmails.add(email);
+    }
+  }
+  return otherEmails;
+}
+
 String _buildSupportEmailBody({
   required PackageDeletionRequest request,
   required PackageRow package,
@@ -1120,7 +1124,7 @@ String _buildSupportEmailBody({
           '(${_windowLabel(package.createdAt, request.createdAt)})',
       ...scopeLines,
       'Requested by: $requesterEmail (authenticated package administrator)',
-      'Other administrators notified: $otherAdminsCount',
+      'Other administrators copied: $otherAdminsCount',
       'Likes: ${package.likesCount}',
       'Downloads (30 days): ${downloads30Days ?? 'unavailable'}',
       'Category: $categoryLabel (${request.reasonCategory})',
@@ -1128,7 +1132,8 @@ String _buildSupportEmailBody({
     'Reason:\n---\n$reason\n---',
     'This request will be reviewed by the pub.dev support team in accordance '
         'with https://pub.dev/policy.',
-    'To withdraw this request, visit $adminUrl',
+    'Any administrator of ${package.name} can review or withdraw this request '
+        'before it is processed:\n$adminUrl',
     '[package-deletion-request]',
   ].join('\n\n');
 }

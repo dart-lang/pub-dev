@@ -234,7 +234,7 @@ void main() {
     );
 
     testWithProfile(
-      'creates request, escapes email HTML, notifies co-admin without reason, and blocks duplicates',
+      'creates request, escapes email HTML, CCs all admins, and blocks duplicates',
       testProfile: TestProfile(
         defaultUser: adminAtPubDevEmail,
         generatedPackages: [
@@ -297,15 +297,17 @@ void main() {
           isNot(contains('secret-marker')),
         );
 
-        // Two emails: support@pub.dev (CC requester) and co-admin notice.
-        expect(fakeEmailSender.sentMessages, hasLength(2));
-        final supportEmail = fakeEmailSender.sentMessages.firstWhere(
-          (m) => m.recipients.any((r) => r.email == 'support@pub.dev'),
-        );
+        // Single email to support@pub.dev CCing all package administrators.
+        expect(fakeEmailSender.sentMessages, hasLength(1));
+        final supportEmail = fakeEmailSender.sentMessages.single;
         expect(supportEmail.from.email, 'noreply@pub.dev');
+        expect(supportEmail.recipients.map((e) => e.email), [
+          'support@pub.dev',
+        ]);
         expect(supportEmail.localMessageId, created.id);
         expect(supportEmail.ccRecipients.map((e) => e.email), [
           adminAtPubDevEmail,
+          userAtPubDevEmail,
         ]);
         expect(supportEmail.replyTos, ['support@pub.dev']);
         expect(supportEmail.subject, contains('shared_pkg'));
@@ -314,7 +316,7 @@ void main() {
         expect(supportEmail.bodyText, isNot(contains('[content-moderation-')));
         expect(
           supportEmail.bodyText,
-          contains('Other administrators notified: 1'),
+          contains('Other administrators copied: 1'),
         );
         expect(
           supportEmail.bodyHtml,
@@ -323,14 +325,6 @@ void main() {
         expect(supportEmail.bodyHtml, contains('&amp;'));
         expect(supportEmail.bodyHtml, isNot(contains('<b>secret-marker</b>')));
         expect(supportEmail.bodyHtml, isNot(contains('<a href=')));
-
-        final noticeEmail = fakeEmailSender.sentMessages.firstWhere(
-          (m) => m.recipients.any((r) => r.email == userAtPubDevEmail),
-        );
-        expect(noticeEmail.recipients.map((e) => e.email), [userAtPubDevEmail]);
-        expect(noticeEmail.bodyText, contains(created.id));
-        expect(noticeEmail.bodyText, contains(adminAtPubDevEmail));
-        expect(noticeEmail.bodyText, isNot(contains('secret-marker')));
 
         // Duplicate pending request is rejected.
         await expectApiException(
@@ -373,7 +367,10 @@ void main() {
         final withdrawEmail = fakeEmailSender.sentMessages.single;
         expect(withdrawEmail.inReplyToLocalMessageId, created.id);
         expect(withdrawEmail.recipients.single.email, 'support@pub.dev');
-        expect(withdrawEmail.ccRecipients.single.email, userAtPubDevEmail);
+        expect(withdrawEmail.ccRecipients.map((e) => e.email), [
+          userAtPubDevEmail,
+          adminAtPubDevEmail,
+        ]);
         expect(withdrawEmail.bodyText, contains('[package-deletion-request]'));
 
         // Withdrawing again fails with 409.
