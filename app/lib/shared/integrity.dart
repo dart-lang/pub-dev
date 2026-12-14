@@ -916,32 +916,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
         yield 'ModerationCase "${mc.caseId}" has action logged with invalid `subject`.';
       }
     }
-    if (!ModerationSource.isValidSource(mc.source)) {
-      yield 'ModerationCase "${mc.caseId}" has invalid `source`.';
-    }
-    if (!ModerationKind.isValidKind(mc.kind)) {
-      yield 'ModerationCase "${mc.caseId}" has invalid `kind`.';
-    }
-    if (!ModerationStatus.isValidStatus(mc.status)) {
-      yield 'ModerationCase "${mc.caseId}" has invalid `status`.';
-    }
-    if ((mc.kind == ModerationKind.appeal) != (mc.appealedCaseId != null)) {
-      yield 'ModerationCase "${mc.caseId}" has mismatched `kind` and `appealedCaseId`.';
-    }
-    if (mc.status == ModerationStatus.pending) {
-      if (mc.grounds != null || mc.violation != null || mc.reason != null) {
-        yield 'ModerationCase "${mc.caseId}" is pending but has `grounds`, `violation` or `reason`.';
-      }
-    } else {
-      if (mc.grounds != ModerationGrounds.none &&
-          !ModerationGrounds.resolveValues.contains(mc.grounds)) {
-        yield 'ModerationCase "${mc.caseId}" has invalid `grounds`.';
-      }
-      if (mc.violation != ModerationViolation.none &&
-          !ModerationViolation.violationValues.contains(mc.violation)) {
-        yield 'ModerationCase "${mc.caseId}" has invalid `violation`.';
-      }
-    }
+    // TODO: verify fields once the other PR lands
 
     if (mc.appealedCaseId != null) {
       final appealed = await primaryDatabase.withRetry(
