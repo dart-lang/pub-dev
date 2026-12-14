@@ -432,10 +432,6 @@ EmailMessage createReportPageAdminEmail({
   );
 }
 
-String _plainTextToEscapedHtml(String bodyText) => const HtmlEscape(
-  HtmlEscapeMode.element,
-).convert(reflowBodyText(bodyText)).replaceAll('\n', '<br/>');
-
 /// Creates the [EmailMessage] sent to `support@pub.dev` (CCing the requester)
 /// when a package administrator submits a deletion request.
 EmailMessage createPackageDeletionRequestSupportEmail({
@@ -449,7 +445,6 @@ EmailMessage createPackageDeletionRequestSupportEmail({
     [EmailAddress('support@pub.dev')],
     'pub.dev package deletion request: $packageName ($requestId)',
     bodyText,
-    bodyHtml: _plainTextToEscapedHtml(bodyText),
     localMessageId: requestId,
     ccRecipients: [EmailAddress(requesterEmail)],
     replyTos: const ['support@pub.dev'],
@@ -493,7 +488,6 @@ ${_footer('deletion request')}
     otherAdmins,
     'Deletion requested for package $packageName',
     bodyText,
-    bodyHtml: _plainTextToEscapedHtml(bodyText),
   );
 }
 
@@ -521,7 +515,6 @@ No deletion action should be taken for this request.
     [EmailAddress('support@pub.dev')],
     'Re: pub.dev package deletion request: $packageName ($requestId)',
     bodyText,
-    bodyHtml: _plainTextToEscapedHtml(bodyText),
     localMessageId: messageId,
     inReplyToLocalMessageId: requestId,
     ccRecipients: [EmailAddress(withdrawnByEmail)],
