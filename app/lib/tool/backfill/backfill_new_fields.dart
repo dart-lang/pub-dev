@@ -42,12 +42,6 @@ Future<void> backfillNewFields() async {
     dbService.query<ModeratedPackage>(),
   );
 
-  _logger.info('Deleting OAuthUserID entities from Datastore...');
-  await dbService.deleteWithQuery<OAuthUserID>(dbService.query<OAuthUserID>());
-
-  _logger.info('Deleting User entities from Datastore...');
-  await dbService.deleteWithQuery<User>(dbService.query<User>());
-
   _logger.info('Deleting PackageVersionInfo entities from Datastore...');
   await dbService.deleteWithQuery<PackageVersionInfo>(
     dbService.query<PackageVersionInfo>(),
