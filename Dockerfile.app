@@ -1,12 +1,3 @@
-# Stage 0: Build signature verifier
-FROM golang:latest AS go-build
-RUN apt-get update && \
-  apt-get upgrade -y && \
-  rm -rf /var/lib/apt/lists/*
-WORKDIR /project
-COPY pkg/signature_verifier /project/pkg/signature_verifier
-RUN cd /project/pkg/signature_verifier && ./build.sh
-
 # Keep version in-sync with .github/workflows/all-test.yml and app/lib/shared/versions.dart
 FROM mirror.gcr.io/library/dart:3.14.1 AS build
 
@@ -39,6 +30,8 @@ RUN ./build.sh
 WORKDIR /project/app
 RUN dart /project/tool/pub_get_offline.dart /project/app
 
+RUN /project/pkg/signature_verifier/build.sh --force
+
 RUN /project/tool/download-sdk-index-jsons.sh
 
 # Generate JIT snapshot. We run it with --help to make it exit.
@@ -65,7 +58,7 @@ COPY --from=build /project/doc /project/doc
 COPY --from=build /project/app/lib/frontend/templates /project/app/lib/frontend/templates
 COPY --from=build /project/app/.dart_tool/pub-search-data /project/app/.dart_tool/pub-search-data
 COPY --from=build /project/.dart_tool/package_config.json /project/.dart_tool/package_config.json
-COPY --from=go-build /project/pkg/signature_verifier/signature_verifier /project/app/signature_verifier
+COPY --from=build /project/pkg/signature_verifier/dist /project/app/dist
 # Put the kernel snapshots at the same place as the source files for Isolate.spawnUri to work transparently.
 COPY --from=build /project/app/search_index.dill /project/app/search_index.dill
 COPY --from=build /project/app/sdk_isolate_index.dill /project/app/sdk_isolate_index.dill
