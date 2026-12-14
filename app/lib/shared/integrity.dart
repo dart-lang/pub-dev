@@ -30,28 +30,12 @@ import '../service/email/email_templates.dart'
 import '../shared/env_config.dart';
 import '../shared/monitoring.dart';
 import 'configuration.dart';
-import 'datastore.dart';
 import 'parallel_foreach.dart';
 import 'storage.dart';
 import 'urls.dart' as urls;
 import 'utils.dart' show canonicalizeVersion, ByteArrayEqualsExt;
 
 final _random = math.Random.secure();
-
-/// Grace period before a missing Datastore -> SQL mirror of an entity
-/// is reported, to avoid
-/// false positives while the entity is still being mirrored.
-///
-/// Note: this is only checked in the Datastore -> SQL direction. A SQL row
-/// without a matching Datastore entity is not reported as a problem, as SQL
-/// may be (or become) the primary store ahead of the Datastore entity being
-/// removed.
-const _sqlMirrorGracePeriod = Duration(days: 1);
-
-extension _SqlMirrorGracePeriodExt on DateTime {
-  bool get isOlderThanSqlMirrorGracePeriod =>
-      isBefore(clock.now().toUtc().subtract(_sqlMirrorGracePeriod));
-}
 
 /// The unmapped/unused fields that we expect to be present on some entities.
 /// The presence of such fields won't be reported as integrity issue, only
@@ -60,30 +44,19 @@ const _allowedUnmappedFields = {'Package.isBlocked'};
 
 @visibleForTesting
 Stream<String> findAllIntegrityProblems() async* {
-  yield* IntegrityChecker(dbService)._findProblems();
-  yield* TarballIntegrityChecker(dbService)._findProblems();
+  yield* IntegrityChecker()._findProblems();
+  yield* TarballIntegrityChecker()._findProblems();
 }
 
 class _BaseIntegrityChecker {
   final Logger _logger;
-  final DatastoreDB _db;
   final int _concurrency;
 
   /// Maps an unmapped field in the form of `<ClassName>.<fieldName>` to an
   /// object identifier (usually the `id` value of the entity).
   final _unmappedFieldsToObject = <String, String>{};
 
-  _BaseIntegrityChecker._(this._logger, this._db, this._concurrency);
-
-  void _updateUnmappedFields(Model m) {
-    if (m is ExpandoModel && m.additionalProperties.isNotEmpty) {
-      for (final key in m.additionalProperties.keys) {
-        final qualifiedField = [m.runtimeType.toString(), key].join('.');
-        if (_unmappedFieldsToObject.containsKey(qualifiedField)) continue;
-        _unmappedFieldsToObject[qualifiedField] = m.id.toString();
-      }
-    }
-  }
+  _BaseIntegrityChecker._(this._logger, this._concurrency);
 
   Stream<String> _streamWithPool<T>(
     Stream<T> Function() streamFn,
@@ -125,22 +98,6 @@ class _BaseIntegrityChecker {
 
     yield* controller.stream;
   }
-
-  Stream<String> _queryWithPool<R extends Model>(
-    Stream<String> Function(R model) fn, {
-
-    /// Note: This time limit aborts the integrity check after a reasonable
-    /// amount of time has passed with an entity-related operation.
-    ///
-    /// The integrity check process should be restarted soon after, and
-    /// hopefully it should complete on the next round.
-    Duration? timeLimit,
-  }) async* {
-    yield* _streamWithPool(() => _db.query<R>().run(), (m) async* {
-      _updateUnmappedFields(m);
-      yield* fn(m);
-    }, timeLimit: timeLimit);
-  }
 }
 
 /// Checks the integrity of the datastore.
@@ -158,8 +115,8 @@ class IntegrityChecker extends _BaseIntegrityChecker {
   int _packageChecked = 0;
   int _versionChecked = 0;
 
-  IntegrityChecker(DatastoreDB db, {int? concurrency})
-    : super._(Logger('integrity.check'), db, concurrency ?? 1);
+  IntegrityChecker({int? concurrency})
+    : super._(Logger('integrity.check'), concurrency ?? 1);
 
   /// Runs integrity checks, and reports the problems via a [Logger].
   Future<void> verifyAndLogIssues() async {
@@ -957,8 +914,8 @@ Stream<String> _checkAdminDeletedFlags({
 
 /// Checks the integrity of the tarball storage (both canonical and public buckets).
 class TarballIntegrityChecker extends _BaseIntegrityChecker {
-  TarballIntegrityChecker(DatastoreDB db, {int? concurrency})
-    : super._(Logger('tarball-integrity-check'), db, concurrency ?? 1);
+  TarballIntegrityChecker({int? concurrency})
+    : super._(Logger('tarball-integrity-check'), concurrency ?? 1);
 
   /// Runs integrity checks, and reports the problems via a [Logger].
   Future<void> verifyAndLogIssues() async {
