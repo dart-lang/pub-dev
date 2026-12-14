@@ -18,6 +18,7 @@ workspace:
   - pkg/sanitize_html
   - pkg/image_proxy
   - pkg/runsc
+  - pkg/signature_verifier
   - pkg/unzip
 
 dev_dependencies:
