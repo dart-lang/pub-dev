@@ -168,13 +168,6 @@ class SessionData {
   }
 }
 
-/// Legacy Datastore entity, no longer written or read.
-///
-/// TODO: remove after the Datastore entities have been deleted by
-/// `backfill_new_fields`.
-@db.Kind(name: 'Consent', idType: db.IdType.String)
-class Consent extends db.Model {}
-
 /// Calculates the dedupId of a consent request.
 String consentDedupId({
   required String fromAgentId,

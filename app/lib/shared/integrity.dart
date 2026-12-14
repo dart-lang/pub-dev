@@ -616,7 +616,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     _logger.info('Scanning AuditLogRecords...');
     await for (final (row, associations)
         in fetchAllPaginated<
-          (AuditLogRecordRow, List<AuditLogAssociation>),
+          (AuditLogRecord, List<AuditLogAssociation>),
           String
         >(
           initialCursor: '',
@@ -658,7 +658,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
   }
 
   Stream<String> _checkAuditLogSqlRow(
-    AuditLogRecordRow row, {
+    AuditLogRecord row, {
     required List<AuditLogAssociation> associations,
   }) async* {
     final label = 'AuditLogRecord "${row.id}"';

@@ -6,7 +6,7 @@ part of 'schema.dart';
 
 /// TODO: rename to OutgoingEmail after fully migrated to SQL.
 @PrimaryKey(['id'])
-abstract final class OutgoingEmailRow extends Row {
+abstract final class OutgoingEmail extends Row {
   String get id;
   DateTime get createdAt;
 

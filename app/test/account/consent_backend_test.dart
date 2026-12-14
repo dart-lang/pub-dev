@@ -10,13 +10,11 @@ import 'package:pub_dev/account/agent.dart';
 import 'package:pub_dev/account/backend.dart';
 import 'package:pub_dev/account/consent_backend.dart';
 import 'package:pub_dev/audit/backend.dart';
-import 'package:pub_dev/audit/models.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/fake/backend/fake_email_sender.dart';
 import 'package:pub_dev/shared/configuration.dart';
-import 'package:pub_dev/shared/datastore.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
 import 'package:ulid/ulid.dart';
@@ -69,7 +67,6 @@ void main() {
         ),
       );
 
-      expect(await dbService.query<AuditLogRecord>().run().toList(), isEmpty);
       final auditRows = await primaryDatabase.withRetry(
         (db) => db.auditLogRecords.fetch(),
       );
@@ -705,10 +702,10 @@ Future<String> _insertTestConsent() async {
   return consentId;
 }
 
-Future<List<ConsentRow>> _queryConsents() =>
+Future<List<Consent>> _queryConsents() =>
     primaryDatabase.withRetry((db) => db.consents.fetch());
 
-Future<ConsentRow?> _fetchRow(String consentId) =>
+Future<Consent?> _fetchRow(String consentId) =>
     primaryDatabase.withRetry((db) => db.consents.byKey(consentId).fetch());
 
 Future<void> _expireConsent(String? consentId) async {

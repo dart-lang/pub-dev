@@ -4,9 +4,8 @@
 
 part of 'schema.dart';
 
-/// TODO: rename to Consent after fully migrated to SQL.
 @PrimaryKey(['id'])
-abstract final class ConsentRow extends Row {
+abstract final class Consent extends Row {
   /// The consent id (a ULID).
   String get id;
 

@@ -11,10 +11,8 @@ part of 'schema.dart';
 /// ([agent]), and when ([createdAt]), and is retained until [expiresAt] (most
 /// events are kept for a couple of months; package publication events are
 /// kept indefinitely).
-///
-/// TODO: rename to `AuditLogRecord` after SQL migration.
 @PrimaryKey(['id'])
-abstract final class AuditLogRecordRow extends Row {
+abstract final class AuditLogRecord extends Row {
   /// Matches `AuditLogRecord.id`.
   String get id;
 

@@ -45,17 +45,17 @@ abstract final class PrimarySchema extends Schema {
 
   // audit tables
 
-  Table<AuditLogRecordRow> get auditLogRecords;
+  Table<AuditLogRecord> get auditLogRecords;
 
   Table<AuditLogAssociation> get auditLogAssociations;
 
   // consent tables
 
-  Table<ConsentRow> get consents;
+  Table<Consent> get consents;
 
   // email tables
 
-  Table<OutgoingEmailRow> get outgoingEmails;
+  Table<OutgoingEmail> get outgoingEmails;
 
   // global lock table
 

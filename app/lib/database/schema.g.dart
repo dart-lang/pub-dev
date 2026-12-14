@@ -12,10 +12,10 @@ extension PrimarySchemaSchema on Database<PrimarySchema> {
     _$UserRow._$table,
     _$UserSession._$table,
     _$PackageLike._$table,
-    _$AuditLogRecordRow._$table,
+    _$AuditLogRecord._$table,
     _$AuditLogAssociation._$table,
-    _$ConsentRow._$table,
-    _$OutgoingEmailRow._$table,
+    _$Consent._$table,
+    _$OutgoingEmail._$table,
     _$GlobalLockState._$table,
     _$ModerationCaseRow._$table,
     _$ModerationActionLog._$table,
@@ -46,17 +46,17 @@ extension PrimarySchemaSchema on Database<PrimarySchema> {
   Table<PackageLike> get packageLikes =>
       $ForGeneratedCode.declareTable(this, _$PackageLike._$table);
 
-  Table<AuditLogRecordRow> get auditLogRecords =>
-      $ForGeneratedCode.declareTable(this, _$AuditLogRecordRow._$table);
+  Table<AuditLogRecord> get auditLogRecords =>
+      $ForGeneratedCode.declareTable(this, _$AuditLogRecord._$table);
 
   Table<AuditLogAssociation> get auditLogAssociations =>
       $ForGeneratedCode.declareTable(this, _$AuditLogAssociation._$table);
 
-  Table<ConsentRow> get consents =>
-      $ForGeneratedCode.declareTable(this, _$ConsentRow._$table);
+  Table<Consent> get consents =>
+      $ForGeneratedCode.declareTable(this, _$Consent._$table);
 
-  Table<OutgoingEmailRow> get outgoingEmails =>
-      $ForGeneratedCode.declareTable(this, _$OutgoingEmailRow._$table);
+  Table<OutgoingEmail> get outgoingEmails =>
+      $ForGeneratedCode.declareTable(this, _$OutgoingEmail._$table);
 
   Table<GlobalLockState> get globalLockStates =>
       $ForGeneratedCode.declareTable(this, _$GlobalLockState._$table);
@@ -2980,8 +2980,8 @@ extension InsertOnConflictSinglePackageLikeExt
   );
 }
 
-final class _$AuditLogRecordRow extends AuditLogRecordRow {
-  _$AuditLogRecordRow._(
+final class _$AuditLogRecord extends AuditLogRecord {
+  _$AuditLogRecord._(
     this.id,
     this.createdAt,
     this.expiresAt,
@@ -3089,10 +3089,10 @@ final class _$AuditLogRecordRow extends AuditLogRecordRow {
         columns: ['expires_at'],
       ),
     ],
-    readRow: _$AuditLogRecordRow._$fromDatabase,
+    readRow: _$AuditLogRecord._$fromDatabase,
   );
 
-  static AuditLogRecordRow? _$fromDatabase(RowReader row) {
+  static AuditLogRecord? _$fromDatabase(RowReader row) {
     final id = row.readString();
     final createdAt = row.readDateTime();
     final expiresAt = row.readDateTime();
@@ -3109,7 +3109,7 @@ final class _$AuditLogRecordRow extends AuditLogRecordRow {
         dataJson == null) {
       return null;
     }
-    return _$AuditLogRecordRow._(
+    return _$AuditLogRecord._(
       id!,
       createdAt!,
       expiresAt!,
@@ -3122,16 +3122,16 @@ final class _$AuditLogRecordRow extends AuditLogRecordRow {
 
   @override
   String toString() =>
-      'AuditLogRecordRow(id: "$id", createdAt: "$createdAt", expiresAt: "$expiresAt", kind: "$kind", agent: "$agent", summary: "$summary", dataJson: "$dataJson")';
+      'AuditLogRecord(id: "$id", createdAt: "$createdAt", expiresAt: "$expiresAt", kind: "$kind", agent: "$agent", summary: "$summary", dataJson: "$dataJson")';
 }
 
-/// Extension methods for table defined in [AuditLogRecordRow].
-extension TableAuditLogRecordRowExt on Table<AuditLogRecordRow> {
+/// Extension methods for table defined in [AuditLogRecord].
+extension TableAuditLogRecordExt on Table<AuditLogRecord> {
   /// Insert row into the `auditLogRecords` table.
   ///
   /// Returns a [InsertSingle] statement on which `.execute` must be
   /// called for the row to be inserted.
-  InsertSingle<AuditLogRecordRow> insert({
+  InsertSingle<AuditLogRecord> insert({
     required Expr<String> id,
     required Expr<DateTime> createdAt,
     required Expr<DateTime> expiresAt,
@@ -3154,7 +3154,7 @@ extension TableAuditLogRecordRowExt on Table<AuditLogRecordRow> {
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
   /// called for the row to be inserted or updated.
-  UpsertSingle<AuditLogRecordRow> upsert({
+  UpsertSingle<AuditLogRecord> upsert({
     required Expr<String> id,
     required Expr<DateTime> createdAt,
     required Expr<DateTime> expiresAt,
@@ -3188,7 +3188,7 @@ extension TableAuditLogRecordRowExt on Table<AuditLogRecordRow> {
   ///
   /// Returns a [InsertSingle] statement on which `.execute` must be
   /// called for the row to be inserted.
-  InsertSingle<AuditLogRecordRow> insertValue({
+  InsertSingle<AuditLogRecord> insertValue({
     required String id,
     required DateTime createdAt,
     required DateTime expiresAt,
@@ -3219,7 +3219,7 @@ extension TableAuditLogRecordRowExt on Table<AuditLogRecordRow> {
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
   /// called for the row to be inserted or updated.
-  UpsertSingle<AuditLogRecordRow> upsertValue({
+  UpsertSingle<AuditLogRecord> upsertValue({
     required String id,
     required DateTime createdAt,
     required DateTime expiresAt,
@@ -3266,7 +3266,7 @@ extension TableAuditLogRecordRowExt on Table<AuditLogRecordRow> {
   ///
   /// Returns a [Insert] statement on which `.execute` must be
   /// called for the rows to be inserted.
-  Insert<AuditLogRecordRow> insertValuesMapped<T>(
+  Insert<AuditLogRecord> insertValuesMapped<T>(
     Iterable<T> rows, {
     required String Function(T row) id,
     required DateTime Function(T row) createdAt,
@@ -3290,18 +3290,18 @@ extension TableAuditLogRecordRowExt on Table<AuditLogRecordRow> {
   /// To delete multiple rows, using `.where()` to filter which rows
   /// should be deleted. If you wish to delete all rows, use
   /// `.where((_) => toExpr(true)).delete()`.
-  DeleteSingle<AuditLogRecordRow> delete(String id) =>
-      $ForGeneratedCode.deleteSingle(byKey(id), _$AuditLogRecordRow._$table);
+  DeleteSingle<AuditLogRecord> delete(String id) =>
+      $ForGeneratedCode.deleteSingle(byKey(id), _$AuditLogRecord._$table);
 }
 
 /// Extension methods for building queries against the `auditLogRecords` table.
-extension QueryAuditLogRecordRowExt on Query<(Expr<AuditLogRecordRow>,)> {
+extension QueryAuditLogRecordExt on Query<(Expr<AuditLogRecord>,)> {
   /// Lookup a single row in `auditLogRecords` table using the _primary key_.
   ///
   /// Returns a [QuerySingle] object, which returns at-most one row,
   /// when `.fetch()` is called.
-  QuerySingle<(Expr<AuditLogRecordRow>,)> byKey(String id) =>
-      where((auditLogRecordRow) => auditLogRecordRow.id.equalsValue(id)).first;
+  QuerySingle<(Expr<AuditLogRecord>,)> byKey(String id) =>
+      where((auditLogRecord) => auditLogRecord.id.equalsValue(id)).first;
 
   /// Update all rows in the `auditLogRecords` table matching this [Query].
   ///
@@ -3330,10 +3330,10 @@ extension QueryAuditLogRecordRowExt on Query<(Expr<AuditLogRecordRow>,)> {
   /// > the expressions for updating the rows. You should **never** invoke
   /// > the `set` function more than once, and the result should always
   /// > be returned immediately.
-  Update<AuditLogRecordRow> update(
-    UpdateSet<AuditLogRecordRow> Function(
-      Expr<AuditLogRecordRow> auditLogRecordRow,
-      UpdateSet<AuditLogRecordRow> Function({
+  Update<AuditLogRecord> update(
+    UpdateSet<AuditLogRecord> Function(
+      Expr<AuditLogRecord> auditLogRecord,
+      UpdateSet<AuditLogRecord> Function({
         Expr<String> id,
         Expr<DateTime> createdAt,
         Expr<DateTime> expiresAt,
@@ -3345,11 +3345,11 @@ extension QueryAuditLogRecordRowExt on Query<(Expr<AuditLogRecordRow>,)> {
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.update<AuditLogRecordRow>(
+  ) => $ForGeneratedCode.update<AuditLogRecord>(
     this,
-    _$AuditLogRecordRow._$table,
-    (auditLogRecordRow) => updateBuilder(
-      auditLogRecordRow,
+    _$AuditLogRecord._$table,
+    (auditLogRecord) => updateBuilder(
+      auditLogRecord,
       ({
         Expr<String>? id,
         Expr<DateTime>? createdAt,
@@ -3358,7 +3358,7 @@ extension QueryAuditLogRecordRowExt on Query<(Expr<AuditLogRecordRow>,)> {
         Expr<String>? agent,
         Expr<String>? summary,
         Expr<JsonValue?>? dataJson,
-      }) => $ForGeneratedCode.buildUpdate<AuditLogRecordRow>([
+      }) => $ForGeneratedCode.buildUpdate<AuditLogRecord>([
         id,
         createdAt,
         expiresAt,
@@ -3374,13 +3374,12 @@ extension QueryAuditLogRecordRowExt on Query<(Expr<AuditLogRecordRow>,)> {
   ///
   /// Returns a [Delete] statement on which `.execute()` must be called
   /// for the rows to be deleted.
-  Delete<AuditLogRecordRow> delete() =>
-      $ForGeneratedCode.delete(this, _$AuditLogRecordRow._$table);
+  Delete<AuditLogRecord> delete() =>
+      $ForGeneratedCode.delete(this, _$AuditLogRecord._$table);
 }
 
 /// Extension methods for building point queries against the `auditLogRecords` table.
-extension QuerySingleAuditLogRecordRowExt
-    on QuerySingle<(Expr<AuditLogRecordRow>,)> {
+extension QuerySingleAuditLogRecordExt on QuerySingle<(Expr<AuditLogRecord>,)> {
   /// Update the row (if any) in the `auditLogRecords` table matching this
   /// [QuerySingle].
   ///
@@ -3410,10 +3409,10 @@ extension QuerySingleAuditLogRecordRowExt
   /// > the expressions for updating the rows. You should **never** invoke
   /// > the `set` function more than once, and the result should always
   /// > be returned immediately.
-  UpdateSingle<AuditLogRecordRow> update(
-    UpdateSet<AuditLogRecordRow> Function(
-      Expr<AuditLogRecordRow> auditLogRecordRow,
-      UpdateSet<AuditLogRecordRow> Function({
+  UpdateSingle<AuditLogRecord> update(
+    UpdateSet<AuditLogRecord> Function(
+      Expr<AuditLogRecord> auditLogRecord,
+      UpdateSet<AuditLogRecord> Function({
         Expr<String> id,
         Expr<DateTime> createdAt,
         Expr<DateTime> expiresAt,
@@ -3425,11 +3424,11 @@ extension QuerySingleAuditLogRecordRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateSingle<AuditLogRecordRow>(
+  ) => $ForGeneratedCode.updateSingle<AuditLogRecord>(
     this,
-    _$AuditLogRecordRow._$table,
-    (auditLogRecordRow) => updateBuilder(
-      auditLogRecordRow,
+    _$AuditLogRecord._$table,
+    (auditLogRecord) => updateBuilder(
+      auditLogRecord,
       ({
         Expr<String>? id,
         Expr<DateTime>? createdAt,
@@ -3438,7 +3437,7 @@ extension QuerySingleAuditLogRecordRowExt
         Expr<String>? agent,
         Expr<String>? summary,
         Expr<JsonValue?>? dataJson,
-      }) => $ForGeneratedCode.buildUpdate<AuditLogRecordRow>([
+      }) => $ForGeneratedCode.buildUpdate<AuditLogRecord>([
         id,
         createdAt,
         expiresAt,
@@ -3455,12 +3454,12 @@ extension QuerySingleAuditLogRecordRowExt
   /// Returns a [DeleteSingle] statement on which `.execute()` must be called
   /// for the row to be deleted. The resulting statement will **not**
   /// fail, if there are no rows matching this query exists.
-  DeleteSingle<AuditLogRecordRow> delete() =>
-      $ForGeneratedCode.deleteSingle(this, _$AuditLogRecordRow._$table);
+  DeleteSingle<AuditLogRecord> delete() =>
+      $ForGeneratedCode.deleteSingle(this, _$AuditLogRecord._$table);
 }
 
 /// Extension methods for expressions on a row in the `auditLogRecords` table.
-extension ExpressionAuditLogRecordRowExt on Expr<AuditLogRecordRow> {
+extension ExpressionAuditLogRecordExt on Expr<AuditLogRecord> {
   /// Matches `AuditLogRecord.id`.
   Expr<String> get id =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
@@ -3489,14 +3488,14 @@ extension ExpressionAuditLogRecordRowExt on Expr<AuditLogRecordRow> {
   ///
   /// This returns a [SubQuery] of [AuditLogAssociation] rows,
   /// where [AuditLogAssociation.recordId]
-  /// references [AuditLogRecordRow.id]
+  /// references [AuditLogRecord.id]
   /// in this row.
   SubQuery<(Expr<AuditLogAssociation>,)> get associations => $ForGeneratedCode
       .subqueryTable(_$AuditLogAssociation._$table)
       .where((r) => r.recordId.equalsUnlessNull(id));
 }
 
-extension ExpressionNullableAuditLogRecordRowExt on Expr<AuditLogRecordRow?> {
+extension ExpressionNullableAuditLogRecordExt on Expr<AuditLogRecord?> {
   /// Matches `AuditLogRecord.id`.
   Expr<String?> get id =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
@@ -3525,7 +3524,7 @@ extension ExpressionNullableAuditLogRecordRowExt on Expr<AuditLogRecordRow?> {
   ///
   /// This returns a [SubQuery] of [AuditLogAssociation] rows,
   /// where [AuditLogAssociation.recordId]
-  /// references [AuditLogRecordRow.id]
+  /// references [AuditLogRecord.id]
   /// in this row, if any.
   ///
   /// If this row is `NULL` the subquery is always be empty.
@@ -3550,47 +3549,47 @@ extension ExpressionNullableAuditLogRecordRowExt on Expr<AuditLogRecordRow?> {
   Expr<bool> isNull() => isNotNull().not();
 }
 
-extension InnerJoinAuditLogRecordRowAuditLogAssociationExt
-    on InnerJoin<(Expr<AuditLogRecordRow>,), (Expr<AuditLogAssociation>,)> {
+extension InnerJoinAuditLogRecordAuditLogAssociationExt
+    on InnerJoin<(Expr<AuditLogRecord>,), (Expr<AuditLogAssociation>,)> {
   /// Join using the `record` _foreign key_.
   ///
-  /// This will match rows where [AuditLogRecordRow.id] = [AuditLogAssociation.recordId].
-  Query<(Expr<AuditLogRecordRow>, Expr<AuditLogAssociation>)> usingRecord() =>
+  /// This will match rows where [AuditLogRecord.id] = [AuditLogAssociation.recordId].
+  Query<(Expr<AuditLogRecord>, Expr<AuditLogAssociation>)> usingRecord() =>
       on((a, b) => a.id.equalsUnlessNull(b.recordId));
 }
 
-extension LeftJoinAuditLogRecordRowAuditLogAssociationExt
-    on LeftJoin<(Expr<AuditLogRecordRow>,), (Expr<AuditLogAssociation>,)> {
+extension LeftJoinAuditLogRecordAuditLogAssociationExt
+    on LeftJoin<(Expr<AuditLogRecord>,), (Expr<AuditLogAssociation>,)> {
   /// Join using the `record` _foreign key_.
   ///
-  /// This will match rows where [AuditLogRecordRow.id] = [AuditLogAssociation.recordId].
-  Query<(Expr<AuditLogRecordRow>, Expr<AuditLogAssociation?>)> usingRecord() =>
+  /// This will match rows where [AuditLogRecord.id] = [AuditLogAssociation.recordId].
+  Query<(Expr<AuditLogRecord>, Expr<AuditLogAssociation?>)> usingRecord() =>
       on((a, b) => a.id.equalsUnlessNull(b.recordId));
 }
 
-extension RightJoinAuditLogRecordRowAuditLogAssociationExt
-    on RightJoin<(Expr<AuditLogRecordRow>,), (Expr<AuditLogAssociation>,)> {
+extension RightJoinAuditLogRecordAuditLogAssociationExt
+    on RightJoin<(Expr<AuditLogRecord>,), (Expr<AuditLogAssociation>,)> {
   /// Join using the `record` _foreign key_.
   ///
-  /// This will match rows where [AuditLogRecordRow.id] = [AuditLogAssociation.recordId].
-  Query<(Expr<AuditLogRecordRow?>, Expr<AuditLogAssociation>)> usingRecord() =>
+  /// This will match rows where [AuditLogRecord.id] = [AuditLogAssociation.recordId].
+  Query<(Expr<AuditLogRecord?>, Expr<AuditLogAssociation>)> usingRecord() =>
       on((a, b) => a.id.equalsUnlessNull(b.recordId));
 }
 
-/// `Table<AuditLogRecordRow>` conflict targets for use with `.onConflict`.
-enum AuditLogRecordRowConflict {
+/// `Table<AuditLogRecord>` conflict targets for use with `.onConflict`.
+enum AuditLogRecordConflict {
   /// Conflict with an existing row that has a matching primary key.
   ///
   /// Thus, the other row has matching values for:
   /// `id`.
   primaryKey(['id']);
 
-  const AuditLogRecordRowConflict(this._fields);
+  const AuditLogRecordConflict(this._fields);
 
   final List<String> _fields;
 }
 
-extension InsertAuditLogRecordRowExt on Insert<AuditLogRecordRow> {
+extension InsertAuditLogRecordExt on Insert<AuditLogRecord> {
   /// Build an `INSERT` statement with an `ON CONFLICT` clause.
   ///
   /// The [target] argument specifies the _conflict target_ to be
@@ -3600,7 +3599,7 @@ extension InsertAuditLogRecordRowExt on Insert<AuditLogRecordRow> {
   /// If a row to be inserted violates the _conflict target_ constraint,
   /// then the conflict action is triggered:
   /// * `.doNothing()` to skip insertion of the new row, and,
-  /// * `.update((auditLogRecordRow, excluded, set) => set(...))` to
+  /// * `.update((auditLogRecord, excluded, set) => set(...))` to
   ///   update the conflicting row.
   ///
   /// If a row to be inserted violates a constraint other than the one
@@ -3608,20 +3607,19 @@ extension InsertAuditLogRecordRowExt on Insert<AuditLogRecordRow> {
   /// will fail.
   ///
   /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
-  InsertOnConflict<AuditLogRecordRow> onConflict(
-    AuditLogRecordRowConflict target,
-  ) => $ForGeneratedCode.insertOnConflict(this, target._fields);
+  InsertOnConflict<AuditLogRecord> onConflict(AuditLogRecordConflict target) =>
+      $ForGeneratedCode.insertOnConflict(this, target._fields);
 }
 
-extension InsertOnConflictAuditLogRecordRowExt
-    on InsertOnConflict<AuditLogRecordRow> {
+extension InsertOnConflictAuditLogRecordExt
+    on InsertOnConflict<AuditLogRecord> {
   /// Build an `INSERT` statement an [upsert-clause][1].
   ///
   /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
   /// constraint previously specified as _conflict target_, the existing
   /// row is updated using the expressions defined with the
   /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
-  ///   * `auditLogRecordRow` an [Expr] representing the existing row in
+  ///   * `auditLogRecord` an [Expr] representing the existing row in
   ///     the database,
   ///   * `excluded` an [Expr] representing the row to be inserted in the
   ///     database, and,
@@ -3655,11 +3653,11 @@ extension InsertOnConflictAuditLogRecordRowExt
   /// > be returned immediately.
   ///
   /// [1]: https://www.sqlite.org/lang_upsert.html
-  Upsert<AuditLogRecordRow> update(
-    UpdateSet<AuditLogRecordRow> Function(
-      Expr<AuditLogRecordRow> auditLogRecordRow,
-      Expr<AuditLogRecordRow> excluded,
-      UpdateSet<AuditLogRecordRow> Function({
+  Upsert<AuditLogRecord> update(
+    UpdateSet<AuditLogRecord> Function(
+      Expr<AuditLogRecord> auditLogRecord,
+      Expr<AuditLogRecord> excluded,
+      UpdateSet<AuditLogRecord> Function({
         Expr<String> id,
         Expr<DateTime> createdAt,
         Expr<DateTime> expiresAt,
@@ -3671,10 +3669,10 @@ extension InsertOnConflictAuditLogRecordRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateOnConflict<AuditLogRecordRow>(
+  ) => $ForGeneratedCode.updateOnConflict<AuditLogRecord>(
     this,
-    (auditLogRecordRow, excluded) => updateBuilder(
-      auditLogRecordRow,
+    (auditLogRecord, excluded) => updateBuilder(
+      auditLogRecord,
       excluded,
       ({
         Expr<String>? id,
@@ -3684,7 +3682,7 @@ extension InsertOnConflictAuditLogRecordRowExt
         Expr<String>? agent,
         Expr<String>? summary,
         Expr<JsonValue?>? dataJson,
-      }) => $ForGeneratedCode.buildUpdate<AuditLogRecordRow>([
+      }) => $ForGeneratedCode.buildUpdate<AuditLogRecord>([
         id,
         createdAt,
         expiresAt,
@@ -3697,7 +3695,7 @@ extension InsertOnConflictAuditLogRecordRowExt
   );
 }
 
-extension InsertSingleAuditLogRecordRowExt on InsertSingle<AuditLogRecordRow> {
+extension InsertSingleAuditLogRecordExt on InsertSingle<AuditLogRecord> {
   /// Build an `INSERT` statement with an `ON CONFLICT` clause.
   ///
   /// The [target] argument specifies the _conflict target_ to be
@@ -3707,7 +3705,7 @@ extension InsertSingleAuditLogRecordRowExt on InsertSingle<AuditLogRecordRow> {
   /// If a row to be inserted violates the _conflict target_ constraint,
   /// then the conflict action is triggered:
   /// * `.doNothing()` to skip insertion of the new row, and,
-  /// * `.update((auditLogRecordRow, excluded, set) => set(...))` to
+  /// * `.update((auditLogRecord, excluded, set) => set(...))` to
   ///   update the conflicting row.
   ///
   /// If a row to be inserted violates a constraint other than the one
@@ -3715,20 +3713,20 @@ extension InsertSingleAuditLogRecordRowExt on InsertSingle<AuditLogRecordRow> {
   /// will fail.
   ///
   /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
-  InsertOnConflictSingle<AuditLogRecordRow> onConflict(
-    AuditLogRecordRowConflict target,
+  InsertOnConflictSingle<AuditLogRecord> onConflict(
+    AuditLogRecordConflict target,
   ) => $ForGeneratedCode.insertOnConflictSingle(this, target._fields);
 }
 
-extension InsertOnConflictSingleAuditLogRecordRowExt
-    on InsertOnConflictSingle<AuditLogRecordRow> {
+extension InsertOnConflictSingleAuditLogRecordExt
+    on InsertOnConflictSingle<AuditLogRecord> {
   /// Build an `INSERT` statement an [upsert-clause][1].
   ///
   /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
   /// constraint previously specified as _conflict target_, the existing
   /// row is updated using the expressions defined with the
   /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
-  ///   * `auditLogRecordRow` an [Expr] representing the existing row in
+  ///   * `auditLogRecord` an [Expr] representing the existing row in
   ///     the database,
   ///   * `excluded` an [Expr] representing the row to be inserted in the
   ///     database, and,
@@ -3762,11 +3760,11 @@ extension InsertOnConflictSingleAuditLogRecordRowExt
   /// > be returned immediately.
   ///
   /// [1]: https://www.sqlite.org/lang_upsert.html
-  UpsertSingle<AuditLogRecordRow> update(
-    UpdateSet<AuditLogRecordRow> Function(
-      Expr<AuditLogRecordRow> auditLogRecordRow,
-      Expr<AuditLogRecordRow> excluded,
-      UpdateSet<AuditLogRecordRow> Function({
+  UpsertSingle<AuditLogRecord> update(
+    UpdateSet<AuditLogRecord> Function(
+      Expr<AuditLogRecord> auditLogRecord,
+      Expr<AuditLogRecord> excluded,
+      UpdateSet<AuditLogRecord> Function({
         Expr<String> id,
         Expr<DateTime> createdAt,
         Expr<DateTime> expiresAt,
@@ -3778,10 +3776,10 @@ extension InsertOnConflictSingleAuditLogRecordRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateOnConflictSingle<AuditLogRecordRow>(
+  ) => $ForGeneratedCode.updateOnConflictSingle<AuditLogRecord>(
     this,
-    (auditLogRecordRow, excluded) => updateBuilder(
-      auditLogRecordRow,
+    (auditLogRecord, excluded) => updateBuilder(
+      auditLogRecord,
       excluded,
       ({
         Expr<String>? id,
@@ -3791,7 +3789,7 @@ extension InsertOnConflictSingleAuditLogRecordRowExt
         Expr<String>? agent,
         Expr<String>? summary,
         Expr<JsonValue?>? dataJson,
-      }) => $ForGeneratedCode.buildUpdate<AuditLogRecordRow>([
+      }) => $ForGeneratedCode.buildUpdate<AuditLogRecord>([
         id,
         createdAt,
         expiresAt,
@@ -4221,10 +4219,10 @@ extension ExpressionAuditLogAssociationExt on Expr<AuditLogAssociation> {
   /// [recordId].
   ///
   /// The gets the row from table `auditLogRecords` where
-  /// [AuditLogRecordRow.id]
+  /// [AuditLogRecord.id]
   /// is equal to [recordId].
-  Expr<AuditLogRecordRow> get record => $ForGeneratedCode
-      .subqueryTable(_$AuditLogRecordRow._$table)
+  Expr<AuditLogRecord> get record => $ForGeneratedCode
+      .subqueryTable(_$AuditLogRecord._$table)
       .where((r) => r.id.equalsUnlessNull(recordId))
       .first
       .asNotNull();
@@ -4254,12 +4252,12 @@ extension ExpressionNullableAuditLogAssociationExt
   /// [recordId].
   ///
   /// The gets the row from table `auditLogRecords` where
-  /// [AuditLogRecordRow.id]
+  /// [AuditLogRecord.id]
   /// is equal to [recordId], if any.
   ///
   /// If this row is `NULL` the subquery is always return `NULL`.
-  Expr<AuditLogRecordRow?> get record => $ForGeneratedCode
-      .subqueryTable(_$AuditLogRecordRow._$table)
+  Expr<AuditLogRecord?> get record => $ForGeneratedCode
+      .subqueryTable(_$AuditLogRecord._$table)
       .where((r) => r.id.equalsUnlessNull(recordId))
       .first;
 
@@ -4281,30 +4279,30 @@ extension ExpressionNullableAuditLogAssociationExt
   Expr<bool> isNull() => isNotNull().not();
 }
 
-extension InnerJoinAuditLogAssociationAuditLogRecordRowExt
-    on InnerJoin<(Expr<AuditLogAssociation>,), (Expr<AuditLogRecordRow>,)> {
+extension InnerJoinAuditLogAssociationAuditLogRecordExt
+    on InnerJoin<(Expr<AuditLogAssociation>,), (Expr<AuditLogRecord>,)> {
   /// Join using the `record` _foreign key_.
   ///
-  /// This will match rows where [AuditLogAssociation.recordId] = [AuditLogRecordRow.id].
-  Query<(Expr<AuditLogAssociation>, Expr<AuditLogRecordRow>)> usingRecord() =>
+  /// This will match rows where [AuditLogAssociation.recordId] = [AuditLogRecord.id].
+  Query<(Expr<AuditLogAssociation>, Expr<AuditLogRecord>)> usingRecord() =>
       on((a, b) => b.id.equalsUnlessNull(a.recordId));
 }
 
-extension LeftJoinAuditLogAssociationAuditLogRecordRowExt
-    on LeftJoin<(Expr<AuditLogAssociation>,), (Expr<AuditLogRecordRow>,)> {
+extension LeftJoinAuditLogAssociationAuditLogRecordExt
+    on LeftJoin<(Expr<AuditLogAssociation>,), (Expr<AuditLogRecord>,)> {
   /// Join using the `record` _foreign key_.
   ///
-  /// This will match rows where [AuditLogAssociation.recordId] = [AuditLogRecordRow.id].
-  Query<(Expr<AuditLogAssociation>, Expr<AuditLogRecordRow?>)> usingRecord() =>
+  /// This will match rows where [AuditLogAssociation.recordId] = [AuditLogRecord.id].
+  Query<(Expr<AuditLogAssociation>, Expr<AuditLogRecord?>)> usingRecord() =>
       on((a, b) => b.id.equalsUnlessNull(a.recordId));
 }
 
-extension RightJoinAuditLogAssociationAuditLogRecordRowExt
-    on RightJoin<(Expr<AuditLogAssociation>,), (Expr<AuditLogRecordRow>,)> {
+extension RightJoinAuditLogAssociationAuditLogRecordExt
+    on RightJoin<(Expr<AuditLogAssociation>,), (Expr<AuditLogRecord>,)> {
   /// Join using the `record` _foreign key_.
   ///
-  /// This will match rows where [AuditLogAssociation.recordId] = [AuditLogRecordRow.id].
-  Query<(Expr<AuditLogAssociation?>, Expr<AuditLogRecordRow>)> usingRecord() =>
+  /// This will match rows where [AuditLogAssociation.recordId] = [AuditLogRecord.id].
+  Query<(Expr<AuditLogAssociation?>, Expr<AuditLogRecord>)> usingRecord() =>
       on((a, b) => b.id.equalsUnlessNull(a.recordId));
 }
 
@@ -4518,8 +4516,8 @@ extension InsertOnConflictSingleAuditLogAssociationExt
   );
 }
 
-final class _$ConsentRow extends ConsentRow {
-  _$ConsentRow._(
+final class _$Consent extends Consent {
+  _$Consent._(
     this.id,
     this.email,
     this.dedupId,
@@ -4665,10 +4663,10 @@ final class _$ConsentRow extends ConsentRow {
         columns: ['expires_at'],
       ),
     ],
-    readRow: _$ConsentRow._$fromDatabase,
+    readRow: _$Consent._$fromDatabase,
   );
 
-  static ConsentRow? _$fromDatabase(RowReader row) {
+  static Consent? _$fromDatabase(RowReader row) {
     final id = row.readString();
     final email = row.readString();
     final dedupId = row.readString();
@@ -4691,7 +4689,7 @@ final class _$ConsentRow extends ConsentRow {
         notificationCount == null) {
       return null;
     }
-    return _$ConsentRow._(
+    return _$Consent._(
       id!,
       email!,
       dedupId!,
@@ -4707,16 +4705,16 @@ final class _$ConsentRow extends ConsentRow {
 
   @override
   String toString() =>
-      'ConsentRow(id: "$id", email: "$email", dedupId: "$dedupId", kind: "$kind", argsJson: "$argsJson", fromAgent: "$fromAgent", createdAt: "$createdAt", expiresAt: "$expiresAt", lastNotifiedAt: "$lastNotifiedAt", notificationCount: "$notificationCount")';
+      'Consent(id: "$id", email: "$email", dedupId: "$dedupId", kind: "$kind", argsJson: "$argsJson", fromAgent: "$fromAgent", createdAt: "$createdAt", expiresAt: "$expiresAt", lastNotifiedAt: "$lastNotifiedAt", notificationCount: "$notificationCount")';
 }
 
-/// Extension methods for table defined in [ConsentRow].
-extension TableConsentRowExt on Table<ConsentRow> {
+/// Extension methods for table defined in [Consent].
+extension TableConsentExt on Table<Consent> {
   /// Insert row into the `consents` table.
   ///
   /// Returns a [InsertSingle] statement on which `.execute` must be
   /// called for the row to be inserted.
-  InsertSingle<ConsentRow> insert({
+  InsertSingle<Consent> insert({
     required Expr<String> id,
     required Expr<String> email,
     required Expr<String> dedupId,
@@ -4753,7 +4751,7 @@ extension TableConsentRowExt on Table<ConsentRow> {
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
   /// called for the row to be inserted or updated.
-  UpsertSingle<ConsentRow> upsert({
+  UpsertSingle<Consent> upsert({
     required Expr<String> id,
     required Expr<String> email,
     required Expr<String> dedupId,
@@ -4796,7 +4794,7 @@ extension TableConsentRowExt on Table<ConsentRow> {
   ///
   /// Returns a [InsertSingle] statement on which `.execute` must be
   /// called for the row to be inserted.
-  InsertSingle<ConsentRow> insertValue({
+  InsertSingle<Consent> insertValue({
     required String id,
     required String email,
     required String dedupId,
@@ -4833,7 +4831,7 @@ extension TableConsentRowExt on Table<ConsentRow> {
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
   /// called for the row to be inserted or updated.
-  UpsertSingle<ConsentRow> upsertValue({
+  UpsertSingle<Consent> upsertValue({
     required String id,
     required String email,
     required String dedupId,
@@ -4889,7 +4887,7 @@ extension TableConsentRowExt on Table<ConsentRow> {
   ///
   /// Returns a [Insert] statement on which `.execute` must be
   /// called for the rows to be inserted.
-  Insert<ConsentRow> insertValuesMapped<T>(
+  Insert<Consent> insertValuesMapped<T>(
     Iterable<T> rows, {
     required String Function(T row) id,
     required String Function(T row) email,
@@ -4927,18 +4925,18 @@ extension TableConsentRowExt on Table<ConsentRow> {
   /// To delete multiple rows, using `.where()` to filter which rows
   /// should be deleted. If you wish to delete all rows, use
   /// `.where((_) => toExpr(true)).delete()`.
-  DeleteSingle<ConsentRow> delete(String id) =>
-      $ForGeneratedCode.deleteSingle(byKey(id), _$ConsentRow._$table);
+  DeleteSingle<Consent> delete(String id) =>
+      $ForGeneratedCode.deleteSingle(byKey(id), _$Consent._$table);
 }
 
 /// Extension methods for building queries against the `consents` table.
-extension QueryConsentRowExt on Query<(Expr<ConsentRow>,)> {
+extension QueryConsentExt on Query<(Expr<Consent>,)> {
   /// Lookup a single row in `consents` table using the _primary key_.
   ///
   /// Returns a [QuerySingle] object, which returns at-most one row,
   /// when `.fetch()` is called.
-  QuerySingle<(Expr<ConsentRow>,)> byKey(String id) =>
-      where((consentRow) => consentRow.id.equalsValue(id)).first;
+  QuerySingle<(Expr<Consent>,)> byKey(String id) =>
+      where((consent) => consent.id.equalsValue(id)).first;
 
   /// Update all rows in the `consents` table matching this [Query].
   ///
@@ -4967,10 +4965,10 @@ extension QueryConsentRowExt on Query<(Expr<ConsentRow>,)> {
   /// > the expressions for updating the rows. You should **never** invoke
   /// > the `set` function more than once, and the result should always
   /// > be returned immediately.
-  Update<ConsentRow> update(
-    UpdateSet<ConsentRow> Function(
-      Expr<ConsentRow> consentRow,
-      UpdateSet<ConsentRow> Function({
+  Update<Consent> update(
+    UpdateSet<Consent> Function(
+      Expr<Consent> consent,
+      UpdateSet<Consent> Function({
         Expr<String> id,
         Expr<String> email,
         Expr<String> dedupId,
@@ -4985,11 +4983,11 @@ extension QueryConsentRowExt on Query<(Expr<ConsentRow>,)> {
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.update<ConsentRow>(
+  ) => $ForGeneratedCode.update<Consent>(
     this,
-    _$ConsentRow._$table,
-    (consentRow) => updateBuilder(
-      consentRow,
+    _$Consent._$table,
+    (consent) => updateBuilder(
+      consent,
       ({
         Expr<String>? id,
         Expr<String>? email,
@@ -5001,7 +4999,7 @@ extension QueryConsentRowExt on Query<(Expr<ConsentRow>,)> {
         Expr<DateTime>? expiresAt,
         Expr<DateTime?>? lastNotifiedAt,
         Expr<int>? notificationCount,
-      }) => $ForGeneratedCode.buildUpdate<ConsentRow>([
+      }) => $ForGeneratedCode.buildUpdate<Consent>([
         id,
         email,
         dedupId,
@@ -5020,23 +5018,22 @@ extension QueryConsentRowExt on Query<(Expr<ConsentRow>,)> {
   /// `dedupId` field
   ///
   /// We know that lookup by the `dedupId` field returns
-  /// at-most one row because the [Unique] annotation in [ConsentRow].
+  /// at-most one row because the [Unique] annotation in [Consent].
   ///
   /// Returns a [QuerySingle] object, which returns at-most one row,
   /// when `.fetch()` is called.
-  QuerySingle<(Expr<ConsentRow>,)> byDedupId(String dedupId) =>
-      where((consentRow) => consentRow.dedupId.equalsValue(dedupId)).first;
+  QuerySingle<(Expr<Consent>,)> byDedupId(String dedupId) =>
+      where((consent) => consent.dedupId.equalsValue(dedupId)).first;
 
   /// Delete all rows in the `consents` table matching this [Query].
   ///
   /// Returns a [Delete] statement on which `.execute()` must be called
   /// for the rows to be deleted.
-  Delete<ConsentRow> delete() =>
-      $ForGeneratedCode.delete(this, _$ConsentRow._$table);
+  Delete<Consent> delete() => $ForGeneratedCode.delete(this, _$Consent._$table);
 }
 
 /// Extension methods for building point queries against the `consents` table.
-extension QuerySingleConsentRowExt on QuerySingle<(Expr<ConsentRow>,)> {
+extension QuerySingleConsentExt on QuerySingle<(Expr<Consent>,)> {
   /// Update the row (if any) in the `consents` table matching this
   /// [QuerySingle].
   ///
@@ -5066,10 +5063,10 @@ extension QuerySingleConsentRowExt on QuerySingle<(Expr<ConsentRow>,)> {
   /// > the expressions for updating the rows. You should **never** invoke
   /// > the `set` function more than once, and the result should always
   /// > be returned immediately.
-  UpdateSingle<ConsentRow> update(
-    UpdateSet<ConsentRow> Function(
-      Expr<ConsentRow> consentRow,
-      UpdateSet<ConsentRow> Function({
+  UpdateSingle<Consent> update(
+    UpdateSet<Consent> Function(
+      Expr<Consent> consent,
+      UpdateSet<Consent> Function({
         Expr<String> id,
         Expr<String> email,
         Expr<String> dedupId,
@@ -5084,11 +5081,11 @@ extension QuerySingleConsentRowExt on QuerySingle<(Expr<ConsentRow>,)> {
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateSingle<ConsentRow>(
+  ) => $ForGeneratedCode.updateSingle<Consent>(
     this,
-    _$ConsentRow._$table,
-    (consentRow) => updateBuilder(
-      consentRow,
+    _$Consent._$table,
+    (consent) => updateBuilder(
+      consent,
       ({
         Expr<String>? id,
         Expr<String>? email,
@@ -5100,7 +5097,7 @@ extension QuerySingleConsentRowExt on QuerySingle<(Expr<ConsentRow>,)> {
         Expr<DateTime>? expiresAt,
         Expr<DateTime?>? lastNotifiedAt,
         Expr<int>? notificationCount,
-      }) => $ForGeneratedCode.buildUpdate<ConsentRow>([
+      }) => $ForGeneratedCode.buildUpdate<Consent>([
         id,
         email,
         dedupId,
@@ -5120,12 +5117,12 @@ extension QuerySingleConsentRowExt on QuerySingle<(Expr<ConsentRow>,)> {
   /// Returns a [DeleteSingle] statement on which `.execute()` must be called
   /// for the row to be deleted. The resulting statement will **not**
   /// fail, if there are no rows matching this query exists.
-  DeleteSingle<ConsentRow> delete() =>
-      $ForGeneratedCode.deleteSingle(this, _$ConsentRow._$table);
+  DeleteSingle<Consent> delete() =>
+      $ForGeneratedCode.deleteSingle(this, _$Consent._$table);
 }
 
 /// Extension methods for expressions on a row in the `consents` table.
-extension ExpressionConsentRowExt on Expr<ConsentRow> {
+extension ExpressionConsentExt on Expr<Consent> {
   /// The consent id (a ULID).
   Expr<String> get id =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
@@ -5162,7 +5159,7 @@ extension ExpressionConsentRowExt on Expr<ConsentRow> {
       $ForGeneratedCode.field(this, 9, $ForGeneratedCode.integer);
 }
 
-extension ExpressionNullableConsentRowExt on Expr<ConsentRow?> {
+extension ExpressionNullableConsentExt on Expr<Consent?> {
   /// The consent id (a ULID).
   Expr<String?> get id =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
@@ -5215,8 +5212,8 @@ extension ExpressionNullableConsentRowExt on Expr<ConsentRow?> {
   Expr<bool> isNull() => isNotNull().not();
 }
 
-/// `Table<ConsentRow>` conflict targets for use with `.onConflict`.
-enum ConsentRowConflict {
+/// `Table<Consent>` conflict targets for use with `.onConflict`.
+enum ConsentConflict {
   /// Conflict with an existing row that has a matching primary key.
   ///
   /// Thus, the other row has matching values for:
@@ -5231,12 +5228,12 @@ enum ConsentRowConflict {
   /// Thus, the conflicting row has matching values for these fields.
   dedupId(['dedup_id']);
 
-  const ConsentRowConflict(this._fields);
+  const ConsentConflict(this._fields);
 
   final List<String> _fields;
 }
 
-extension InsertConsentRowExt on Insert<ConsentRow> {
+extension InsertConsentExt on Insert<Consent> {
   /// Build an `INSERT` statement with an `ON CONFLICT` clause.
   ///
   /// The [target] argument specifies the _conflict target_ to be
@@ -5246,7 +5243,7 @@ extension InsertConsentRowExt on Insert<ConsentRow> {
   /// If a row to be inserted violates the _conflict target_ constraint,
   /// then the conflict action is triggered:
   /// * `.doNothing()` to skip insertion of the new row, and,
-  /// * `.update((consentRow, excluded, set) => set(...))` to
+  /// * `.update((consent, excluded, set) => set(...))` to
   ///   update the conflicting row.
   ///
   /// If a row to be inserted violates a constraint other than the one
@@ -5254,18 +5251,18 @@ extension InsertConsentRowExt on Insert<ConsentRow> {
   /// will fail.
   ///
   /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
-  InsertOnConflict<ConsentRow> onConflict(ConsentRowConflict target) =>
+  InsertOnConflict<Consent> onConflict(ConsentConflict target) =>
       $ForGeneratedCode.insertOnConflict(this, target._fields);
 }
 
-extension InsertOnConflictConsentRowExt on InsertOnConflict<ConsentRow> {
+extension InsertOnConflictConsentExt on InsertOnConflict<Consent> {
   /// Build an `INSERT` statement an [upsert-clause][1].
   ///
   /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
   /// constraint previously specified as _conflict target_, the existing
   /// row is updated using the expressions defined with the
   /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
-  ///   * `consentRow` an [Expr] representing the existing row in
+  ///   * `consent` an [Expr] representing the existing row in
   ///     the database,
   ///   * `excluded` an [Expr] representing the row to be inserted in the
   ///     database, and,
@@ -5299,11 +5296,11 @@ extension InsertOnConflictConsentRowExt on InsertOnConflict<ConsentRow> {
   /// > be returned immediately.
   ///
   /// [1]: https://www.sqlite.org/lang_upsert.html
-  Upsert<ConsentRow> update(
-    UpdateSet<ConsentRow> Function(
-      Expr<ConsentRow> consentRow,
-      Expr<ConsentRow> excluded,
-      UpdateSet<ConsentRow> Function({
+  Upsert<Consent> update(
+    UpdateSet<Consent> Function(
+      Expr<Consent> consent,
+      Expr<Consent> excluded,
+      UpdateSet<Consent> Function({
         Expr<String> id,
         Expr<String> email,
         Expr<String> dedupId,
@@ -5318,10 +5315,10 @@ extension InsertOnConflictConsentRowExt on InsertOnConflict<ConsentRow> {
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateOnConflict<ConsentRow>(
+  ) => $ForGeneratedCode.updateOnConflict<Consent>(
     this,
-    (consentRow, excluded) => updateBuilder(
-      consentRow,
+    (consent, excluded) => updateBuilder(
+      consent,
       excluded,
       ({
         Expr<String>? id,
@@ -5334,7 +5331,7 @@ extension InsertOnConflictConsentRowExt on InsertOnConflict<ConsentRow> {
         Expr<DateTime>? expiresAt,
         Expr<DateTime?>? lastNotifiedAt,
         Expr<int>? notificationCount,
-      }) => $ForGeneratedCode.buildUpdate<ConsentRow>([
+      }) => $ForGeneratedCode.buildUpdate<Consent>([
         id,
         email,
         dedupId,
@@ -5350,7 +5347,7 @@ extension InsertOnConflictConsentRowExt on InsertOnConflict<ConsentRow> {
   );
 }
 
-extension InsertSingleConsentRowExt on InsertSingle<ConsentRow> {
+extension InsertSingleConsentExt on InsertSingle<Consent> {
   /// Build an `INSERT` statement with an `ON CONFLICT` clause.
   ///
   /// The [target] argument specifies the _conflict target_ to be
@@ -5360,7 +5357,7 @@ extension InsertSingleConsentRowExt on InsertSingle<ConsentRow> {
   /// If a row to be inserted violates the _conflict target_ constraint,
   /// then the conflict action is triggered:
   /// * `.doNothing()` to skip insertion of the new row, and,
-  /// * `.update((consentRow, excluded, set) => set(...))` to
+  /// * `.update((consent, excluded, set) => set(...))` to
   ///   update the conflicting row.
   ///
   /// If a row to be inserted violates a constraint other than the one
@@ -5368,19 +5365,18 @@ extension InsertSingleConsentRowExt on InsertSingle<ConsentRow> {
   /// will fail.
   ///
   /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
-  InsertOnConflictSingle<ConsentRow> onConflict(ConsentRowConflict target) =>
+  InsertOnConflictSingle<Consent> onConflict(ConsentConflict target) =>
       $ForGeneratedCode.insertOnConflictSingle(this, target._fields);
 }
 
-extension InsertOnConflictSingleConsentRowExt
-    on InsertOnConflictSingle<ConsentRow> {
+extension InsertOnConflictSingleConsentExt on InsertOnConflictSingle<Consent> {
   /// Build an `INSERT` statement an [upsert-clause][1].
   ///
   /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
   /// constraint previously specified as _conflict target_, the existing
   /// row is updated using the expressions defined with the
   /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
-  ///   * `consentRow` an [Expr] representing the existing row in
+  ///   * `consent` an [Expr] representing the existing row in
   ///     the database,
   ///   * `excluded` an [Expr] representing the row to be inserted in the
   ///     database, and,
@@ -5414,11 +5410,11 @@ extension InsertOnConflictSingleConsentRowExt
   /// > be returned immediately.
   ///
   /// [1]: https://www.sqlite.org/lang_upsert.html
-  UpsertSingle<ConsentRow> update(
-    UpdateSet<ConsentRow> Function(
-      Expr<ConsentRow> consentRow,
-      Expr<ConsentRow> excluded,
-      UpdateSet<ConsentRow> Function({
+  UpsertSingle<Consent> update(
+    UpdateSet<Consent> Function(
+      Expr<Consent> consent,
+      Expr<Consent> excluded,
+      UpdateSet<Consent> Function({
         Expr<String> id,
         Expr<String> email,
         Expr<String> dedupId,
@@ -5433,10 +5429,10 @@ extension InsertOnConflictSingleConsentRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateOnConflictSingle<ConsentRow>(
+  ) => $ForGeneratedCode.updateOnConflictSingle<Consent>(
     this,
-    (consentRow, excluded) => updateBuilder(
-      consentRow,
+    (consent, excluded) => updateBuilder(
+      consent,
       excluded,
       ({
         Expr<String>? id,
@@ -5449,7 +5445,7 @@ extension InsertOnConflictSingleConsentRowExt
         Expr<DateTime>? expiresAt,
         Expr<DateTime?>? lastNotifiedAt,
         Expr<int>? notificationCount,
-      }) => $ForGeneratedCode.buildUpdate<ConsentRow>([
+      }) => $ForGeneratedCode.buildUpdate<Consent>([
         id,
         email,
         dedupId,
@@ -5465,8 +5461,8 @@ extension InsertOnConflictSingleConsentRowExt
   );
 }
 
-final class _$OutgoingEmailRow extends OutgoingEmailRow {
-  _$OutgoingEmailRow._(
+final class _$OutgoingEmail extends OutgoingEmail {
+  _$OutgoingEmail._(
     this.id,
     this.createdAt,
     this.attempts,
@@ -5617,10 +5613,10 @@ final class _$OutgoingEmailRow extends OutgoingEmailRow {
         columns: ['pending_at'],
       ),
     ],
-    readRow: _$OutgoingEmailRow._$fromDatabase,
+    readRow: _$OutgoingEmail._$fromDatabase,
   );
 
-  static OutgoingEmailRow? _$fromDatabase(RowReader row) {
+  static OutgoingEmail? _$fromDatabase(RowReader row) {
     final id = row.readString();
     final createdAt = row.readDateTime();
     final attempts = row.readInt();
@@ -5645,7 +5641,7 @@ final class _$OutgoingEmailRow extends OutgoingEmailRow {
         bodyHtml == null) {
       return null;
     }
-    return _$OutgoingEmailRow._(
+    return _$OutgoingEmail._(
       id!,
       createdAt!,
       attempts!,
@@ -5662,16 +5658,16 @@ final class _$OutgoingEmailRow extends OutgoingEmailRow {
 
   @override
   String toString() =>
-      'OutgoingEmailRow(id: "$id", createdAt: "$createdAt", attempts: "$attempts", lastAttemptedAt: "$lastAttemptedAt", claimId: "$claimId", pendingAt: "$pendingAt", fromEmail: "$fromEmail", recipientEmailsJson: "$recipientEmailsJson", subject: "$subject", bodyText: "$bodyText", bodyHtml: "$bodyHtml")';
+      'OutgoingEmail(id: "$id", createdAt: "$createdAt", attempts: "$attempts", lastAttemptedAt: "$lastAttemptedAt", claimId: "$claimId", pendingAt: "$pendingAt", fromEmail: "$fromEmail", recipientEmailsJson: "$recipientEmailsJson", subject: "$subject", bodyText: "$bodyText", bodyHtml: "$bodyHtml")';
 }
 
-/// Extension methods for table defined in [OutgoingEmailRow].
-extension TableOutgoingEmailRowExt on Table<OutgoingEmailRow> {
+/// Extension methods for table defined in [OutgoingEmail].
+extension TableOutgoingEmailExt on Table<OutgoingEmail> {
   /// Insert row into the `outgoingEmails` table.
   ///
   /// Returns a [InsertSingle] statement on which `.execute` must be
   /// called for the row to be inserted.
-  InsertSingle<OutgoingEmailRow> insert({
+  InsertSingle<OutgoingEmail> insert({
     required Expr<String> id,
     required Expr<DateTime> createdAt,
     required Expr<int> attempts,
@@ -5710,7 +5706,7 @@ extension TableOutgoingEmailRowExt on Table<OutgoingEmailRow> {
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
   /// called for the row to be inserted or updated.
-  UpsertSingle<OutgoingEmailRow> upsert({
+  UpsertSingle<OutgoingEmail> upsert({
     required Expr<String> id,
     required Expr<DateTime> createdAt,
     required Expr<int> attempts,
@@ -5756,7 +5752,7 @@ extension TableOutgoingEmailRowExt on Table<OutgoingEmailRow> {
   ///
   /// Returns a [InsertSingle] statement on which `.execute` must be
   /// called for the row to be inserted.
-  InsertSingle<OutgoingEmailRow> insertValue({
+  InsertSingle<OutgoingEmail> insertValue({
     required String id,
     required DateTime createdAt,
     required int attempts,
@@ -5795,7 +5791,7 @@ extension TableOutgoingEmailRowExt on Table<OutgoingEmailRow> {
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
   /// called for the row to be inserted or updated.
-  UpsertSingle<OutgoingEmailRow> upsertValue({
+  UpsertSingle<OutgoingEmail> upsertValue({
     required String id,
     required DateTime createdAt,
     required int attempts,
@@ -5854,7 +5850,7 @@ extension TableOutgoingEmailRowExt on Table<OutgoingEmailRow> {
   ///
   /// Returns a [Insert] statement on which `.execute` must be
   /// called for the rows to be inserted.
-  Insert<OutgoingEmailRow> insertValuesMapped<T>(
+  Insert<OutgoingEmail> insertValuesMapped<T>(
     Iterable<T> rows, {
     required String Function(T row) id,
     required DateTime Function(T row) createdAt,
@@ -5894,18 +5890,18 @@ extension TableOutgoingEmailRowExt on Table<OutgoingEmailRow> {
   /// To delete multiple rows, using `.where()` to filter which rows
   /// should be deleted. If you wish to delete all rows, use
   /// `.where((_) => toExpr(true)).delete()`.
-  DeleteSingle<OutgoingEmailRow> delete(String id) =>
-      $ForGeneratedCode.deleteSingle(byKey(id), _$OutgoingEmailRow._$table);
+  DeleteSingle<OutgoingEmail> delete(String id) =>
+      $ForGeneratedCode.deleteSingle(byKey(id), _$OutgoingEmail._$table);
 }
 
 /// Extension methods for building queries against the `outgoingEmails` table.
-extension QueryOutgoingEmailRowExt on Query<(Expr<OutgoingEmailRow>,)> {
+extension QueryOutgoingEmailExt on Query<(Expr<OutgoingEmail>,)> {
   /// Lookup a single row in `outgoingEmails` table using the _primary key_.
   ///
   /// Returns a [QuerySingle] object, which returns at-most one row,
   /// when `.fetch()` is called.
-  QuerySingle<(Expr<OutgoingEmailRow>,)> byKey(String id) =>
-      where((outgoingEmailRow) => outgoingEmailRow.id.equalsValue(id)).first;
+  QuerySingle<(Expr<OutgoingEmail>,)> byKey(String id) =>
+      where((outgoingEmail) => outgoingEmail.id.equalsValue(id)).first;
 
   /// Update all rows in the `outgoingEmails` table matching this [Query].
   ///
@@ -5934,10 +5930,10 @@ extension QueryOutgoingEmailRowExt on Query<(Expr<OutgoingEmailRow>,)> {
   /// > the expressions for updating the rows. You should **never** invoke
   /// > the `set` function more than once, and the result should always
   /// > be returned immediately.
-  Update<OutgoingEmailRow> update(
-    UpdateSet<OutgoingEmailRow> Function(
-      Expr<OutgoingEmailRow> outgoingEmailRow,
-      UpdateSet<OutgoingEmailRow> Function({
+  Update<OutgoingEmail> update(
+    UpdateSet<OutgoingEmail> Function(
+      Expr<OutgoingEmail> outgoingEmail,
+      UpdateSet<OutgoingEmail> Function({
         Expr<String> id,
         Expr<DateTime> createdAt,
         Expr<int> attempts,
@@ -5953,11 +5949,11 @@ extension QueryOutgoingEmailRowExt on Query<(Expr<OutgoingEmailRow>,)> {
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.update<OutgoingEmailRow>(
+  ) => $ForGeneratedCode.update<OutgoingEmail>(
     this,
-    _$OutgoingEmailRow._$table,
-    (outgoingEmailRow) => updateBuilder(
-      outgoingEmailRow,
+    _$OutgoingEmail._$table,
+    (outgoingEmail) => updateBuilder(
+      outgoingEmail,
       ({
         Expr<String>? id,
         Expr<DateTime>? createdAt,
@@ -5970,7 +5966,7 @@ extension QueryOutgoingEmailRowExt on Query<(Expr<OutgoingEmailRow>,)> {
         Expr<String>? subject,
         Expr<String>? bodyText,
         Expr<String>? bodyHtml,
-      }) => $ForGeneratedCode.buildUpdate<OutgoingEmailRow>([
+      }) => $ForGeneratedCode.buildUpdate<OutgoingEmail>([
         id,
         createdAt,
         attempts,
@@ -5990,13 +5986,12 @@ extension QueryOutgoingEmailRowExt on Query<(Expr<OutgoingEmailRow>,)> {
   ///
   /// Returns a [Delete] statement on which `.execute()` must be called
   /// for the rows to be deleted.
-  Delete<OutgoingEmailRow> delete() =>
-      $ForGeneratedCode.delete(this, _$OutgoingEmailRow._$table);
+  Delete<OutgoingEmail> delete() =>
+      $ForGeneratedCode.delete(this, _$OutgoingEmail._$table);
 }
 
 /// Extension methods for building point queries against the `outgoingEmails` table.
-extension QuerySingleOutgoingEmailRowExt
-    on QuerySingle<(Expr<OutgoingEmailRow>,)> {
+extension QuerySingleOutgoingEmailExt on QuerySingle<(Expr<OutgoingEmail>,)> {
   /// Update the row (if any) in the `outgoingEmails` table matching this
   /// [QuerySingle].
   ///
@@ -6026,10 +6021,10 @@ extension QuerySingleOutgoingEmailRowExt
   /// > the expressions for updating the rows. You should **never** invoke
   /// > the `set` function more than once, and the result should always
   /// > be returned immediately.
-  UpdateSingle<OutgoingEmailRow> update(
-    UpdateSet<OutgoingEmailRow> Function(
-      Expr<OutgoingEmailRow> outgoingEmailRow,
-      UpdateSet<OutgoingEmailRow> Function({
+  UpdateSingle<OutgoingEmail> update(
+    UpdateSet<OutgoingEmail> Function(
+      Expr<OutgoingEmail> outgoingEmail,
+      UpdateSet<OutgoingEmail> Function({
         Expr<String> id,
         Expr<DateTime> createdAt,
         Expr<int> attempts,
@@ -6045,11 +6040,11 @@ extension QuerySingleOutgoingEmailRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateSingle<OutgoingEmailRow>(
+  ) => $ForGeneratedCode.updateSingle<OutgoingEmail>(
     this,
-    _$OutgoingEmailRow._$table,
-    (outgoingEmailRow) => updateBuilder(
-      outgoingEmailRow,
+    _$OutgoingEmail._$table,
+    (outgoingEmail) => updateBuilder(
+      outgoingEmail,
       ({
         Expr<String>? id,
         Expr<DateTime>? createdAt,
@@ -6062,7 +6057,7 @@ extension QuerySingleOutgoingEmailRowExt
         Expr<String>? subject,
         Expr<String>? bodyText,
         Expr<String>? bodyHtml,
-      }) => $ForGeneratedCode.buildUpdate<OutgoingEmailRow>([
+      }) => $ForGeneratedCode.buildUpdate<OutgoingEmail>([
         id,
         createdAt,
         attempts,
@@ -6083,12 +6078,12 @@ extension QuerySingleOutgoingEmailRowExt
   /// Returns a [DeleteSingle] statement on which `.execute()` must be called
   /// for the row to be deleted. The resulting statement will **not**
   /// fail, if there are no rows matching this query exists.
-  DeleteSingle<OutgoingEmailRow> delete() =>
-      $ForGeneratedCode.deleteSingle(this, _$OutgoingEmailRow._$table);
+  DeleteSingle<OutgoingEmail> delete() =>
+      $ForGeneratedCode.deleteSingle(this, _$OutgoingEmail._$table);
 }
 
 /// Extension methods for expressions on a row in the `outgoingEmails` table.
-extension ExpressionOutgoingEmailRowExt on Expr<OutgoingEmailRow> {
+extension ExpressionOutgoingEmailExt on Expr<OutgoingEmail> {
   Expr<String> get id =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
 
@@ -6129,7 +6124,7 @@ extension ExpressionOutgoingEmailRowExt on Expr<OutgoingEmailRow> {
       $ForGeneratedCode.field(this, 10, $ForGeneratedCode.text);
 }
 
-extension ExpressionNullableOutgoingEmailRowExt on Expr<OutgoingEmailRow?> {
+extension ExpressionNullableOutgoingEmailExt on Expr<OutgoingEmail?> {
   Expr<String?> get id =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
 
@@ -6186,20 +6181,20 @@ extension ExpressionNullableOutgoingEmailRowExt on Expr<OutgoingEmailRow?> {
   Expr<bool> isNull() => isNotNull().not();
 }
 
-/// `Table<OutgoingEmailRow>` conflict targets for use with `.onConflict`.
-enum OutgoingEmailRowConflict {
+/// `Table<OutgoingEmail>` conflict targets for use with `.onConflict`.
+enum OutgoingEmailConflict {
   /// Conflict with an existing row that has a matching primary key.
   ///
   /// Thus, the other row has matching values for:
   /// `id`.
   primaryKey(['id']);
 
-  const OutgoingEmailRowConflict(this._fields);
+  const OutgoingEmailConflict(this._fields);
 
   final List<String> _fields;
 }
 
-extension InsertOutgoingEmailRowExt on Insert<OutgoingEmailRow> {
+extension InsertOutgoingEmailExt on Insert<OutgoingEmail> {
   /// Build an `INSERT` statement with an `ON CONFLICT` clause.
   ///
   /// The [target] argument specifies the _conflict target_ to be
@@ -6209,7 +6204,7 @@ extension InsertOutgoingEmailRowExt on Insert<OutgoingEmailRow> {
   /// If a row to be inserted violates the _conflict target_ constraint,
   /// then the conflict action is triggered:
   /// * `.doNothing()` to skip insertion of the new row, and,
-  /// * `.update((outgoingEmailRow, excluded, set) => set(...))` to
+  /// * `.update((outgoingEmail, excluded, set) => set(...))` to
   ///   update the conflicting row.
   ///
   /// If a row to be inserted violates a constraint other than the one
@@ -6217,20 +6212,18 @@ extension InsertOutgoingEmailRowExt on Insert<OutgoingEmailRow> {
   /// will fail.
   ///
   /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
-  InsertOnConflict<OutgoingEmailRow> onConflict(
-    OutgoingEmailRowConflict target,
-  ) => $ForGeneratedCode.insertOnConflict(this, target._fields);
+  InsertOnConflict<OutgoingEmail> onConflict(OutgoingEmailConflict target) =>
+      $ForGeneratedCode.insertOnConflict(this, target._fields);
 }
 
-extension InsertOnConflictOutgoingEmailRowExt
-    on InsertOnConflict<OutgoingEmailRow> {
+extension InsertOnConflictOutgoingEmailExt on InsertOnConflict<OutgoingEmail> {
   /// Build an `INSERT` statement an [upsert-clause][1].
   ///
   /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
   /// constraint previously specified as _conflict target_, the existing
   /// row is updated using the expressions defined with the
   /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
-  ///   * `outgoingEmailRow` an [Expr] representing the existing row in
+  ///   * `outgoingEmail` an [Expr] representing the existing row in
   ///     the database,
   ///   * `excluded` an [Expr] representing the row to be inserted in the
   ///     database, and,
@@ -6264,11 +6257,11 @@ extension InsertOnConflictOutgoingEmailRowExt
   /// > be returned immediately.
   ///
   /// [1]: https://www.sqlite.org/lang_upsert.html
-  Upsert<OutgoingEmailRow> update(
-    UpdateSet<OutgoingEmailRow> Function(
-      Expr<OutgoingEmailRow> outgoingEmailRow,
-      Expr<OutgoingEmailRow> excluded,
-      UpdateSet<OutgoingEmailRow> Function({
+  Upsert<OutgoingEmail> update(
+    UpdateSet<OutgoingEmail> Function(
+      Expr<OutgoingEmail> outgoingEmail,
+      Expr<OutgoingEmail> excluded,
+      UpdateSet<OutgoingEmail> Function({
         Expr<String> id,
         Expr<DateTime> createdAt,
         Expr<int> attempts,
@@ -6284,10 +6277,10 @@ extension InsertOnConflictOutgoingEmailRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateOnConflict<OutgoingEmailRow>(
+  ) => $ForGeneratedCode.updateOnConflict<OutgoingEmail>(
     this,
-    (outgoingEmailRow, excluded) => updateBuilder(
-      outgoingEmailRow,
+    (outgoingEmail, excluded) => updateBuilder(
+      outgoingEmail,
       excluded,
       ({
         Expr<String>? id,
@@ -6301,7 +6294,7 @@ extension InsertOnConflictOutgoingEmailRowExt
         Expr<String>? subject,
         Expr<String>? bodyText,
         Expr<String>? bodyHtml,
-      }) => $ForGeneratedCode.buildUpdate<OutgoingEmailRow>([
+      }) => $ForGeneratedCode.buildUpdate<OutgoingEmail>([
         id,
         createdAt,
         attempts,
@@ -6318,7 +6311,7 @@ extension InsertOnConflictOutgoingEmailRowExt
   );
 }
 
-extension InsertSingleOutgoingEmailRowExt on InsertSingle<OutgoingEmailRow> {
+extension InsertSingleOutgoingEmailExt on InsertSingle<OutgoingEmail> {
   /// Build an `INSERT` statement with an `ON CONFLICT` clause.
   ///
   /// The [target] argument specifies the _conflict target_ to be
@@ -6328,7 +6321,7 @@ extension InsertSingleOutgoingEmailRowExt on InsertSingle<OutgoingEmailRow> {
   /// If a row to be inserted violates the _conflict target_ constraint,
   /// then the conflict action is triggered:
   /// * `.doNothing()` to skip insertion of the new row, and,
-  /// * `.update((outgoingEmailRow, excluded, set) => set(...))` to
+  /// * `.update((outgoingEmail, excluded, set) => set(...))` to
   ///   update the conflicting row.
   ///
   /// If a row to be inserted violates a constraint other than the one
@@ -6336,20 +6329,20 @@ extension InsertSingleOutgoingEmailRowExt on InsertSingle<OutgoingEmailRow> {
   /// will fail.
   ///
   /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
-  InsertOnConflictSingle<OutgoingEmailRow> onConflict(
-    OutgoingEmailRowConflict target,
+  InsertOnConflictSingle<OutgoingEmail> onConflict(
+    OutgoingEmailConflict target,
   ) => $ForGeneratedCode.insertOnConflictSingle(this, target._fields);
 }
 
-extension InsertOnConflictSingleOutgoingEmailRowExt
-    on InsertOnConflictSingle<OutgoingEmailRow> {
+extension InsertOnConflictSingleOutgoingEmailExt
+    on InsertOnConflictSingle<OutgoingEmail> {
   /// Build an `INSERT` statement an [upsert-clause][1].
   ///
   /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
   /// constraint previously specified as _conflict target_, the existing
   /// row is updated using the expressions defined with the
   /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
-  ///   * `outgoingEmailRow` an [Expr] representing the existing row in
+  ///   * `outgoingEmail` an [Expr] representing the existing row in
   ///     the database,
   ///   * `excluded` an [Expr] representing the row to be inserted in the
   ///     database, and,
@@ -6383,11 +6376,11 @@ extension InsertOnConflictSingleOutgoingEmailRowExt
   /// > be returned immediately.
   ///
   /// [1]: https://www.sqlite.org/lang_upsert.html
-  UpsertSingle<OutgoingEmailRow> update(
-    UpdateSet<OutgoingEmailRow> Function(
-      Expr<OutgoingEmailRow> outgoingEmailRow,
-      Expr<OutgoingEmailRow> excluded,
-      UpdateSet<OutgoingEmailRow> Function({
+  UpsertSingle<OutgoingEmail> update(
+    UpdateSet<OutgoingEmail> Function(
+      Expr<OutgoingEmail> outgoingEmail,
+      Expr<OutgoingEmail> excluded,
+      UpdateSet<OutgoingEmail> Function({
         Expr<String> id,
         Expr<DateTime> createdAt,
         Expr<int> attempts,
@@ -6403,10 +6396,10 @@ extension InsertOnConflictSingleOutgoingEmailRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateOnConflictSingle<OutgoingEmailRow>(
+  ) => $ForGeneratedCode.updateOnConflictSingle<OutgoingEmail>(
     this,
-    (outgoingEmailRow, excluded) => updateBuilder(
-      outgoingEmailRow,
+    (outgoingEmail, excluded) => updateBuilder(
+      outgoingEmail,
       excluded,
       ({
         Expr<String>? id,
@@ -6420,7 +6413,7 @@ extension InsertOnConflictSingleOutgoingEmailRowExt
         Expr<String>? subject,
         Expr<String>? bodyText,
         Expr<String>? bodyHtml,
-      }) => $ForGeneratedCode.buildUpdate<OutgoingEmailRow>([
+      }) => $ForGeneratedCode.buildUpdate<OutgoingEmail>([
         id,
         createdAt,
         attempts,

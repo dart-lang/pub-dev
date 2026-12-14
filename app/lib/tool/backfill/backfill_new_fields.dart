@@ -5,12 +5,10 @@
 import 'package:logging/logging.dart';
 import 'package:pub_dev/account/models.dart';
 import 'package:pub_dev/admin/models.dart';
-import 'package:pub_dev/audit/models.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/package/models.dart';
 import 'package:pub_dev/publisher/models.dart';
-import 'package:pub_dev/service/email/models.dart';
 import 'package:pub_dev/service/security_advisories/models.dart';
 import 'package:pub_dev/shared/datastore.dart';
 import 'package:typed_sql/typed_sql.dart';
@@ -30,20 +28,6 @@ Future<void> backfillNewFields() async {
   // query + delete afterwards removes whatever was left behind.
   final root = dbService.emptyKey;
 
-  await _deleteKind<Consent>(
-    'Consent',
-    _keys<String>(
-      '',
-      (db, after, n) => db.consents
-          .where((r) => r.id.greaterThanValue(after))
-          .orderBy((r) => [(r.id, Order.ascending)])
-          .limit(n)
-          .select((r) => (r.id,))
-          .fetch(),
-      (id) => root.append(Consent, id: id),
-    ),
-  );
-
   await _deleteKind<Like>(
     'Like',
     _keys<(String, String)>(
@@ -61,34 +45,6 @@ Future<void> backfillNewFields() async {
           .select((l) => (l.userId, l.package))
           .fetch(),
       (r) => root.append(User, id: r.$1).append(Like, id: r.$2),
-    ),
-  );
-
-  await _deleteKind<OutgoingEmail>(
-    'OutgoingEmail',
-    _keys<String>(
-      '',
-      (db, after, n) => db.outgoingEmails
-          .where((r) => r.id.greaterThanValue(after))
-          .orderBy((r) => [(r.id, Order.ascending)])
-          .limit(n)
-          .select((r) => (r.id,))
-          .fetch(),
-      (id) => root.append(OutgoingEmail, id: id),
-    ),
-  );
-
-  await _deleteKind<AuditLogRecord>(
-    'AuditLogRecord',
-    _keys<String>(
-      '',
-      (db, after, n) => db.auditLogRecords
-          .where((r) => r.id.greaterThanValue(after))
-          .orderBy((r) => [(r.id, Order.ascending)])
-          .limit(n)
-          .select((r) => (r.id,))
-          .fetch(),
-      (id) => root.append(AuditLogRecord, id: id),
     ),
   );
 
