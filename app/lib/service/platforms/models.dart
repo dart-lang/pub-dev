@@ -48,7 +48,7 @@ final class RegisteredPlatformsFileContent {
     for (final entry in this.platforms) {
       if (!isValidPlatformKey(entry.platform)) {
         throw FormatException(
-          '"${entry.platform}" must match ^[a-z][a-z0-9_-]*\$.',
+          '"${entry.platform}" must match ^[a-z][a-z0-9_]*\$.',
         );
       }
       if (!seen.add(entry.platform)) {
