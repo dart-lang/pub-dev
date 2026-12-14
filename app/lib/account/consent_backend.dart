@@ -21,6 +21,7 @@ import '../package/backend.dart';
 import '../publisher/backend.dart';
 import '../service/email/backend.dart';
 import '../service/email/email_templates.dart' show createInviteEmail;
+import '../shared/datastore.dart';
 import '../shared/exceptions.dart';
 import '../shared/urls.dart';
 import 'backend.dart';
@@ -56,7 +57,9 @@ class ConsentBackend {
     ConsentKind.publisherMember: _PublisherMemberAction(),
   };
 
-  ConsentBackend();
+  final DatastoreDB _db;
+
+  ConsentBackend(this._db);
 
   /// Returns the consent details.
   Future<api.Consent> getConsent(String consentId, String userEmail) async {
@@ -373,6 +376,9 @@ class ConsentBackend {
     AuditLogEntry? record;
     await retry(() async {
       if (action != null) record ??= await fn(action);
+      // The Datastore copy is removed first, otherwise the previous release could
+      // re-create the SQL row from it.
+      await _db.commit(deletes: [_db.emptyKey.append(Consent, id: consent.id)]);
       await primaryDatabase.transactWithRetry((db) async {
         final deleted = await db.consents
             .byKey(consent.id)
