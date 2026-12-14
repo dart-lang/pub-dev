@@ -270,7 +270,7 @@ Future<R> _withPubServices<R>(FutureOr<R> Function() fn) async {
         await setupCache();
 
         registerAccountBackend(AccountBackend());
-        registerAdminBackend(AdminBackend(dbService));
+        registerAdminBackend(AdminBackend());
         registerAnnouncementBackend(AnnouncementBackend());
         registerScopeExitCallback(announcementBackend.close);
         registerApiExporter(

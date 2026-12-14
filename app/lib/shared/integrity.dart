@@ -21,7 +21,7 @@ import 'package:typed_sql/typed_sql.dart';
 import '../account/agent.dart';
 import '../account/models.dart';
 import '../admin/backend.dart';
-import '../admin/models.dart' hide ModerationActionLog;
+import '../admin/models.dart';
 import '../package/backend.dart';
 import '../package/model_properties.dart';
 import '../package/models.dart';
@@ -923,7 +923,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
         (db) => db.moderationCases.byKey(mc.appealedCaseId!).fetch(),
       );
       if (appealed == null) {
-        yield 'ModerationCase "${mc.caseId}" references an appealed case that does not exists.';
+        yield 'ModerationCase "${mc.caseId}" references an appealed case that does not exist.';
       }
     }
   }

@@ -20,7 +20,7 @@ can't be updated, administrators must not be able to update publisher options.
 ''',
   options: {
     'case':
-        'The ModerationCase.caseId that this action is part of (or `none`).',
+        'The caseId of the moderation case that this action is part of (or `none`).',
     'publisher': 'The publisherId to be moderated',
     'state':
         'Set moderated state true / false. Returns current state if omitted.',

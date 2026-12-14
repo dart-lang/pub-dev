@@ -85,12 +85,10 @@ Future<void> expectModerationActions(
   String? subject,
   required List<ModerationAction> actions,
 }) async {
-  final mc = await adminBackend.lookupModerationCase(caseId);
-  final list = mc!
-      .getActionLog()
-      .entries
+  final logs = await adminBackend.fetchModerationActionLogs(caseId);
+  final list = logs
       .where((e) => subject == null || e.subject == subject)
-      .map((e) => e.moderationAction)
+      .map((e) => ModerationAction.values.byName(e.action))
       .toList();
   expect(list, actions);
 }

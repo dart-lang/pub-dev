@@ -4,7 +4,7 @@
 
 import 'package:logging/logging.dart';
 import 'package:pub_dev/account/models.dart';
-import 'package:pub_dev/admin/backend.dart';
+import 'package:pub_dev/admin/models.dart';
 import 'package:pub_dev/audit/models.dart';
 import 'package:pub_dev/package/models.dart';
 import 'package:pub_dev/service/email/models.dart';
@@ -19,10 +19,6 @@ final _logger = Logger('backfill_new_fields');
 /// CHANGELOG.md must be updated with the new fields, and the next
 /// release could remove the backfill from here.
 Future<void> backfillNewFields() async {
-  // NOTE: Keep this around until the ModerationCase Datastore copy is removed.
-  _logger.info('Backfilling moderation cases in Datastore...');
-  await adminBackend.backfillModerationCasesDatastoreFromSql();
-
   // NOTE: Keep this around until the Datastore entities are gone.
   _logger.info('Deleting Like entities from Datastore...');
   await dbService.deleteWithQuery<Like>(dbService.query<Like>());
@@ -50,5 +46,11 @@ Future<void> backfillNewFields() async {
   _logger.info('Deleting SecurityAdvisory entities from Datastore...');
   await dbService.deleteWithQuery<SecurityAdvisory>(
     dbService.query<SecurityAdvisory>(),
+  );
+
+  // NOTE: Keep this around until the ModerationCase Datastore entities are gone.
+  _logger.info('Deleting ModerationCase entities from Datastore...');
+  await dbService.deleteWithQuery<ModerationCase>(
+    dbService.query<ModerationCase>(),
   );
 }
