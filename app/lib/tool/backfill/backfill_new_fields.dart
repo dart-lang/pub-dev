@@ -7,6 +7,7 @@ import 'package:pub_dev/account/models.dart';
 import 'package:pub_dev/admin/models.dart';
 import 'package:pub_dev/audit/models.dart';
 import 'package:pub_dev/package/models.dart';
+import 'package:pub_dev/publisher/models.dart';
 import 'package:pub_dev/service/email/models.dart';
 import 'package:pub_dev/service/security_advisories/models.dart';
 import 'package:pub_dev/shared/datastore.dart';
@@ -56,4 +57,31 @@ Future<void> backfillNewFields() async {
   await dbService.deleteWithQuery<ModerationCase>(
     dbService.query<ModerationCase>(),
   );
+
+  _logger.info('Deleting User entities from Datastore...');
+  await dbService.deleteWithQuery<User>(dbService.query<User>());
+
+  _logger.info('Deleting OAuthUserID entities from Datastore...');
+  await dbService.deleteWithQuery<OAuthUserID>(dbService.query<OAuthUserID>());
+
+  _logger.info('Deleting PublisherMember entities from Datastore...');
+  await dbService.deleteWithQuery<PublisherMember>(
+    dbService.query<PublisherMember>(),
+  );
+
+  _logger.info('Deleting Publisher entities from Datastore...');
+  await dbService.deleteWithQuery<Publisher>(dbService.query<Publisher>());
+
+  _logger.info('Deleting PackageVersionAsset entities from Datastore...');
+  await dbService.deleteWithQuery<PackageVersionAsset>(
+    dbService.query<PackageVersionAsset>(),
+  );
+
+  _logger.info('Deleting PackageVersion entities from Datastore...');
+  await dbService.deleteWithQuery<PackageVersion>(
+    dbService.query<PackageVersion>(),
+  );
+
+  _logger.info('Deleting Package entities from Datastore...');
+  await dbService.deleteWithQuery<Package>(dbService.query<Package>());
 }

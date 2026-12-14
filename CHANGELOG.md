@@ -2,6 +2,7 @@ Important changes to data models, configuration, and migrations between each
 AppEngine version, listed here to ease deployment and troubleshooting.
 
 ## Next Release (replace with git tag when deployed)
+ * Note: deleting remaining Datastore entities.
 
 ## `20261214t141600-all`
  * Bump runtimeVersion to `2026.12.14`.
