@@ -36,7 +36,15 @@ disallows unpublishing packages except for very few cases.
 
 If you are no longer maintaining a package, you can [mark it
 discontinued](https://dart.dev/tools/pub/publishing#discontinue), and it will
-disappear from pub.dev search.
+disappear from pub.dev search. You can also [retract a package
+version](https://dart.dev/tools/pub/publishing#retract) within 7 days of
+publication.
+
+In the rare cases where deletion is permitted under the
+[pub.dev policy](https://pub.dev/policy) (such as an accidental publication
+within 48 hours with no widespread usage), a package administrator can request
+deletion of the package or specific versions from the **Request deletion**
+section on the package's **Admin** tab.
 
 [pub-tool]: https://dart.dev/tools/pub
 [pub-publish]: https://dart.dev/tools/pub/publishing

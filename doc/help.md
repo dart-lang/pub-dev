@@ -14,6 +14,11 @@ To report issues or bugs in a package, please use the
 To report concerns over potential [policy issues](/policy),
 please use the "Report package" link, see [content moderation][1].
 
+To request deletion of a package or version you administer, use the
+**Request deletion** section on the package's **Admin** tab (see
+[publishing packages](/help/publishing#discontinuing-a-package) for
+alternatives and when deletion is allowed).
+
 [1]: /help/content-moderation
 
 ## Contact us
