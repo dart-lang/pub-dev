@@ -152,6 +152,182 @@ class _PkgAdminWidget {
         (_) => _removeUploader(btn.getAttribute('data-email')!),
       );
     }
+    _setupDeletionRequest();
+  }
+
+  void _setupDeletionRequest() {
+    final form = document.getElementById('-pkg-admin-deletion-form');
+    final scopePackage =
+        document.getElementById('-pkg-admin-deletion-scope-package')
+            as HTMLInputElement?;
+    final scopeVersions =
+        document.getElementById('-pkg-admin-deletion-scope-versions')
+            as HTMLInputElement?;
+    final versionsBlock = document.getElementById(
+      '-pkg-admin-deletion-versions-block',
+    );
+    final categoryInput = document.getElementById(
+      '-pkg-admin-deletion-category',
+    );
+    final reasonInput =
+        document.getElementById('-pkg-admin-deletion-reason')
+            as HTMLTextAreaElement?;
+    final extraVersionsInput =
+        document.getElementById('-pkg-admin-deletion-extra-versions')
+            as HTMLInputElement?;
+    final acknowledgeCheckbox =
+        document.getElementById('-pkg-admin-deletion-acknowledge')
+            as HTMLInputElement?;
+    final submitButton = document.getElementById(
+      '-pkg-admin-deletion-submit-button',
+    );
+    final withdrawButton = document.getElementById(
+      '-pkg-admin-deletion-withdraw-button',
+    );
+
+    void updateScopeVisibility() {
+      if (versionsBlock == null) return;
+      if (scopeVersions?.checked ?? false) {
+        versionsBlock.classList.remove('-pub-form-block-hidden');
+      } else {
+        versionsBlock.classList.add('-pub-form-block-hidden');
+      }
+    }
+
+    scopePackage?.onChange.listen((_) => updateScopeVisibility());
+    scopeVersions?.onChange.listen((_) => updateScopeVisibility());
+    updateScopeVisibility();
+
+    submitButton?.onClick.listen((_) async {
+      final isVersionsScope = scopeVersions?.checked ?? false;
+      final scope = isVersionsScope
+          ? PackageDeletionScope.versions
+          : PackageDeletionScope.package;
+
+      List<String>? versions;
+      if (isVersionsScope) {
+        final selected = <String>{};
+        for (final checkbox
+            in document
+                .querySelectorAll('.-pkg-admin-deletion-version-checkbox')
+                .toElementList<HTMLInputElement>()) {
+          if (checkbox.checked) {
+            selected.add(checkbox.value.trim());
+          }
+        }
+        final extraRaw = extraVersionsInput?.value ?? '';
+        for (final part in extraRaw.split(RegExp(r'[,\s]+'))) {
+          final trimmed = part.trim();
+          if (trimmed.isNotEmpty) {
+            selected.add(trimmed);
+          }
+        }
+        if (selected.isEmpty) {
+          await modalMessage(
+            'Input validation',
+            'Please select at least one version to delete.',
+          );
+          return;
+        }
+        final totalVisible = int.tryParse(
+          form?.getAttribute('data-total-visible-versions') ?? '',
+        );
+        if (extraRaw.trim().isEmpty &&
+            totalVisible != null &&
+            selected.length >= totalVisible) {
+          await modalMessage(
+            'Input validation',
+            'At least one visible version must be kept. '
+                'Select "Entire package" to request deleting all versions.',
+          );
+          return;
+        }
+        versions = selected.toList();
+      }
+
+      final category = dropdownSelected(categoryInput)?.trim() ?? '';
+      if (category.isEmpty) {
+        await modalMessage(
+          'Input validation',
+          'Please select a reason category.',
+        );
+        return;
+      }
+
+      final reason = reasonInput?.value.trim() ?? '';
+      if (reason.length < 20) {
+        await modalMessage(
+          'Input validation',
+          'Please provide a reason of at least 20 characters.',
+        );
+        return;
+      }
+
+      if (!(acknowledgeCheckbox?.checked ?? false)) {
+        await modalMessage(
+          'Input validation',
+          'Please confirm that you understand deleted package names and '
+              'version numbers cannot be reused.',
+        );
+        return;
+      }
+
+      final packageName = pageData.pkgData!.package;
+      final confirmText = versions == null
+          ? 'Submit a deletion request for the entire package "$packageName"? '
+                'This will email support@pub.dev and notify all other '
+                'administrators of the package.'
+          : 'Submit a deletion request for ${versions.length} '
+                '${versions.length == 1 ? 'version' : 'versions'} of '
+                '"$packageName" (${versions.join(', ')})? This will email '
+                'support@pub.dev and notify all other administrators of the '
+                'package.';
+      final confirmed = await modalConfirm(
+        HTMLParagraphElement()..textContent = confirmText,
+      );
+      if (!confirmed) return;
+
+      await api_client.rpc<void>(
+        fn: () async {
+          await api_client.client.createPackageDeletionRequest(
+            packageName,
+            CreatePackageDeletionRequest(
+              scope: scope,
+              versions: versions,
+              reasonCategory: category,
+              reason: reason,
+              acknowledgePermanentBlock: true,
+            ),
+          );
+        },
+        successMessage:
+            'Deletion request submitted to support@pub.dev. '
+            'The page will reload.',
+        onSuccess: (_) => window.location.reload(),
+      );
+    });
+
+    withdrawButton?.onClick.listen((_) async {
+      final requestId = withdrawButton.getAttribute('data-request-id');
+      if (requestId == null || requestId.isEmpty) return;
+      final confirmed = await modalConfirm(
+        HTMLParagraphElement()
+          ..textContent =
+              'Are you sure you want to withdraw deletion request $requestId?',
+      );
+      if (!confirmed) return;
+
+      await api_client.rpc<void>(
+        fn: () async {
+          await api_client.client.withdrawPackageDeletionRequest(
+            pageData.pkgData!.package,
+            requestId,
+          );
+        },
+        successMessage: 'Deletion request withdrawn. The page will reload.',
+        onSuccess: (_) => window.location.reload(),
+      );
+    });
   }
 
   void _setupAutomatedPublishing() {

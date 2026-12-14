@@ -279,6 +279,9 @@
                       <div class="pub-toc-node pub-toc-node-1">
                         <a href="#version-retraction">Version retraction</a>
                       </div>
+                      <div class="pub-toc-node pub-toc-node-0">
+                        <a href="#request-deletion">Request deletion</a>
+                      </div>
                     </div>
                   </div>
                   <a name="ownership"></a>
@@ -520,6 +523,115 @@
                     <p>
                       <button id="-admin-restore-retract-package-version-button" class="pub-button pub-button--raised pub-button-danger">Restore Retraced Package Version</button>
                     </p>
+                  </div>
+                  <div id="-pkg-admin-deletion-section" class="pkg-admin-deletion-section">
+                    <a name="request-deletion"></a>
+                    <h2>Request deletion</h2>
+                    <div class="pkg-admin-deletion-alternatives">
+                      <p>
+                        Published packages and versions normally cannot be deleted so that existing dependents do not break (see the
+                        <a href="/policy">pub.dev policy</a>
+                        ).
+                        <strong>Consider these alternatives before requesting deletion:</strong>
+                      </p>
+                      <ul>
+                        <li>
+                          <p>
+                            <a href="#discontinued">
+                              <strong>Mark as discontinued</strong>
+                            </a>
+                            to hide an unmaintained package from search results and optionally suggest a replacement, without breaking existing users.
+                          </p>
+                        </li>
+                        <li>
+                          <p>
+                            <a href="#unlisted">
+                              <strong>Unlist the package</strong>
+                            </a>
+                            to hide it from default search results while keeping it publicly available.
+                          </p>
+                        </li>
+                        <li>
+                          <p>
+                            <a href="#version-retraction">
+                              <strong>Retract a version</strong>
+                            </a>
+                            (within 7 days of publication) to warn developers and stop new dependencies on a broken release without breaking existing lockfiles.
+                          </p>
+                        </li>
+                      </ul>
+                    </div>
+                    <p>
+                      Deletion requests are reviewed manually by the pub.dev support team. Exceptions are typically granted for accidental publications reported within 48 hours with no widespread usage, or for unauthorized or sensitive content. Submitting this form notifies
+                      <code>support@pub.dev</code>
+                      and records your authenticated request, so no separate email verification step is needed.
+                    </p>
+                    <p>
+                      This package was first published on
+                      <strong>%%published-date%%</strong>
+                      (within the 48-hour window).
+                    </p>
+                    <p class="warning">If you accidentally published a secret or credential, revoke and rotate it immediately. Deletion requests are reviewed manually, mirrors and caches may hold copies, and deleted archives are retained for about 2 months before permanent removal. Do not paste secret values into the reason field.</p>
+                    <div id="-pkg-admin-deletion-form" data-total-visible-versions="2">
+                      <div class="mdc-form-field pkg-admin-deletion-scope">
+                        <strong>Scope</strong>
+                        <div>
+                          <input id="-pkg-admin-deletion-scope-package" type="radio" name="deletion-scope" value="package" checked=""/>
+                          <label for="-pkg-admin-deletion-scope-package">Entire package (2 visible versions)</label>
+                        </div>
+                        <div>
+                          <input id="-pkg-admin-deletion-scope-versions" type="radio" name="deletion-scope" value="versions"/>
+                          <label for="-pkg-admin-deletion-scope-versions">Specific versions</label>
+                        </div>
+                      </div>
+                      <div id="-pkg-admin-deletion-versions-block" class="-pub-form-checkbox-indent -pub-form-block-hidden pkg-admin-deletion-versions-block">
+                        <p>Select the versions to delete. At least one visible version must be kept; choose "Entire package" to delete them all.</p>
+                        <div class="pkg-admin-deletion-version-list">
+                          <div class="pub-checkbox">
+                            <input id="-pkg-admin-deletion-version-0" class="pub-checkbox-input -pkg-admin-deletion-version-checkbox" type="checkbox" value="2.0.0"/>
+                            <label class="pub-checkbox-label" for="-pkg-admin-deletion-version-0">
+                              <code>2.0.0</code>
+                              (published %%published-date%%, within 48h)
+                            </label>
+                          </div>
+                          <div class="pub-checkbox">
+                            <input id="-pkg-admin-deletion-version-1" class="pub-checkbox-input -pkg-admin-deletion-version-checkbox" type="checkbox" value="1.0.0"/>
+                            <label class="pub-checkbox-label" for="-pkg-admin-deletion-version-1">
+                              <code>1.0.0</code>
+                              (published %%published-date%%, within 48h, retracted)
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="-pub-form-textfield-row">
+                        <div class="pub-select -admin-dropdown">
+                          <label class="pub-select-label" for="-pkg-admin-deletion-category">Reason category</label>
+                          <select id="-pkg-admin-deletion-category" class="pub-select-input">
+                            <option value="" disabled="disabled" selected="selected">Select a category...</option>
+                            <option value="accidental-publish">Published by mistake</option>
+                            <option value="leaked-secret">Contains leaked secret or sensitive data</option>
+                            <option value="unauthorized-content">Published without authorization</option>
+                            <option value="other">Other</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div class="-pub-form-textfield-row">
+                        <div class="pub-text-field pub-text-field--textarea">
+                          <label class="pub-text-field-label" for="-pkg-admin-deletion-reason">Reason (required, at least 20 characters)</label>
+                          <textarea id="-pkg-admin-deletion-reason" class="pub-text-field-input" rows="5" cols="60" maxlength="4096"></textarea>
+                          <div class="pub-text-field-character-counter">0 / 4096</div>
+                        </div>
+                      </div>
+                      <div class="-pub-form-checkbox-row">
+                        <div class="pub-checkbox">
+                          <input id="-pkg-admin-deletion-acknowledge" class="pub-checkbox-input" type="checkbox"/>
+                          <label class="pub-checkbox-label" for="-pkg-admin-deletion-acknowledge">I understand that deleted package names and version numbers are permanently blocked and cannot be reused, and that other administrators of this package will be notified.</label>
+                        </div>
+                      </div>
+                      <p>
+                        <button id="-pkg-admin-deletion-submit-button" class="pub-button pub-button--raised pub-button-danger">Request deletion</button>
+                      </p>
+                    </div>
                   </div>
                 </section>
               </div>

@@ -324,3 +324,127 @@ class InviteUploaderRequest {
       _$InviteUploaderRequestFromJson(json);
   Map<String, dynamic> toJson() => _$InviteUploaderRequestToJson(this);
 }
+
+/// Scope values for [CreatePackageDeletionRequest].
+abstract final class PackageDeletionScope {
+  /// Deletion of the entire package.
+  static const package = 'package';
+
+  /// Deletion of a subset of visible package versions.
+  static const versions = 'versions';
+
+  /// All supported scope values.
+  static const values = <String>[package, versions];
+}
+
+/// Reason category values for [CreatePackageDeletionRequest].
+abstract final class PackageDeletionReasonCategory {
+  /// The package or version was published by mistake.
+  static const accidentalPublish = 'accidental-publish';
+
+  /// The package or version contains a leaked secret or sensitive data.
+  static const leakedSecret = 'leaked-secret';
+
+  /// The package or version was published without authorization.
+  static const unauthorizedContent = 'unauthorized-content';
+
+  /// Another reason explained in the request's free-text reason field.
+  static const other = 'other';
+
+  /// All supported reason category values.
+  static const values = <String>[
+    accidentalPublish,
+    leakedSecret,
+    unauthorizedContent,
+    other,
+  ];
+
+  /// Human-readable labels keyed by reason category value.
+  static const labels = <String, String>{
+    accidentalPublish: 'Published by mistake',
+    leakedSecret: 'Contains leaked secret or sensitive data',
+    unauthorizedContent: 'Published without authorization',
+    other: 'Other',
+  };
+}
+
+/// Request payload for filing a package or package-version deletion request.
+@JsonSerializable(includeIfNull: false)
+final class CreatePackageDeletionRequest {
+  /// One of [PackageDeletionScope.values].
+  final String scope;
+
+  /// Versions to delete when [scope] is [PackageDeletionScope.versions].
+  ///
+  /// Must be `null` or empty when [scope] is [PackageDeletionScope.package].
+  final List<String>? versions;
+
+  /// One of [PackageDeletionReasonCategory.values].
+  final String reasonCategory;
+
+  /// Mandatory explanation sent to `support@pub.dev`.
+  final String reason;
+
+  /// Confirmation that deleted package names and version numbers cannot be
+  /// reused.
+  final bool acknowledgePermanentBlock;
+
+  CreatePackageDeletionRequest({
+    required this.scope,
+    List<String>? versions,
+    required this.reasonCategory,
+    required this.reason,
+    required this.acknowledgePermanentBlock,
+  }) : versions = versions == null ? null : List<String>.of(versions);
+
+  factory CreatePackageDeletionRequest.fromJson(Map<String, dynamic> json) =>
+      _$CreatePackageDeletionRequestFromJson(json);
+  Map<String, dynamic> toJson() => _$CreatePackageDeletionRequestToJson(this);
+}
+
+/// Summary of a registered package deletion request.
+@JsonSerializable(includeIfNull: false)
+final class PackageDeletionRequestInfo {
+  /// Unique identifier of the deletion request.
+  final String id;
+
+  /// Name of the target package.
+  final String package;
+
+  /// One of [PackageDeletionScope.values].
+  final String scope;
+
+  /// Requested versions when [scope] is [PackageDeletionScope.versions].
+  final List<String>? versions;
+
+  /// One of [PackageDeletionReasonCategory.values].
+  final String reasonCategory;
+
+  /// Current status (`pending`, `fulfilled`, `rejected`, or `withdrawn`).
+  final String status;
+
+  /// When the request was created (UTC).
+  final DateTime createdAt;
+
+  /// When the request expires (UTC).
+  final DateTime expiresAt;
+
+  /// When the request was resolved, if resolved (UTC).
+  final DateTime? resolvedAt;
+
+  PackageDeletionRequestInfo({
+    required this.id,
+    required this.package,
+    required this.scope,
+    List<String>? versions,
+    required this.reasonCategory,
+    required this.status,
+    required this.createdAt,
+    required this.expiresAt,
+    this.resolvedAt,
+  }) : versions = versions == null ? null : List<String>.of(versions);
+
+  factory PackageDeletionRequestInfo.fromJson(Map<String, dynamic> json) =>
+      _$PackageDeletionRequestInfoFromJson(json);
+  Map<String, dynamic> toJson() => _$PackageDeletionRequestInfoToJson(this);
+}

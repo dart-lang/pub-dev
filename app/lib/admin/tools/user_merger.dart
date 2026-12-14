@@ -12,6 +12,7 @@ import 'package:pub_dev/audit/backend.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/package/backend.dart';
+import 'package:pub_dev/package/deletion_request_backend.dart';
 import 'package:pub_dev/publisher/backend.dart';
 import 'package:pub_dev/shared/exceptions.dart';
 import 'package:typed_sql/typed_sql.dart' hide Query;
@@ -96,6 +97,9 @@ class UserMerger {
 
     // PackageTombstone
     await packageBackend.replaceUploaderInTombstones(fromUserId, toUserId);
+
+    // PackageDeletionRequest
+    await packageDeletionRequestBackend.replaceUserId(fromUserId, toUserId);
 
     // PackageVersion
     final versionKeys = await primaryDatabase.withRetry(

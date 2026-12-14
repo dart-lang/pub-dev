@@ -713,6 +713,44 @@ Router _$PubApiRouter(PubApi service) {
       return $utilities.unhandledError(e, st);
     }
   });
+  router.add('POST', r'/api/packages/<package>/deletion-requests', (
+    Request request,
+    String package,
+  ) async {
+    try {
+      final _$result = await service.createPackageDeletionRequest(
+        request,
+        package,
+        await $utilities.decodeJson<CreatePackageDeletionRequest>(
+          request,
+          (o) => CreatePackageDeletionRequest.fromJson(o),
+        ),
+      );
+      return $utilities.jsonResponse(_$result.toJson());
+    } on ApiResponseException catch (e) {
+      return e.asApiResponse();
+    } catch (e, st) {
+      return $utilities.unhandledError(e, st);
+    }
+  });
+  router.add(
+    'POST',
+    r'/api/packages/<package>/deletion-requests/<requestId>/withdraw',
+    (Request request, String package, String requestId) async {
+      try {
+        final _$result = await service.withdrawPackageDeletionRequest(
+          request,
+          package,
+          requestId,
+        );
+        return $utilities.jsonResponse(_$result.toJson());
+      } on ApiResponseException catch (e) {
+        return e.asApiResponse();
+      } catch (e, st) {
+        return $utilities.unhandledError(e, st);
+      }
+    },
+  );
   router.add('GET', r'/api/packages/<package>/score', (
     Request request,
     String package,

@@ -22,6 +22,10 @@ import 'moderation_case_resolve.dart';
 import 'moderation_case_update.dart';
 import 'moderation_transparency_metrics.dart';
 import 'package_delete.dart';
+import 'package_deletion_request_fulfill.dart';
+import 'package_deletion_request_info.dart';
+import 'package_deletion_request_list.dart';
+import 'package_deletion_request_reject.dart';
 import 'package_discontinue.dart';
 import 'package_info.dart';
 import 'package_invite_uploader.dart';
@@ -116,6 +120,10 @@ final class AdminAction {
     moderationCaseUpdate,
     moderationTransparencyMetrics,
     packageDelete,
+    packageDeletionRequestFulfill,
+    packageDeletionRequestInfo,
+    packageDeletionRequestList,
+    packageDeletionRequestReject,
     packageDiscontinue,
     packageInfo,
     packageInviteUploader,

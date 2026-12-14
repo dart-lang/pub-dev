@@ -14,6 +14,7 @@ AppEngine version, listed here to ease deployment and troubleshooting.
  * Note: `Publisher` and `PublisherMember` Datastore entities are no longer written, read or migrated; Datastore entries will be deleted in a follow-up release.
  * Note: `ModerationCase` Datastore entities are no longer written, read or migrated, Datastore entities are deleted.
  * Note: `Consent` Datastore entities are no longer written, read or migrated.
+ * Added `package_deletion_requests` SQL table (`000029_package_deletion_request.sql`) and `package-deletion-requested` rate limits for authenticated deletion requests from the package admin page.
 
 ## `20261210t124300-all`
  * Bump runtimeVersion to `2026.12.10`.

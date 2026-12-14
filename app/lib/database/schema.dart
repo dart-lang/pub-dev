@@ -83,6 +83,8 @@ abstract final class PrimarySchema extends Schema {
 
   Table<PackageTombstone> get packageTombstones;
 
+  Table<PackageDeletionRequest> get packageDeletionRequests;
+
   Table<ReservedPackage> get reservedPackages;
 
   Table<DownloadCount> get downloadCounts;

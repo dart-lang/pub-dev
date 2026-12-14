@@ -202,3 +202,57 @@ InviteUploaderRequest _$InviteUploaderRequestFromJson(
 Map<String, dynamic> _$InviteUploaderRequestToJson(
   InviteUploaderRequest instance,
 ) => <String, dynamic>{'email': instance.email};
+
+CreatePackageDeletionRequest _$CreatePackageDeletionRequestFromJson(
+  Map<String, dynamic> json,
+) => CreatePackageDeletionRequest(
+  scope: json['scope'] as String,
+  versions: (json['versions'] as List<dynamic>?)
+      ?.map((e) => e as String)
+      .toList(),
+  reasonCategory: json['reasonCategory'] as String,
+  reason: json['reason'] as String,
+  acknowledgePermanentBlock: json['acknowledgePermanentBlock'] as bool,
+);
+
+Map<String, dynamic> _$CreatePackageDeletionRequestToJson(
+  CreatePackageDeletionRequest instance,
+) => <String, dynamic>{
+  'scope': instance.scope,
+  'versions': ?instance.versions,
+  'reasonCategory': instance.reasonCategory,
+  'reason': instance.reason,
+  'acknowledgePermanentBlock': instance.acknowledgePermanentBlock,
+};
+
+PackageDeletionRequestInfo _$PackageDeletionRequestInfoFromJson(
+  Map<String, dynamic> json,
+) => PackageDeletionRequestInfo(
+  id: json['id'] as String,
+  package: json['package'] as String,
+  scope: json['scope'] as String,
+  versions: (json['versions'] as List<dynamic>?)
+      ?.map((e) => e as String)
+      .toList(),
+  reasonCategory: json['reasonCategory'] as String,
+  status: json['status'] as String,
+  createdAt: DateTime.parse(json['createdAt'] as String),
+  expiresAt: DateTime.parse(json['expiresAt'] as String),
+  resolvedAt: json['resolvedAt'] == null
+      ? null
+      : DateTime.parse(json['resolvedAt'] as String),
+);
+
+Map<String, dynamic> _$PackageDeletionRequestInfoToJson(
+  PackageDeletionRequestInfo instance,
+) => <String, dynamic>{
+  'id': instance.id,
+  'package': instance.package,
+  'scope': instance.scope,
+  'versions': ?instance.versions,
+  'reasonCategory': instance.reasonCategory,
+  'status': instance.status,
+  'createdAt': instance.createdAt.toIso8601String(),
+  'expiresAt': instance.expiresAt.toIso8601String(),
+  'resolvedAt': ?instance.resolvedAt?.toIso8601String(),
+};

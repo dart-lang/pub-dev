@@ -37,6 +37,15 @@ void main() {
             'defaultUser': 'admin@pub.dev',
             'generatedPackages': [
               {'name': 'test_pkg'},
+              {
+                'name': 'deletion_pkg',
+                'versions': [
+                  {'version': '1.0.0'},
+                  {'version': '1.1.0'},
+                  {'version': '1.2.0'},
+                ],
+                'retractedVersions': ['1.1.0'],
+              },
             ],
           },
         }),
@@ -96,6 +105,46 @@ void main() {
           'checked',
         );
         expect(value, false);
+      });
+
+      // request deletion and withdraw
+      await user.withBrowserPage((page) async {
+        await page.gotoOrigin('/packages/deletion_pkg/admin');
+        await page.waitForLayout(['#-pkg-admin-deletion-section']);
+        await page.takeScreenshots(
+          prefix: 'package-page/admin-deletion-request-package',
+          selector: '#-pkg-admin-deletion-section',
+        );
+
+        await page.waitAndClick('#-pkg-admin-deletion-scope-versions');
+        await page.waitForLayout(['#-pkg-admin-deletion-versions-block']);
+        await page.waitAndClick('#-pkg-admin-deletion-version-0');
+        await page.select('#-pkg-admin-deletion-category', [
+          'accidental-publish',
+        ]);
+        await page.waitFocusAndType(
+          '#-pkg-admin-deletion-reason',
+          'Published version by mistake before the release was ready.',
+        );
+        await page.waitAndClick('#-pkg-admin-deletion-acknowledge');
+        await page.takeScreenshots(
+          prefix: 'package-page/admin-deletion-request-versions',
+          selector: '#-pkg-admin-deletion-section',
+        );
+
+        await page.waitAndClick('#-pkg-admin-deletion-submit-button');
+        await page.waitAndClickOnDialogOk(waitForOneResponse: true);
+        await page.waitAndClickOnDialogOk(waitForOneResponse: true);
+        await page.waitForLayout(['#-pkg-admin-deletion-pending']);
+        await page.takeScreenshots(
+          prefix: 'package-page/admin-deletion-request-pending',
+          selector: '#-pkg-admin-deletion-section',
+        );
+
+        await page.waitAndClick('#-pkg-admin-deletion-withdraw-button');
+        await page.waitAndClickOnDialogOk(waitForOneResponse: true);
+        await page.waitAndClickOnDialogOk(waitForOneResponse: true);
+        await page.waitForLayout(['#-pkg-admin-deletion-form']);
       });
 
       // visit activity log page

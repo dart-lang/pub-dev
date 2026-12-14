@@ -333,6 +333,74 @@ extension PackageTombstoneExt on PackageTombstone {
   List<String> get versions => (versionsJson.value as List).cast<String>();
 }
 
+/// An authenticated request from a package administrator to delete a package
+/// or a subset of its versions.
+///
+/// The free-text reason is sent only by email to `support@pub.dev` and is not
+/// stored in this table.
+@PrimaryKey(['id'])
+abstract final class PackageDeletionRequest extends Row {
+  /// UUIDv4 identifier, also used as the local part of the `Message-ID` header
+  /// on the email sent to `support@pub.dev`.
+  String get id;
+
+  /// The package name. Intentionally not a foreign key so records survive
+  /// package removal until [expiresAt].
+  @Index.field()
+  String get package;
+
+  /// The `User.userId` of the package administrator who submitted the request.
+  @Index.field()
+  String get requestedByUserId;
+
+  /// JSON array of canonical version strings to delete, or `null` when
+  /// requesting deletion of the entire package.
+  JsonValue? get versionsJson;
+
+  /// JSON array of all visible version strings when the request was submitted.
+  JsonValue get snapshotVersionsJson;
+
+  /// One of the `PackageDeletionReasonCategory` values.
+  String get reasonCategory;
+
+  /// One of the `PackageDeletionRequestStatus` values.
+  @Index.field()
+  String get status;
+
+  /// When the request was submitted (UTC).
+  DateTime get createdAt;
+
+  /// When the request was fulfilled, rejected, or withdrawn (UTC).
+  DateTime? get resolvedAt;
+
+  /// The `User.userId` (on withdrawal) or service agent ID (on fulfillment or
+  /// rejection) that resolved the request.
+  String? get resolvedBy;
+
+  /// When the request expires and becomes eligible for cleanup (UTC).
+  @Index.field()
+  DateTime get expiresAt;
+}
+
+extension PackageDeletionRequestExt on PackageDeletionRequest {
+  /// Whether this request targets the entire package rather than specific
+  /// versions.
+  bool get isWholePackage => versionsJson == null;
+
+  /// The requested canonical versions, or `null` for a whole-package request.
+  List<String>? get versions => versionsJson == null
+      ? null
+      : List<String>.unmodifiable((versionsJson!.value as List).cast<String>());
+
+  /// The visible versions present when the request was submitted.
+  List<String> get snapshotVersions => List<String>.unmodifiable(
+    (snapshotVersionsJson.value as List).cast<String>(),
+  );
+
+  /// Whether this request has expired as of [timestamp].
+  bool isExpiredAt(DateTime timestamp) => !expiresAt.isAfter(timestamp);
+}
+
 /// Entity representing a reserved package: the name is available only for a
 /// subset of the users (`@google.com` + a list of emails).
 @PrimaryKey(['name'])

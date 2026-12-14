@@ -87,6 +87,16 @@ rateLimits:
     burst: 10
     hourly: 100
     daily: 200
+  - operation: package-deletion-requested
+    scope: package
+    burst: 2
+    hourly: 3
+    daily: 5
+  - operation: package-deletion-requested
+    scope: user
+    burst: 3
+    hourly: 10
+    daily: 20
 
   # Updating options
   - operation: package-options-updated

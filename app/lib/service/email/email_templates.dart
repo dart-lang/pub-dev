@@ -423,3 +423,100 @@ EmailMessage createReportPageAdminEmail({
     ccRecipients: [EmailAddress(userEmail)],
   );
 }
+
+String _plainTextToEscapedHtml(String bodyText) => const HtmlEscape(
+  HtmlEscapeMode.element,
+).convert(reflowBodyText(bodyText)).replaceAll('\n', '<br/>');
+
+/// Creates the [EmailMessage] sent to `support@pub.dev` (CCing the requester)
+/// when a package administrator submits a deletion request.
+EmailMessage createPackageDeletionRequestSupportEmail({
+  required String requestId,
+  required String packageName,
+  required String requesterEmail,
+  required String bodyText,
+}) {
+  return EmailMessage(
+    _notificationsFrom,
+    [EmailAddress('support@pub.dev')],
+    'pub.dev package deletion request: $packageName ($requestId)',
+    bodyText,
+    bodyHtml: _plainTextToEscapedHtml(bodyText),
+    localMessageId: requestId,
+    ccRecipients: [EmailAddress(requesterEmail)],
+    replyTos: const ['support@pub.dev'],
+  );
+}
+
+/// Creates the notification [EmailMessage] sent to other administrators of
+/// [packageName] when a deletion request is submitted.
+///
+/// Omits the requester's free-text reason to avoid echoing potentially
+/// sensitive details such as leaked credentials.
+EmailMessage createPackageDeletionRequestAdminNoticeEmail({
+  required String requestId,
+  required String packageName,
+  required List<String>? versions,
+  required String requesterEmail,
+  required String reasonCategoryLabel,
+  required List<EmailAddress> otherAdmins,
+}) {
+  final adminUrl =
+      '${pkgAdminUrl(packageName, includeHost: true)}#request-deletion';
+  final target = versions == null
+      ? 'the entire $packageName package'
+      : 'the following version(s) of $packageName: ${versions.join(', ')}';
+  final bodyText =
+      '''Dear package maintainer,
+
+$requesterEmail has submitted a deletion request ($requestId) for $target.
+
+Category: $reasonCategoryLabel
+
+This request is pending review by the pub.dev support team. Any administrator of $packageName can review or withdraw the request before it is processed:
+$adminUrl
+
+If you did not expect this request, withdraw it at the link above and contact support@pub.dev.
+
+${_footer('deletion request')}
+''';
+  return EmailMessage(
+    _notificationsFrom,
+    otherAdmins,
+    'Deletion requested for package $packageName',
+    bodyText,
+    bodyHtml: _plainTextToEscapedHtml(bodyText),
+  );
+}
+
+/// Creates the threaded reply [EmailMessage] sent to `support@pub.dev` when a
+/// pending package deletion request is withdrawn.
+EmailMessage createPackageDeletionRequestWithdrawnEmail({
+  required String messageId,
+  required String requestId,
+  required String packageName,
+  required List<String>? versions,
+  required String withdrawnByEmail,
+}) {
+  final target = versions == null
+      ? 'the entire package'
+      : 'version(s): ${versions.join(', ')}';
+  final bodyText =
+      '''Deletion request $requestId for package $packageName ($target) was withdrawn by $withdrawnByEmail.
+
+No deletion action should be taken for this request.
+
+[package-deletion-request]
+''';
+  return EmailMessage(
+    _notificationsFrom,
+    [EmailAddress('support@pub.dev')],
+    'Re: pub.dev package deletion request: $packageName ($requestId)',
+    bodyText,
+    bodyHtml: _plainTextToEscapedHtml(bodyText),
+    localMessageId: messageId,
+    inReplyToLocalMessageId: requestId,
+    ccRecipients: [EmailAddress(withdrawnByEmail)],
+    replyTos: const ['support@pub.dev'],
+  );
+}

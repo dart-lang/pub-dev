@@ -18,6 +18,8 @@ final _tableCounters = <String, Future<int?> Function(Database<PrimarySchema>)>{
   'moderation_cases': (db) => db.moderationCases.count().fetch(),
   'neat_task_statuses': (db) => db.neatTaskStatuses.count().fetch(),
   'outgoing_emails': (db) => db.outgoingEmails.count().fetch(),
+  'package_deletion_requests': (db) =>
+      db.packageDeletionRequests.count().fetch(),
   'package_likes': (db) => db.packageLikes.count().fetch(),
   'package_tombstones': (db) => db.packageTombstones.count().fetch(),
   'package_uploaders': (db) => db.packageUploaders.count().fetch(),

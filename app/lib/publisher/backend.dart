@@ -161,7 +161,22 @@ class PublisherBackend {
 
   /// Whether the User [userId] has admin permissions on the publisher
   /// [publisherId].
-  Future<bool> isMemberAdminById(String publisherId, String userId) async {
+  ///
+  /// When [db] is provided, the publisher and membership rows are read inside
+  /// that transaction.
+  Future<bool> isMemberAdminById(
+    String publisherId,
+    String userId, {
+    Database<PrimarySchema>? db,
+  }) async {
+    if (db != null) {
+      final publisher = await db.publishers.byKey(publisherId).fetch();
+      if (publisher == null || publisher.isUnlisted) return false;
+      final member = await db.publisherMembers
+          .byKey(publisherId, userId)
+          .fetch();
+      return member != null && member.role == PublisherMemberRole.admin;
+    }
     final publisher = await lookupPublisher(publisherId);
     if (publisher == null || publisher.isUnlisted) return false;
     return await isMemberAdmin(publisher, userId);

@@ -17,6 +17,7 @@ import 'package:shelf_router/shelf_router.dart';
 import '../../account/consent_backend.dart';
 import '../../admin/backend.dart';
 import '../../package/backend.dart' hide InviteStatus;
+import '../../package/deletion_request_backend.dart';
 import '../../publisher/backend.dart';
 import '../../shared/exceptions.dart';
 import '../../shared/handlers.dart';
@@ -452,6 +453,24 @@ class PubApi {
     String package,
     PackagePublisherInfo body,
   ) => packageBackend.setPublisher(package, body);
+
+  /// Submits a deletion request for [package] or a subset of its versions.
+  @EndPoint.post('/api/packages/<package>/deletion-requests')
+  Future<PackageDeletionRequestInfo> createPackageDeletionRequest(
+    Request request,
+    String package,
+    CreatePackageDeletionRequest body,
+  ) => packageDeletionRequestBackend.createRequest(package, body);
+
+  /// Withdraws a pending deletion request for [package].
+  @EndPoint.post(
+    '/api/packages/<package>/deletion-requests/<requestId>/withdraw',
+  )
+  Future<PackageDeletionRequestInfo> withdrawPackageDeletionRequest(
+    Request request,
+    String package,
+    String requestId,
+  ) => packageDeletionRequestBackend.withdrawRequest(package, requestId);
 
   @EndPoint.get('/api/packages/<package>/score')
   Future<VersionScore> packageScore(Request request, String package) =>

@@ -1438,7 +1438,11 @@ class PackageBackend {
           : await lookupPackageUploadersInTx(db, p.name);
       return uploaders.contains(userId);
     }
-    return await publisherBackend.isMemberAdminById(publisherId, userId);
+    return await publisherBackend.isMemberAdminById(
+      publisherId,
+      userId,
+      db: db,
+    );
   }
 
   /// Returns the publisher info of a given package.
@@ -1480,7 +1484,7 @@ class PackageBackend {
       return api.PackagePublisherInfo(publisherId: preTxPackage.publisherId);
     }
 
-    final preTxUploaderEmails = await _listAdminNotificationEmailsForPackage(
+    final preTxUploaderEmails = await listAdminNotificationEmailsForPackage(
       preTxPackage.name,
       preTxPackage.publisherId,
     );
@@ -1949,7 +1953,7 @@ class PackageBackend {
         uploaderEmails = [];
       }
     } else {
-      uploaderEmails = await _listAdminNotificationEmailsForPackage(
+      uploaderEmails = await listAdminNotificationEmailsForPackage(
         existingPackage.name,
         existingPackage.publisherId,
         uploaderUserIds: existingUploaders,
@@ -2482,7 +2486,7 @@ class PackageBackend {
   ///
   /// If [uploaderUserIds] is specified, it is
   /// used instead of reading the uploaders from SQL.
-  Future<List<String>> _listAdminNotificationEmailsForPackage(
+  Future<List<String>> listAdminNotificationEmailsForPackage(
     String packageName,
     String? publisherId, {
     List<String>? uploaderUserIds,

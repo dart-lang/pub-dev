@@ -626,6 +626,18 @@ class ConflictException extends ResponseException {
       ConflictException._(
         'A publisher with the domain `$domain` already exists',
       );
+
+  /// A pending deletion request already exists for [package].
+  factory ConflictException.deletionRequestAlreadyPending(String package) =>
+      ConflictException._(
+        'A pending deletion request already exists for package `$package`. '
+        'Withdraw it before submitting a new request.',
+      );
+
+  /// A package deletion request cannot transition due to its state or changes
+  /// to the package or requester.
+  factory ConflictException.deletionRequestConflict(String message) =>
+      ConflictException._(message);
 }
 
 /// Thrown when package or versions is missing or has flags indicating that it

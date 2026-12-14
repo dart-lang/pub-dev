@@ -30,6 +30,7 @@ import 'package:pub_dev/frontend/templates/views/landing/page.dart';
 import 'package:pub_dev/frontend/templates/views/pkg/score_tab.dart';
 import 'package:pub_dev/frontend/templates/views/publisher/publisher_list.dart';
 import 'package:pub_dev/package/backend.dart';
+import 'package:pub_dev/package/deletion_request_backend.dart';
 import 'package:pub_dev/package/models.dart';
 import 'package:pub_dev/package/search_adapter.dart';
 import 'package:pub_dev/publisher/backend.dart';
@@ -531,6 +532,19 @@ void main() {
             ['admin@pub.dev'],
             ['2.0.0'],
             ['1.0.0'],
+            deletionVersions: [
+              PackageDeletionVersionOption(
+                version: '2.0.0',
+                createdAt: data.package.createdAt,
+                isRetracted: false,
+              ),
+              PackageDeletionVersionOption(
+                version: '1.0.0',
+                createdAt: data.package.createdAt,
+                isRetracted: true,
+              ),
+            ],
+            totalVisibleVersions: 2,
           );
           expectGoldenFile(
             html,
