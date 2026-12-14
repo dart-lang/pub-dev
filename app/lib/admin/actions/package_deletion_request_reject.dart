@@ -18,10 +18,7 @@ entry, allowing package administrators to submit a future request if needed.
 This action does not modify the package and does not send an email; send the
 denial reply separately (using `in-reply-to` set to the request ID).
 ''',
-  options: {
-    'request': 'The deletion request ID (required).',
-    'package': 'Expected package name, checked against the request (required).',
-  },
+  options: {'request': 'The deletion request ID (required).'},
   invoke: (options) async {
     final admin = await requireAuthenticatedAdmin(
       AdminPermission.removePackage,
@@ -31,14 +28,8 @@ denial reply separately (using `in-reply-to` set to the request ID).
       requestId != null && requestId.isNotEmpty,
       '`request` must be given.',
     );
-    final package = options['package'];
-    InvalidInputException.check(
-      package != null && package.isNotEmpty,
-      '`package` must be given.',
-    );
     return await packageDeletionRequestBackend.rejectRequest(
       requestId: requestId!,
-      expectedPackage: package!,
       admin: admin,
     );
   },

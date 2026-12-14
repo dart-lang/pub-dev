@@ -5,7 +5,6 @@
 import 'package:_pub_shared/data/package_api.dart' as api;
 import 'package:_pub_shared/utils/sdk_version_cache.dart';
 import 'package:clock/clock.dart';
-import 'package:collection/collection.dart';
 import 'package:gcloud/service_scope.dart' as ss;
 import 'package:logging/logging.dart';
 import 'package:pub_semver/pub_semver.dart';
@@ -727,22 +726,15 @@ final class PackageDeletionRequestBackend {
   /// soft-deleting the requested package or versions and marking the request
   /// `fulfilled`.
   ///
-  /// Throws [NotFoundException] if the request or package does not exist,
-  /// [InvalidInputException] if [expectedPackage] or [expectedVersions] does
-  /// not match the stored request, and [ConflictException] if the request is
-  /// not pending, has expired, the requester is no longer an active package
-  /// administrator, new versions appeared since a whole-package request, or a
-  /// version-scoped request cannot be applied cleanly.
+  /// Throws [NotFoundException] if the request or package does not exist, and
+  /// [ConflictException] if the request is not pending, has expired, the
+  /// requester is no longer an active package administrator, new versions
+  /// appeared since a whole-package request, or a version-scoped request cannot
+  /// be applied cleanly.
   Future<Map<String, Object?>> fulfillRequest({
     required String requestId,
-    required String expectedPackage,
-    List<String>? expectedVersions,
     required SupportAgent admin,
   }) async {
-    final canonicalExpectedVersions = expectedVersions == null
-        ? null
-        : _canonicalizeExpectedVersions(expectedVersions);
-
     final [currentDartSdk, currentFlutterSdk] = await Future.wait([
       getCachedDartSdkVersion(lastKnownStable: toolStableDartSdkVersion),
       getCachedFlutterSdkVersion(lastKnownStable: toolStableFlutterSdkVersion),
@@ -756,29 +748,7 @@ final class PackageDeletionRequestBackend {
       if (req == null) {
         throw NotFoundException.resource('deletion request "$requestId"');
       }
-      InvalidInputException.check(
-        req.package == expectedPackage,
-        'Deletion request "$requestId" is for package "${req.package}", '
-        'not "$expectedPackage".',
-      );
       final requestedVersions = req.versions;
-      if (canonicalExpectedVersions != null) {
-        if (requestedVersions == null) {
-          throw InvalidInputException(
-            'Deletion request "$requestId" targets the entire package; '
-            'omit `versions`.',
-          );
-        }
-        if (!const SetEquality<String>().equals(
-          canonicalExpectedVersions,
-          requestedVersions.toSet(),
-        )) {
-          throw InvalidInputException(
-            'Provided `versions` do not match deletion request "$requestId" '
-            '(${requestedVersions.join(', ')}).',
-          );
-        }
-      }
 
       if (req.status != PackageDeletionRequestStatus.pending) {
         throw ConflictException.deletionRequestConflict(
@@ -955,12 +925,10 @@ final class PackageDeletionRequestBackend {
   /// Expired pending requests may also be rejected so operators can close them
   /// explicitly before the cleanup task deletes them.
   ///
-  /// Throws [NotFoundException] if [requestId] does not exist,
-  /// [InvalidInputException] if [expectedPackage] does not match, and
+  /// Throws [NotFoundException] if [requestId] does not exist, and
   /// [ConflictException] if the request is not pending.
   Future<Map<String, Object?>> rejectRequest({
     required String requestId,
-    required String expectedPackage,
     required SupportAgent admin,
   }) async {
     final outcome = await primaryDatabase.transactWithRetry(
@@ -971,11 +939,6 @@ final class PackageDeletionRequestBackend {
         if (req == null) {
           throw NotFoundException.resource('deletion request "$requestId"');
         }
-        InvalidInputException.check(
-          req.package == expectedPackage,
-          'Deletion request "$requestId" is for package "${req.package}", '
-          'not "$expectedPackage".',
-        );
         if (req.status != PackageDeletionRequestStatus.pending) {
           throw ConflictException.deletionRequestConflict(
             'Deletion request "$requestId" is not pending '
@@ -1101,24 +1064,6 @@ final class PackageDeletionRequestBackend {
       );
     }
   }
-}
-
-Set<String> _canonicalizeExpectedVersions(List<String> versions) {
-  final result = <String>{};
-  for (final raw in versions) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty) continue;
-    final canonical = canonicalizeVersion(trimmed);
-    if (canonical == null) {
-      throw InvalidInputException.canonicalizeVersionError(trimmed);
-    }
-    result.add(canonical);
-  }
-  InvalidInputException.check(
-    result.isNotEmpty,
-    '`versions` must contain at least one version when specified.',
-  );
-  return result;
 }
 
 int _compareVersions(String a, String b) {

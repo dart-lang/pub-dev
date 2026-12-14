@@ -536,13 +536,11 @@ void main() {
         expect(validation['requesterIsAdmin'], isTrue);
         expect(validation['packageWithin48HoursAtRequest'], isTrue);
 
-        // Wrong package and unexpected versions are rejected.
+        // Missing and unknown request IDs are rejected.
         await expectApiException(
           siteAdmin.adminInvokeAction(
             'package-deletion-request-fulfill',
-            AdminInvokeActionArguments(
-              arguments: {'request': created.id, 'package': 'neon'},
-            ),
+            AdminInvokeActionArguments(arguments: {}),
           ),
           status: 400,
           code: 'InvalidInput',
@@ -551,22 +549,16 @@ void main() {
           siteAdmin.adminInvokeAction(
             'package-deletion-request-fulfill',
             AdminInvokeActionArguments(
-              arguments: {
-                'request': created.id,
-                'package': 'oxygen',
-                'versions': '1.0.0',
-              },
+              arguments: {'request': 'no-such-request'},
             ),
           ),
-          status: 400,
-          code: 'InvalidInput',
+          status: 404,
+          code: 'NotFound',
         );
 
         final fulfilled = await siteAdmin.adminInvokeAction(
           'package-deletion-request-fulfill',
-          AdminInvokeActionArguments(
-            arguments: {'request': created.id, 'package': 'oxygen'},
-          ),
+          AdminInvokeActionArguments(arguments: {'request': created.id}),
         );
         await asyncQueue.ongoingProcessing;
         expect(
@@ -581,9 +573,7 @@ void main() {
         await expectApiException(
           siteAdmin.adminInvokeAction(
             'package-deletion-request-fulfill',
-            AdminInvokeActionArguments(
-              arguments: {'request': created.id, 'package': 'oxygen'},
-            ),
+            AdminInvokeActionArguments(arguments: {'request': created.id}),
           ),
           status: 409,
           code: 'RequestConflict',
@@ -612,30 +602,9 @@ void main() {
         expect(created.versions, ['1.2.0', '2.0.0-dev']);
 
         final siteAdmin = createPubApiClient(authToken: siteAdminToken);
-        await expectApiException(
-          siteAdmin.adminInvokeAction(
-            'package-deletion-request-fulfill',
-            AdminInvokeActionArguments(
-              arguments: {
-                'request': created.id,
-                'package': 'oxygen',
-                'versions': '1.2.0',
-              },
-            ),
-          ),
-          status: 400,
-          code: 'InvalidInput',
-        );
-
         final fulfilled = await siteAdmin.adminInvokeAction(
           'package-deletion-request-fulfill',
-          AdminInvokeActionArguments(
-            arguments: {
-              'request': created.id,
-              'package': 'oxygen',
-              'versions': '1.2.0, 2.0.0-dev',
-            },
-          ),
+          AdminInvokeActionArguments(arguments: {'request': created.id}),
         );
         await asyncQueue.ongoingProcessing;
         expect((fulfilled.output['deleted'] as Map)['versions'], [
@@ -700,9 +669,7 @@ void main() {
         await expectApiException(
           siteAdmin.adminInvokeAction(
             'package-deletion-request-fulfill',
-            AdminInvokeActionArguments(
-              arguments: {'request': created.id, 'package': 'oxygen'},
-            ),
+            AdminInvokeActionArguments(arguments: {'request': created.id}),
           ),
           status: 409,
           code: 'RequestConflict',
@@ -746,9 +713,7 @@ void main() {
         await expectApiException(
           siteAdmin.adminInvokeAction(
             'package-deletion-request-fulfill',
-            AdminInvokeActionArguments(
-              arguments: {'request': created.id, 'package': 'oxygen'},
-            ),
+            AdminInvokeActionArguments(arguments: {'request': created.id}),
           ),
           status: 409,
           code: 'RequestConflict',
@@ -776,9 +741,7 @@ void main() {
         await expectApiException(
           siteAdmin.adminInvokeAction(
             'package-deletion-request-fulfill',
-            AdminInvokeActionArguments(
-              arguments: {'request': created.id, 'package': 'oxygen'},
-            ),
+            AdminInvokeActionArguments(arguments: {'request': created.id}),
           ),
           status: 409,
           code: 'RequestConflict',
@@ -806,9 +769,7 @@ void main() {
         await expectApiException(
           siteAdmin.adminInvokeAction(
             'package-deletion-request-fulfill',
-            AdminInvokeActionArguments(
-              arguments: {'request': created.id, 'package': 'oxygen'},
-            ),
+            AdminInvokeActionArguments(arguments: {'request': created.id}),
           ),
           status: 409,
           code: 'RequestConflict',
@@ -852,9 +813,7 @@ void main() {
         await expectApiException(
           siteAdmin.adminInvokeAction(
             'package-deletion-request-fulfill',
-            AdminInvokeActionArguments(
-              arguments: {'request': created.id, 'package': 'neon'},
-            ),
+            AdminInvokeActionArguments(arguments: {'request': created.id}),
           ),
           status: 409,
           code: 'RequestConflict',
@@ -876,9 +835,7 @@ void main() {
         final siteAdmin = createPubApiClient(authToken: siteAdminToken);
         final rejected = await siteAdmin.adminInvokeAction(
           'package-deletion-request-reject',
-          AdminInvokeActionArguments(
-            arguments: {'request': created.id, 'package': 'oxygen'},
-          ),
+          AdminInvokeActionArguments(arguments: {'request': created.id}),
         );
         expect(
           (rejected.output['request'] as Map)['status'],
@@ -944,9 +901,7 @@ void main() {
         await expectApiException(
           siteAdmin.adminInvokeAction(
             'package-deletion-request-fulfill',
-            AdminInvokeActionArguments(
-              arguments: {'request': created.id, 'package': 'oxygen'},
-            ),
+            AdminInvokeActionArguments(arguments: {'request': created.id}),
           ),
           status: 409,
           code: 'RequestConflict',

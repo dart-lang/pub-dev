@@ -17,8 +17,7 @@ and soft-deletes the requested package or versions (setting `isAdminDeleted`),
 then marks the request `fulfilled` and records an audit log entry.
 
 Validation checks:
-- The request exists, matches `package` (and `versions` if supplied), is
-  `pending`, and has not expired.
+- The request exists, is `pending`, and has not expired.
 - The requester account is active (not deleted or moderated) and is an
   administrator of the package.
 - For whole-package requests, no new visible versions appeared after the
@@ -26,18 +25,14 @@ Validation checks:
 - For version-scoped requests, every requested version is visible and at least
   one visible version is left afterward.
 
-Deleted packages and versions are hidden from the public and purged after
-2 months (reversible with `package-delete` / `package-version-delete` using
-`state: false`). This action does not send an email; send the confirmation
-reply separately (using `in-reply-to` set to the request ID).
+Inspect the request with `package-deletion-request-info` first to confirm the
+target package and versions. Deleted packages and versions are hidden from the
+public and purged after 2 months (reversible with `package-delete` /
+`package-version-delete` using `state: false`). This action does not send an
+email; send the confirmation reply separately (using `in-reply-to` set to the
+request ID).
 ''',
-  options: {
-    'request': 'The deletion request ID (required).',
-    'package': 'Expected package name, checked against the request (required).',
-    'versions':
-        'Optional comma-separated list of expected versions, checked against '
-        'the request. Must be omitted for whole-package requests.',
-  },
+  options: {'request': 'The deletion request ID (required).'},
   invoke: (options) async {
     final admin = await requireAuthenticatedAdmin(
       AdminPermission.removePackage,
@@ -47,17 +42,8 @@ reply separately (using `in-reply-to` set to the request ID).
       requestId != null && requestId.isNotEmpty,
       '`request` must be given.',
     );
-    final package = options['package'];
-    InvalidInputException.check(
-      package != null && package.isNotEmpty,
-      '`package` must be given.',
-    );
-    final versionsRaw = options['versions'];
-    final expectedVersions = versionsRaw?.split(',');
     return await packageDeletionRequestBackend.fulfillRequest(
       requestId: requestId!,
-      expectedPackage: package!,
-      expectedVersions: expectedVersions,
       admin: admin,
     );
   },
