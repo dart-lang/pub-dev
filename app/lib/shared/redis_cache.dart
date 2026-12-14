@@ -9,11 +9,13 @@ import 'dart:typed_data';
 
 import 'package:_pub_shared/data/download_counts_data.dart';
 import 'package:_pub_shared/data/package_api.dart' show VersionScore;
+import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
 import 'package:gcloud/service_scope.dart' as ss;
 import 'package:googleapis/youtube/v3.dart';
 import 'package:indexed_blob/indexed_blob.dart' show HashIndex;
 import 'package:logging/logging.dart';
+import 'package:meta/meta.dart';
 import 'package:neat_cache/cache_provider.dart';
 import 'package:neat_cache/neat_cache.dart';
 import 'package:pub_dev/service/download_counts/download_counts.dart';
@@ -39,6 +41,7 @@ final Logger _log = Logger('rediscache');
 final _random = Random.secure();
 final _defaultCacheReadTimeout = Duration(milliseconds: 300);
 final _defaultCacheWriteTimeout = Duration(milliseconds: 1000);
+const _timeoutLogInterval = Duration(seconds: 10);
 
 class CachePatterns {
   final Cache<List<int>> _cache;
@@ -585,7 +588,7 @@ Future _registerRedisCache() async {
   final connectionUri = Uri.parse(connectionString);
 
   // Create and register a cache
-  final cacheProvider = await _ConnectionRefreshingCacheProvider.connect(
+  final cacheProvider = await ConnectionRefreshingCacheProvider.connect(
     () async => Cache.redisCacheProvider(connectionUri),
   );
   _registerCache(CachePatterns._(Cache(cacheProvider)));
@@ -602,13 +605,25 @@ typedef _CacheProviderFn<T> = Future<CacheProvider<T>> Function();
 /// The redis client uses a single connection for a long period. To make sure we
 /// don't accumulate objects around a single connection accidentally, this cache
 /// provider will reconnect to redis ~every hour.
-class _ConnectionRefreshingCacheProvider<T> implements CacheProvider<T> {
+///
+/// Read timeouts return `null` and are aggregated into a single warning log per
+/// 10-second window without logging cache keys.
+@visibleForTesting
+final class ConnectionRefreshingCacheProvider<T> implements CacheProvider<T> {
   final _CacheProviderFn<T> _fn;
+  final Zone _zone = Zone.current;
   CacheProvider<T> _delegate;
   late Timer _timer;
+  Timer? _timeoutLogTimer;
   bool _isClosed = false;
 
-  _ConnectionRefreshingCacheProvider._(this._fn, this._delegate) {
+  int _inFlightReads = 0;
+  int _readTimeoutCount = 0;
+  int _maxInFlightReadsOnTimeout = 0;
+  Duration _maxReadTimeoutElapsed = Duration.zero;
+  DateTime? _firstReadTimeoutAt;
+
+  ConnectionRefreshingCacheProvider._(this._fn, this._delegate) {
     final duration = Duration(minutes: 55 + _random.nextInt(10));
     _timer = Timer.periodic(duration, (_) async {
       _log.info('Starting to update redis connection...');
@@ -632,31 +647,82 @@ class _ConnectionRefreshingCacheProvider<T> implements CacheProvider<T> {
     });
   }
 
-  static Future<_ConnectionRefreshingCacheProvider<T>> connect<T>(
-    _CacheProviderFn<T> fn,
+  /// Connects using [fn] and returns a refreshing [CacheProvider].
+  static Future<ConnectionRefreshingCacheProvider<T>> connect<T>(
+    Future<CacheProvider<T>> Function() fn,
   ) async {
-    return _ConnectionRefreshingCacheProvider._(fn, await fn());
+    return ConnectionRefreshingCacheProvider._(fn, await fn());
   }
 
   @override
   Future<void> close() async {
     _isClosed = true;
     _timer.cancel();
+    _timeoutLogTimer?.cancel();
+    _timeoutLogTimer = null;
+    _flushReadTimeouts();
     await _delegate.close();
   }
 
   @override
   Future<T?> get(String key) async {
+    final sw = clock.stopwatch()..start();
     try {
-      return await _delegate
-          .get(key)
-          .timeout(_defaultCacheReadTimeout, onTimeout: () => null);
+      final future = _delegate.get(key);
+      _inFlightReads++;
+      unawaited(
+        future.then<void>(
+          (_) => _inFlightReads--,
+          onError: (_, _) => _inFlightReads--,
+        ),
+      );
+      return await future.timeout(
+        _defaultCacheReadTimeout,
+        onTimeout: () {
+          _recordReadTimeout(sw.elapsed);
+          return null;
+        },
+      );
     } on IntermittentCacheException catch (e) {
       _log.info('Redis access failed.', e);
     } catch (e, st) {
       _log.warning('Redis access failed.', e, st);
     }
     return null;
+  }
+
+  void _recordReadTimeout(Duration elapsed) {
+    if (_isClosed) return;
+    _readTimeoutCount++;
+    if (elapsed > _maxReadTimeoutElapsed) {
+      _maxReadTimeoutElapsed = elapsed;
+    }
+    if (_inFlightReads > _maxInFlightReadsOnTimeout) {
+      _maxInFlightReadsOnTimeout = _inFlightReads;
+    }
+    _firstReadTimeoutAt ??= clock.now().toUtc();
+    // Schedule in the provider's creation zone so the summary log is not tied
+    // to an individual request's trace zone.
+    _timeoutLogTimer ??= _zone.run(
+      () => Timer(_timeoutLogInterval, _flushReadTimeouts),
+    );
+  }
+
+  void _flushReadTimeouts() {
+    _timeoutLogTimer = null;
+    if (_readTimeoutCount == 0) return;
+    final firstAt = _firstReadTimeoutAt!.toIso8601String();
+    _log.warning(
+      'Redis read timeouts: count=$_readTimeoutCount, '
+      'timeoutMs=${_defaultCacheReadTimeout.inMilliseconds}, '
+      'maxElapsedMs=${_maxReadTimeoutElapsed.inMilliseconds}, '
+      'maxInFlight=$_maxInFlightReadsOnTimeout, '
+      'firstAt=$firstAt',
+    );
+    _readTimeoutCount = 0;
+    _maxInFlightReadsOnTimeout = 0;
+    _maxReadTimeoutElapsed = Duration.zero;
+    _firstReadTimeoutAt = null;
   }
 
   @override
