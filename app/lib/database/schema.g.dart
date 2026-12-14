@@ -5126,7 +5126,7 @@ extension QuerySingleConsentRowExt on QuerySingle<(Expr<ConsentRow>,)> {
 
 /// Extension methods for expressions on a row in the `consents` table.
 extension ExpressionConsentRowExt on Expr<ConsentRow> {
-  /// Matches `Consent.consentId`.
+  /// The consent id (a ULID).
   Expr<String> get id =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
 
@@ -5163,7 +5163,7 @@ extension ExpressionConsentRowExt on Expr<ConsentRow> {
 }
 
 extension ExpressionNullableConsentRowExt on Expr<ConsentRow?> {
-  /// Matches `Consent.consentId`.
+  /// The consent id (a ULID).
   Expr<String?> get id =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
 

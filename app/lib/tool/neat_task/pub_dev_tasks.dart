@@ -23,7 +23,6 @@ import '../../service/email/backend.dart';
 import '../../service/security_advisories/sync_security_advisories.dart';
 import '../../service/topics/count_topics.dart';
 import '../../shared/configuration.dart';
-import '../../shared/datastore.dart';
 import '../../shared/integrity.dart';
 import '../../task/backend.dart';
 import '../../task/cloudcompute/googlecloudcompute.dart';
@@ -78,15 +77,6 @@ List<NeatPeriodicTaskScheduler> createPeriodicTaskSchedulers({
       name: 'delete-outgoing-emails',
       isRuntimeVersioned: false,
       task: emailBackend.deleteDeadOutgoingEmails,
-    ),
-
-    // Migrates any Datastore entities left into SQL (for the select entity types under active migration).
-    _15mins(
-      name: 'migrate-to-sql',
-      isRuntimeVersioned: false,
-      task: () async {
-        await consentBackend.migrateFromDatastore();
-      },
     ),
 
     // Backfills the fields that are new to the current release.
@@ -236,10 +226,8 @@ List<NeatPeriodicTaskScheduler> createPeriodicTaskSchedulers({
     _weekly(
       name: 'check-datastore-integrity',
       isRuntimeVersioned: true,
-      task: () async => await IntegrityChecker(
-        dbService,
-        concurrency: 4,
-      ).verifyAndLogIssues(),
+      task: () async =>
+          await IntegrityChecker(concurrency: 4).verifyAndLogIssues(),
       timeout: Duration(days: 1),
     ),
 
@@ -247,10 +235,8 @@ List<NeatPeriodicTaskScheduler> createPeriodicTaskSchedulers({
     _weekly(
       name: 'check-tarball-integrity',
       isRuntimeVersioned: true,
-      task: () async => await TarballIntegrityChecker(
-        dbService,
-        concurrency: 4,
-      ).verifyAndLogIssues(),
+      task: () async =>
+          await TarballIntegrityChecker(concurrency: 4).verifyAndLogIssues(),
       timeout: Duration(days: 1),
     ),
 
