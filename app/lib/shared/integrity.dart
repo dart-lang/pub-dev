@@ -37,11 +37,6 @@ import 'utils.dart' show canonicalizeVersion, ByteArrayEqualsExt;
 
 final _random = math.Random.secure();
 
-/// The unmapped/unused fields that we expect to be present on some entities.
-/// The presence of such fields won't be reported as integrity issue, only
-/// the absent ones will be reported.
-const _allowedUnmappedFields = {'Package.isBlocked'};
-
 @visibleForTesting
 Stream<String> findAllIntegrityProblems() async* {
   yield* IntegrityChecker()._findProblems();
@@ -51,10 +46,6 @@ Stream<String> findAllIntegrityProblems() async* {
 class _BaseIntegrityChecker {
   final Logger _logger;
   final int _concurrency;
-
-  /// Maps an unmapped field in the form of `<ClassName>.<fieldName>` to an
-  /// object identifier (usually the `id` value of the entity).
-  final _unmappedFieldsToObject = <String, String>{};
 
   _BaseIntegrityChecker._(this._logger, this._concurrency);
 
@@ -148,13 +139,6 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     yield* _checkAuditLogsSql();
     yield* _checkModerationCases();
     yield* _reportPubspecVersionIssues();
-
-    if (_unmappedFieldsToObject.isNotEmpty) {
-      for (final entry in _unmappedFieldsToObject.entries) {
-        if (_allowedUnmappedFields.contains(entry.key)) continue;
-        yield 'Unmapped field found: "${entry.key}" on entity "${entry.value}".';
-      }
-    }
   }
 
   Stream<String> _checkUsers() async* {
