@@ -12,7 +12,6 @@ import 'package:path/path.dart' as path;
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
-import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/service/security_advisories/backend.dart';
 import 'package:pub_dev/service/security_advisories/models.dart';
 import 'package:pub_dev/shared/datastore.dart';
@@ -21,6 +20,7 @@ import 'package:pub_dev/shared/utils.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
 
+import '../../database/package_sql_utils.dart';
 import '../../shared/test_models.dart';
 import '../../shared/test_services.dart';
 
@@ -870,10 +870,7 @@ void main() {
         );
         // `isDiscontinued` verifies that the upsert did run, while the
         // advisory timestamp was kept.
-        await packageBackend.updatePackageDraft('oxygen', (p) {
-          p.isDiscontinued = true;
-          return true;
-        });
+        await updatePackageInSql('oxygen', isDiscontinued: true);
 
         final row = (await primaryDatabase.withRetry(
           (db) => db.packages.byKey('oxygen').fetch(),

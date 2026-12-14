@@ -3,6 +3,8 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:_pub_shared/data/admin_api.dart';
+import 'package:pub_dev/admin/backend.dart';
+import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/package/backend.dart';
 import 'package:pub_dev/shared/configuration.dart';
 import 'package:pub_dev/task/backend.dart';
@@ -95,6 +97,54 @@ void main() {
           'before': {'publisherId': null},
           'after': {'publisherId': 'example.com'},
         });
+        // publisher-owned packages have no uploaders
+        expect(await packageBackend.lookupPackageUploaders('oxygen'), isEmpty);
+      },
+    );
+
+    testWithProfile(
+      'removePackage counts only the fixed replacedBy references',
+      fn: () async {
+        final client = createPubApiClient(authToken: siteAdminToken);
+        await client.adminInvokeAction(
+          'package-discontinue',
+          AdminInvokeActionArguments(
+            arguments: {'package': 'oxygen', 'replaced-by': 'neon'},
+          ),
+        );
+        expect(
+          (await packageBackend.lookupPackageRow('oxygen'))!.replacedBy,
+          'neon',
+        );
+        final result = await adminBackend.removePackage('neon');
+        expect(result.replacedByFixes, 1);
+        expect(
+          (await packageBackend.lookupPackageRow('oxygen'))!.replacedBy,
+          isNull,
+        );
+      },
+    );
+
+    testWithProfile(
+      'removing the last version of a package is rejected',
+      fn: () async {
+        final versions = (await packageBackend.versionsOfPackage(
+          'neon',
+        )).map((v) => v.version).toList();
+        expect(versions, isNotEmpty);
+        for (final v in versions.skip(1)) {
+          await adminBackend.removePackageVersion('neon', v);
+        }
+        await expectLater(
+          () => adminBackend.removePackageVersion('neon', versions.first),
+          throwsA(isA<Exception>()),
+        );
+        final remaining = await packageBackend.versionsOfPackage('neon');
+        expect(remaining.map((v) => v.version), [versions.first]);
+        final p = await packageBackend.lookupPackageRow('neon');
+        expect(p!.versionsCount, 1);
+        expect(p.deletedVersions, containsAll(versions.skip(1)));
+        expect(p.deletedVersions, isNot(contains(versions.first)));
       },
     );
 
@@ -128,7 +178,7 @@ void main() {
           code: 'InvalidInput',
           message: 'Publisher `missing.com` does not exist or is not visible.',
         );
-        final pkg = await packageBackend.lookupPackage('oxygen');
+        final pkg = await packageBackend.lookupPackageRow('oxygen');
         expect(pkg!.publisherId, isNull);
       },
     );
@@ -159,7 +209,7 @@ void main() {
           code: 'InvalidInput',
           message: 'Publisher `example.com` does not exist or is not visible.',
         );
-        final pkg = await packageBackend.lookupPackage('oxygen');
+        final pkg = await packageBackend.lookupPackageRow('oxygen');
         expect(pkg!.publisherId, isNull);
       },
     );

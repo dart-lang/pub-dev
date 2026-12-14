@@ -2,11 +2,11 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'package:clock/clock.dart';
 import 'package:pub_dev/admin/actions/actions.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/package/backend.dart';
+import 'package:typed_sql/typed_sql.dart';
 
 final mergePackageTombstoneIntoExisting = AdminAction(
   name: 'merge-package-tombstone-into-existing',
@@ -45,28 +45,27 @@ Fails if that package has no existing Package entity.
 
     await primaryDatabase.transactWithRetry(serializable: true, (db) async {
       // check Package existence
-      final p = await packageBackend.lookupPackageDraft(db, packageName);
+      final p = await db.packages.byKey(packageName).fetch();
       InvalidInputException.check(p != null, 'Package does not exists.');
 
       // update deleted version list
-      final versionList = await packageBackend.listVersionDrafts(
-        db,
-        packageName,
-      );
-      final existingVersions = versionList.map((v) => v.version!).toSet();
+      final versionList = await db.packageVersions
+          .where((v) => v.package.equalsValue(packageName))
+          .select((v) => (v.version,))
+          .fetch();
+      final existingVersions = versionList.toSet();
       final deletedVersions = tombstoneVersions
           .where((v) => !existingVersions.contains(v))
           .toList();
-      if (deletedVersions.isNotEmpty) {
-        p!.deletedVersions = <String>{
-          ...?p.deletedVersions,
-          ...deletedVersions,
-        }.toList();
-      }
 
       // always bump updated
-      p!.updated = clock.now().toUtc();
-      await packageBackend.writePackageDraft(db, p);
+      await packageBackend.updatePackageInTx(
+        db,
+        p!,
+        deletedVersions: deletedVersions.isEmpty
+            ? null
+            : <String>{...p.deletedVersions, ...deletedVersions}.toList(),
+      );
     });
     await packageBackend.deletePackageTombstone(packageName);
     await triggerPackagePostUpdates(packageName).future;

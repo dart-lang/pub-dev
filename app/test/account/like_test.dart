@@ -5,10 +5,10 @@
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
-import 'package:pub_dev/package/backend.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
 
+import '../database/package_sql_utils.dart';
 import '../shared/handlers_test_utils.dart';
 import '../shared/test_models.dart';
 import '../shared/test_services.dart';
@@ -135,10 +135,7 @@ void main() {
       'Like keeps the concurrent Package changes in SQL',
       fn: () async {
         // A concurrent operation changed the Package.
-        await packageBackend.updatePackageDraft(pkg1, (p) {
-          p.isDiscontinued = true;
-          return true;
-        });
+        await updatePackageInSql(pkg1, isDiscontinued: true);
 
         final client = await createFakeAuthPubApiClient(
           email: userAtPubDevEmail,

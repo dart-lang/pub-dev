@@ -100,7 +100,7 @@ void main() {
           'before': {'isModerated': false, 'moderatedAt': null},
           'after': {'isModerated': true, 'moderatedAt': isNotEmpty},
         });
-        final p2 = await packageBackend.lookupPackage('oxygen');
+        final p2 = await packageBackend.lookupPackageRow('oxygen');
         expect(p2!.isModerated, isTrue);
         await expectModerationActions(
           mc.caseId,
@@ -159,7 +159,7 @@ void main() {
           'before': {'isModerated': false, 'moderatedAt': null},
           'after': {'isModerated': true, 'moderatedAt': isNotEmpty},
         });
-        final p2 = await packageBackend.lookupPackage('oxygen');
+        final p2 = await packageBackend.lookupPackageRow('oxygen');
         expect(p2!.isModerated, isTrue);
         await expectModerationActions(
           mc.caseId,
@@ -173,7 +173,7 @@ void main() {
           'before': {'isModerated': true, 'moderatedAt': isNotEmpty},
           'after': {'isModerated': false, 'moderatedAt': null},
         });
-        final p3 = await packageBackend.lookupPackage('oxygen');
+        final p3 = await packageBackend.lookupPackageRow('oxygen');
         expect(p3!.isModerated, isFalse);
         await expectModerationActions(
           mc.caseId,
@@ -525,7 +525,7 @@ void main() {
         );
 
         // no package, version or canonical file
-        expect(await packageBackend.lookupPackage('oxygen'), isNull);
+        expect(await packageBackend.lookupPackageRow('oxygen'), isNull);
         expect(await sqlAssetVersions(), isEmpty);
         expect(
           await packageBackend.lookupPackageVersion('oxygen', '1.2.0'),

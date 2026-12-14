@@ -19,6 +19,7 @@ import 'package:pub_dev/publisher/backend.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
 
+import '../database/package_sql_utils.dart';
 import '../shared/test_models.dart';
 import '../shared/test_services.dart';
 
@@ -77,8 +78,8 @@ void main() {
           final bodyText = utf8.decode(rs);
           expect(bodyText, 'Merged `${admin.userId}` into `${user.userId}`.');
 
-          final p = await packageBackend.lookupPackage('oxygen');
-          expect(p!.uploaders, [user.userId]);
+          final p = await packageBackend.lookupPackageRow('oxygen');
+          expect((await packageUploaders(p!.name)), [user.userId]);
         },
       );
     });
@@ -264,10 +265,8 @@ void main() {
           ),
         );
 
-        final uploaders = (await packageBackend.lookupPackage(
-          'oxygen',
-        ))!.uploaders;
-        expect(uploaders!, hasLength(2));
+        final uploaders = await packageUploaders('oxygen');
+        expect(uploaders, hasLength(2));
         expect(
           await Future.wait(
             uploaders.map(

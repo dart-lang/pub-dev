@@ -30,6 +30,7 @@ import 'package:typed_sql/typed_sql.dart' hide AuthenticationException;
 import 'package:yaml/yaml.dart';
 
 import '../audit/audit_test_utils.dart';
+import '../database/package_sql_utils.dart';
 import '../shared/handlers_test_utils.dart';
 import '../shared/test_models.dart';
 import '../shared/test_services.dart';
@@ -130,25 +131,24 @@ void main() {
           expect(message.success.message, contains('1.2.3'));
 
           // verify state
-          final package = (await packageBackend.lookupPackage('new_package'))!;
+          final package = (await packageBackend.lookupPackageRow(
+            'new_package',
+          ))!;
           expect(package.name, 'new_package');
           expect(package.latestVersion, '1.2.3');
-          expect(package.uploaders, [user.userId]);
+          expect(await packageUploaders('new_package'), [user.userId]);
           expect(package.publisherId, isNull);
-          expect(package.created!.compareTo(dateBeforeTest) >= 0, isTrue);
-          expect(package.updated!.compareTo(dateBeforeTest) >= 0, isTrue);
-          expect(package.versionCount, 1);
+          expect(package.createdAt.compareTo(dateBeforeTest) >= 0, isTrue);
+          expect(package.updatedAt.compareTo(dateBeforeTest) >= 0, isTrue);
+          expect(package.versionsCount, 1);
 
-          final pv = (await primaryDatabase.withRetry(
-            (db) => packageBackend.lookupVersionDraft(
-              db,
-              package.name!,
-              package.latestVersion!,
-            ),
+          final pv = (await packageBackend.lookupPackageVersion(
+            'new_package',
+            package.latestVersion,
           ))!;
-          expect(pv.packageKey, package.key);
-          expect(pv.created!.compareTo(dateBeforeTest) >= 0, isTrue);
-          expect(pv.pubspec!.asJson, loadYaml(pubspecContent));
+          expect(pv.package, package.name);
+          expect(pv.createdAt.compareTo(dateBeforeTest) >= 0, isTrue);
+          expect(pv.pubspec.asJson, loadYaml(pubspecContent));
           expect(pv.libraries, ['test_library.dart']);
           expect(pv.uploader, user.userId);
           expect(pv.publisherId, isNull);
@@ -204,8 +204,8 @@ void main() {
             (db) => db.packageVersionAssets
                 .where(
                   (a) =>
-                      a.package.equalsValue(pv.package) &
-                      a.version.equalsValue(pv.version!),
+                      a.package.equalsValue('new_package') &
+                      a.version.equalsValue('1.2.3'),
                 )
                 .fetch(),
           );
@@ -219,24 +219,6 @@ void main() {
           );
           expect(changelog.path, 'CHANGELOG.md');
           expect(changelog.textContent, foobarChangelogContent);
-
-          final sqlAssets = await primaryDatabase.withRetry(
-            (db) => db.packageVersionAssets
-                .where(
-                  (a) =>
-                      a.package.equalsValue('new_package') &
-                      a.version.equalsValue('1.2.3'),
-                )
-                .fetch(),
-          );
-          expect(sqlAssets.map((a) => a.kind).toSet(), {
-            for (final a in assets) a.kind,
-          });
-          final sqlReadme = sqlAssets.firstWhere(
-            (a) => a.kind == AssetKind.readme,
-          );
-          expect(sqlReadme.path, 'README.md');
-          expect(sqlReadme.textContent, foobarReadmeContent);
 
           final canonicalInfo = await storageService
               .bucket(activeConfiguration.canonicalPackagesBucketName!)
@@ -265,24 +247,21 @@ void main() {
 
           // verify state
           final user = await accountBackend.lookupUserByEmail('admin@pub.dev');
-          final package = (await packageBackend.lookupPackage('neon'))!;
+          final package = (await packageBackend.lookupPackageRow('neon'))!;
           expect(package.name, 'neon');
           expect(package.latestVersion, '7.0.0');
           expect(package.publisherId, 'example.com');
-          expect(package.uploaders, []);
-          expect(package.created!.compareTo(dateBeforeTest) < 0, isTrue);
-          expect(package.updated!.compareTo(dateBeforeTest) >= 0, isTrue);
+          expect(await packageUploaders('neon'), []);
+          expect(package.createdAt.compareTo(dateBeforeTest) < 0, isTrue);
+          expect(package.updatedAt.compareTo(dateBeforeTest) >= 0, isTrue);
 
-          final pv = (await primaryDatabase.withRetry(
-            (db) => packageBackend.lookupVersionDraft(
-              db,
-              package.name!,
-              package.latestVersion!,
-            ),
+          final pv = (await packageBackend.lookupPackageVersion(
+            'neon',
+            package.latestVersion,
           ))!;
-          expect(pv.packageKey, package.key);
-          expect(pv.created!.compareTo(dateBeforeTest) >= 0, isTrue);
-          expect(pv.pubspec!.asJson, loadYaml(pubspecContent));
+          expect(pv.package, package.name);
+          expect(pv.createdAt.compareTo(dateBeforeTest) >= 0, isTrue);
+          expect(pv.pubspec.asJson, loadYaml(pubspecContent));
           expect(pv.libraries, ['test_library.dart']);
           expect(pv.uploader, user.userId);
           expect(pv.publisherId, 'example.com');
@@ -315,8 +294,8 @@ void main() {
             (db) => db.packageVersionAssets
                 .where(
                   (a) =>
-                      a.package.equalsValue(pv.package) &
-                      a.version.equalsValue(pv.version!),
+                      a.package.equalsValue('neon') &
+                      a.version.equalsValue('7.0.0'),
                 )
                 .fetch(),
           );
@@ -462,12 +441,11 @@ void main() {
               ),
             );
           });
-          await packageBackend.updatePackageDraft('oxygen', (p) {
-            p.publishingConfig!.gcpLock = GcpPublishingLock(
-              oauthUserId: 'other-user-id',
-            );
-            return true;
-          });
+          await updatePackageInSql(
+            'oxygen',
+            publishingConfig: (c) =>
+                c.gcpLock = GcpPublishingLock(oauthUserId: 'other-user-id'),
+          );
           final token = createFakeServiceAccountToken(
             email: 'admin@x.gserviceaccount.com',
           );
@@ -486,7 +464,7 @@ void main() {
                 'Google Cloud Service account identifiers changed, disabling automated publishing',
           );
 
-          final pkgAfter = await packageBackend.lookupPackage('oxygen');
+          final pkgAfter = await packageBackend.lookupPackageRow('oxygen');
           expect(pkgAfter!.publishingConfig!.gcpConfig!.toJson(), {
             'isEnabled': false,
             'serviceAccountEmail': 'admin@x.gserviceaccount.com',
@@ -522,7 +500,7 @@ void main() {
           ).uploadPackageBytes(bytes);
           expect(rs.success.message, contains('Successfully uploaded'));
 
-          final pkg = await packageBackend.lookupPackage('oxygen');
+          final pkg = await packageBackend.lookupPackageRow('oxygen');
           expect(pkg!.publishingConfig!.gcpLock!.toJson(), {
             'oauthUserId': 'admin-x-gserviceaccount-com',
           });
@@ -788,13 +766,13 @@ void main() {
                 ),
               );
             });
-            await packageBackend.updatePackageDraft('oxygen', (p) {
-              p.publishingConfig!.githubLock = GitHubPublishingLock(
+            await updatePackageInSql(
+              'oxygen',
+              publishingConfig: (c) => c.githubLock = GitHubPublishingLock(
                 repositoryOwnerId: 'x',
                 repositoryId: 'y',
-              );
-              return true;
-            });
+              ),
+            );
           }
 
           final badTokens = [
@@ -828,7 +806,7 @@ void main() {
               message:
                   'GitHub repository identifiers changed, disabling automated publishing',
             );
-            final pkg = await packageBackend.lookupPackage('oxygen');
+            final pkg = await packageBackend.lookupPackageRow('oxygen');
             expect(pkg!.publishingConfig!.githubConfig!.toJson(), {
               'isEnabled': false,
               'repository': 'a/b',
@@ -948,7 +926,7 @@ void main() {
           ).uploadPackageBytes(bytes);
           expect(rs.success.message, contains('Successfully uploaded'));
 
-          final pkg = await packageBackend.lookupPackage('_dummy_pkg');
+          final pkg = await packageBackend.lookupPackageRow('_dummy_pkg');
           expect(pkg!.publishingConfig!.githubLock!.toJson(), {
             'repositoryId': 'repo-id-1',
             'repositoryOwnerId': 'owner-id-234',
@@ -1165,8 +1143,8 @@ void main() {
       testWithProfile(
         'not authorized',
         fn: () async {
-          final p1 = await packageBackend.lookupPackage('oxygen');
-          expect(p1!.versionCount, 3);
+          final p1 = await packageBackend.lookupPackageRow('oxygen');
+          expect(p1!.versionsCount, 3);
           final tarball = await packageArchiveBytes(
             pubspecContent: generatePubspecYaml('oxygen', '2.2.0'),
           );
@@ -1181,8 +1159,8 @@ void main() {
               'www-authenticate': contains('Bearer realm="pub", message="'),
             },
           );
-          final p2 = await packageBackend.lookupPackage('oxygen');
-          expect(p2!.versionCount, 3);
+          final p2 = await packageBackend.lookupPackageRow('oxygen');
+          expect(p2!.versionsCount, 3);
         },
       );
 
@@ -1548,8 +1526,8 @@ void main() {
       testWithProfile(
         'successful update + download',
         fn: () async {
-          final p1 = await packageBackend.lookupPackage('oxygen');
-          expect(p1!.versionCount, 3);
+          final p1 = await packageBackend.lookupPackageRow('oxygen');
+          expect(p1!.versionsCount, 3);
           final tarball = await packageArchiveBytes(
             pubspecContent: generatePubspecYaml('oxygen', '3.0.0'),
             changelogContent:
@@ -1562,8 +1540,8 @@ void main() {
           expect(message.success.message, contains('oxygen'));
           expect(message.success.message, contains('3.0.0'));
 
-          final p2 = await packageBackend.lookupPackage('oxygen');
-          expect(p2!.versionCount, 4);
+          final p2 = await packageBackend.lookupPackageRow('oxygen');
+          expect(p2!.versionsCount, 4);
 
           await asyncQueue.ongoingProcessing;
           expect(fakeEmailSender.sentMessages, hasLength(1));

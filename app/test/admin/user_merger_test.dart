@@ -19,6 +19,7 @@ import 'package:pub_dev/tool/test_profile/models.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
 
+import '../database/package_sql_utils.dart';
 import '../database/publisher_sql_utils.dart';
 import '../shared/test_services.dart';
 
@@ -35,17 +36,17 @@ void main() {
     fn: () async {
       final admin = await accountBackend.lookupUserByEmail('admin@pub.dev');
       final user = await accountBackend.lookupUserByEmail('user@pub.dev');
-      final pkg1 = (await packageBackend.lookupPackage('oxygen'))!;
-      expect(pkg1.uploaders, [admin.userId]);
+      final pkg1 = (await packageBackend.lookupPackageRow('oxygen'))!;
+      expect((await packageUploaders(pkg1.name)), [admin.userId]);
 
       await _mergeAdminIntoUser();
 
-      final pkg = (await packageBackend.lookupPackage('oxygen'))!;
-      expect(pkg.uploaders, [user.userId]);
+      final pkg = (await packageBackend.lookupPackageRow('oxygen'))!;
+      expect((await packageUploaders(pkg.name)), [user.userId]);
 
       final pv = (await packageBackend.lookupPackageVersion(
-        pkg.name!,
-        pkg.latestVersion!,
+        pkg.name,
+        pkg.latestVersion,
       ))!;
       expect(pv.uploader, user.userId);
     },

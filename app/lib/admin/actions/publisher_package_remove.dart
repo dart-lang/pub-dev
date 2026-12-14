@@ -2,12 +2,13 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'package:clock/clock.dart';
 import 'package:pub_dev/admin/actions/actions.dart';
 import 'package:pub_dev/database/database.dart';
+import 'package:typed_sql/typed_sql.dart';
 
 import '../../audit/backend.dart';
 import '../../audit/models.dart';
+import '../../database/schema.dart';
 import '../../package/backend.dart';
 import '../../publisher/backend.dart';
 
@@ -55,14 +56,16 @@ If the publisher has no members, the package will end up without uploaders.
       fromPublisherId: currentPublisherId,
     );
     await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-      final pkg = await packageBackend.lookupPackageDraft(db, packageName);
+      final pkg = await db.packages.byKey(packageName).fetch();
       if (pkg == null) {
         throw NotFoundException.resource(packageName);
       }
-      pkg.publisherId = null;
-      pkg.uploaders = currentPublisherMembers.map((e) => e.userId).toList();
-      pkg.updated = clock.now().toUtc();
-      await packageBackend.writePackageDraft(db, pkg);
+      await packageBackend.updatePackageInTx(db, pkg, clearPublisherId: true);
+      await packageBackend.setPackageUploaders(
+        db,
+        packageName,
+        currentPublisherMembers.map((e) => e.userId),
+      );
       await auditBackend.upsertIntoSql(db, auditLogRecord);
     });
     triggerPackagePostUpdates(

@@ -17,6 +17,7 @@ import 'package:pub_dev/publisher/models.dart';
 import 'package:pub_dev/tool/test_profile/models.dart';
 import 'package:test/test.dart';
 
+import '../database/package_sql_utils.dart';
 import '../shared/handlers_test_utils.dart';
 import '../shared/test_models.dart';
 import '../shared/test_services.dart';
@@ -111,9 +112,9 @@ void main() {
         );
         expect(_json(rs2.toJson()), {'publisherId': 'example.com'});
 
-        final p = (await packageBackend.lookupPackage('oxygen'))!;
+        final p = (await packageBackend.lookupPackageRow('oxygen'))!;
         expect(p.publisherId, 'example.com');
-        expect(p.uploaders, []);
+        expect((await packageUploaders(p.name)), []);
 
         final info = await client.getPackagePublisher('oxygen');
         expect(_json(info.toJson()), _json(rs.toJson()));
@@ -266,9 +267,9 @@ void main() {
         );
         expect(_json(rs.toJson()), {'publisherId': 'example.com'});
 
-        final p = (await packageBackend.lookupPackage('one'))!;
+        final p = (await packageBackend.lookupPackageRow('one'))!;
         expect(p.publisherId, 'example.com');
-        expect(p.uploaders, []);
+        expect((await packageUploaders(p.name)), []);
 
         final info = await client.getPackagePublisher('one');
         expect(_json(info.toJson()), _json(rs.toJson()));

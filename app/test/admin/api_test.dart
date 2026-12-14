@@ -19,7 +19,6 @@ import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/fake/backend/fake_pub_worker.dart';
 import 'package:pub_dev/frontend/handlers/pubapi.client.dart';
 import 'package:pub_dev/package/backend.dart';
-import 'package:pub_dev/package/models.dart';
 import 'package:pub_dev/publisher/backend.dart';
 import 'package:pub_dev/publisher/models.dart';
 import 'package:pub_dev/scorecard/backend.dart';
@@ -29,6 +28,7 @@ import 'package:pub_semver/pub_semver.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart' hide AuthenticationException;
 
+import '../database/package_sql_utils.dart';
 import '../shared/handlers_test_utils.dart';
 import '../shared/test_models.dart';
 import '../shared/test_services.dart';
@@ -196,7 +196,7 @@ void main() {
         ],
         fn: () async {
           final client = createPubApiClient(authToken: siteAdminToken);
-          final package = (await packageBackend.lookupPackage('oxygen'))!;
+          final package = await packageBackend.lookupPackageRow('oxygen');
           expect(package, isNotNull);
 
           // mark for deletion
@@ -227,7 +227,9 @@ void main() {
           );
 
           // package is no longer visible
-          final pkgAfterMarked = await packageBackend.lookupPackage('oxygen');
+          final pkgAfterMarked = await packageBackend.lookupPackageRow(
+            'oxygen',
+          );
           expect(pkgAfterMarked!.isVisible, false);
           final archiveAfterMarked = await packageBackend
               .getExportedArchiveInfo('oxygen', '1.2.0');
@@ -252,7 +254,9 @@ void main() {
           await asyncQueue.ongoingProcessing;
 
           // package is visible again
-          final pkgAfterReverted = await packageBackend.lookupPackage('oxygen');
+          final pkgAfterReverted = await packageBackend.lookupPackageRow(
+            'oxygen',
+          );
           expect(pkgAfterReverted!.isVisible, true);
           final archiveAfterReverted = await packageBackend
               .getExportedArchiveInfo('oxygen', '1.2.0');
@@ -280,10 +284,11 @@ void main() {
         fn: () async {
           final client = createPubApiClient(authToken: siteAdminToken);
 
-          final package = (await packageBackend.lookupPackage('oxygen'))!;
+          final package = await packageBackend.lookupPackageRow('oxygen');
           expect(package, isNotNull);
+          final uploadersBefore = await packageUploaders('oxygen');
 
-          final versions = await _oxygenVersions();
+          final versions = await packageBackend.versionsOfPackage('oxygen');
           expect(versions.map((v) => v.version), [
             '1.0.0',
             '1.2.0',
@@ -324,10 +329,14 @@ void main() {
           );
 
           // checks after actual removal
-          final pkgAfterRemoval = await packageBackend.lookupPackage('oxygen');
+          final pkgAfterRemoval = await packageBackend.lookupPackageRow(
+            'oxygen',
+          );
           expect(pkgAfterRemoval, isNull);
 
-          final versionsAfterRemoval = await _oxygenVersions();
+          final versionsAfterRemoval = await packageBackend.versionsOfPackage(
+            'oxygen',
+          );
           expect(versionsAfterRemoval, isEmpty);
 
           expect(await oxygenLikes(), isEmpty);
@@ -338,8 +347,8 @@ void main() {
           expect(row, isNotNull);
           expect(row!.name, 'oxygen');
           expect(row.moderatedAt.isAfter(timeBeforeRemoval), isTrue);
-          expect(row.publisherId, package.publisherId);
-          expect(row.uploadersJson.value, package.uploaders);
+          expect(row.publisherId, package!.publisherId);
+          expect(row.uploadersJson.value, uploadersBefore);
           expect(row.versionsJson.value, ['1.0.0', '1.2.0', '2.0.0-dev']);
         },
       );
@@ -479,11 +488,11 @@ void main() {
           );
           expect(sc1.packageVersion, removeVersion);
 
-          final package = (await packageBackend.lookupPackage('oxygen'))!;
+          final package = await packageBackend.lookupPackageRow('oxygen');
           expect(package, isNotNull);
-          expect(package.deletedVersions ?? [], isEmpty);
+          expect(package!.deletedVersions, isEmpty);
 
-          final versions = await _oxygenVersions();
+          final versions = await packageBackend.versionsOfPackage('oxygen');
           expect(versions.map((v) => v.version), [
             '1.0.0',
             '1.2.0',
@@ -550,22 +559,24 @@ void main() {
           );
 
           // checks after actual removal
-          final pkgAfter1stRemoval = await packageBackend.lookupPackage(
+          final pkgAfter1stRemoval = await packageBackend.lookupPackageRow(
             'oxygen',
           );
           expect(pkgAfter1stRemoval, isNotNull);
           expect(
-            Version.parse(pkgAfter1stRemoval!.latestVersion!),
+            Version.parse(pkgAfter1stRemoval!.latestVersion),
             lessThan(Version.parse(removeVersion)),
           );
           expect(
-            pkgAfter1stRemoval.updated!.isAfter(timeBeforeRemoval),
+            pkgAfter1stRemoval.updatedAt.isAfter(timeBeforeRemoval),
             isTrue,
           );
-          expect(pkgAfter1stRemoval.versionCount, package.versionCount - 1);
+          expect(pkgAfter1stRemoval.versionsCount, package.versionsCount - 1);
           expect(pkgAfter1stRemoval.deletedVersions, [removeVersion]);
 
-          final versionsAfterRemoval = await _oxygenVersions();
+          final versionsAfterRemoval = await packageBackend.versionsOfPackage(
+            'oxygen',
+          );
           final missingVersion = versions
               .map((pv) => pv.version)
               .where(
@@ -611,9 +622,9 @@ void main() {
           final rs = await client.adminRemoveUser(user.userId);
           expect(utf8.decode(rs), '{"status":"OK"}');
 
-          final oxygen = await packageBackend.lookupPackage('oxygen');
+          final oxygen = await packageBackend.lookupPackageRow('oxygen');
           expect(oxygen!.publisherId, isNull);
-          expect(oxygen.uploaders, []);
+          expect((await packageUploaders(oxygen.name)), []);
           expect(oxygen.isDiscontinued, true);
 
           final publisher = await publisherBackend.lookupPublisher(
@@ -933,10 +944,10 @@ void main() {
               () => requireAuthenticatedWebUser(),
             );
 
-            await packageBackend.updatePackageDraft('oxygen', (p) {
-              p.uploaders = [userAtPubDev.userId, someUser.userId];
-              return true;
-            });
+            await updatePackageInSql(
+              'oxygen',
+              uploaders: [userAtPubDev.userId, someUser.userId],
+            );
 
             final client = createPubApiClient(authToken: siteAdminToken);
             final rs = await client.adminRemovePackageUploader(
@@ -1102,7 +1113,3 @@ void main() {
 }
 
 dynamic _json(Object? value) => json.decode(json.encode(value));
-
-Future<List<PackageVersion>> _oxygenVersions() => primaryDatabase.withRetry(
-  (db) => packageBackend.listVersionDrafts(db, 'oxygen'),
-);

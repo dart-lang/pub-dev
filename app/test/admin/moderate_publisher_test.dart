@@ -15,6 +15,7 @@ import 'package:pub_dev/search/backend.dart';
 import 'package:pub_dev/shared/datastore.dart';
 import 'package:test/test.dart';
 
+import '../database/package_sql_utils.dart';
 import '../database/publisher_sql_utils.dart';
 import '../frontend/handlers/_utils.dart';
 import '../package/backend_test_utils.dart';
@@ -245,14 +246,14 @@ void main() {
         await expectPublisherInSqlMatchesDatastore('example.com');
 
         // publisher package has no publisher or uploader
-        final pkg = await packageBackend.lookupPackage('neon');
+        final pkg = await packageBackend.lookupPackageRow('neon');
         expect(pkg!.publisherId, isNull);
-        expect(pkg.uploaders, isEmpty);
+        expect((await packageUploaders(pkg.name)), isEmpty);
 
         // other packages are not affected
-        final other = await packageBackend.lookupPackage('oxygen');
+        final other = await packageBackend.lookupPackageRow('oxygen');
         expect(other!.isDiscontinued, false);
-        expect(other.uploaders, isNotEmpty);
+        expect((await packageUploaders(other.name)), isNotEmpty);
       },
     );
   });

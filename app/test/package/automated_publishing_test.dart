@@ -4,6 +4,7 @@
 
 import 'package:_pub_shared/data/package_api.dart';
 import 'package:pub_dev/audit/backend.dart';
+import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/package/backend.dart';
 import 'package:test/test.dart';
@@ -78,7 +79,7 @@ void main() {
             'isWorkflowDispatchEventEnabled': false,
           },
         });
-        final p = await packageBackend.lookupPackage('oxygen');
+        final p = await packageBackend.lookupPackageRow('oxygen');
         expect(
           p!.publishingConfig!.githubConfig!.toJson(),
           rs.github!.toJson(),
@@ -116,7 +117,7 @@ void main() {
             'serviceAccountEmail': 'project-id@cloudbuild.gserviceaccount.com',
           },
         });
-        final p = await packageBackend.lookupPackage('oxygen');
+        final p = await packageBackend.lookupPackageRow('oxygen');
         expect(p!.publishingConfig!.gcpConfig!.toJson(), rs.gcp!.toJson());
         expect(p.publishingConfig!.githubConfig, isNull);
         final audits = await auditBackend.listRecordsForPackage('oxygen');

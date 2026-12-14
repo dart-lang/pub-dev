@@ -11,6 +11,7 @@ import 'package:pub_dev/package/backend.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart' hide AuthenticationException;
 
+import '../database/package_sql_utils.dart';
 import '../package/backend_test_utils.dart';
 import '../shared/handlers_test_utils.dart';
 import '../shared/test_models.dart';
@@ -73,12 +74,12 @@ void main() {
         AdminInvokeActionArguments(arguments: {'user': 'admin@pub.dev'}),
       );
 
-      final oxygen = await packageBackend.lookupPackage('oxygen');
+      final oxygen = await packageBackend.lookupPackageRow('oxygen');
 
       expect(result.output, {
         'users': [
           {
-            'userId': oxygen!.uploaders!.first,
+            'userId': (await packageUploaders(oxygen!.name)).first,
             'email': 'admin@pub.dev',
             'packages': ['flutter_titanium', 'oxygen'],
             'publishers': ['example.com'],

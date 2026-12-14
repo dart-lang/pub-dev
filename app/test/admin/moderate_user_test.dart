@@ -21,6 +21,7 @@ import 'package:pub_dev/shared/datastore.dart';
 import 'package:test/test.dart';
 import 'package:typed_sql/typed_sql.dart';
 
+import '../database/package_sql_utils.dart';
 import '../database/publisher_sql_utils.dart';
 import '../frontend/handlers/_utils.dart';
 import '../package/backend_test_utils.dart';
@@ -335,11 +336,11 @@ void main() {
           state: true,
           reason: 'policy-violation',
         );
-        final p1 = await packageBackend.lookupPackage('foo');
+        final p1 = await packageBackend.lookupPackageRow('foo');
         expect(p1!.isDiscontinued, true);
 
         await _moderate('user@pub.dev', state: false);
-        final p2 = await packageBackend.lookupPackage('foo');
+        final p2 = await packageBackend.lookupPackageRow('foo');
         expect(p2!.isDiscontinued, true);
       },
     );
@@ -370,12 +371,12 @@ void main() {
           state: true,
           reason: 'policy-violation',
         );
-        final p1 = await packageBackend.lookupPackage('foo');
+        final p1 = await packageBackend.lookupPackageRow('foo');
         expect(p1!.publisherId, isNotEmpty);
         expect(p1.isDiscontinued, true);
 
         await _moderate('user@pub.dev', state: false);
-        final p2 = await packageBackend.lookupPackage('foo');
+        final p2 = await packageBackend.lookupPackageRow('foo');
         expect(p2!.publisherId, isNotEmpty);
         expect(p2.isDiscontinued, true);
       },
@@ -403,8 +404,8 @@ void main() {
         expect(user!.isDeleted, true);
 
         // package has no uploader
-        final pkg = await packageBackend.lookupPackage('oxygen');
-        expect(pkg!.uploaders, isEmpty);
+        final pkg = await packageBackend.lookupPackageRow('oxygen');
+        expect((await packageUploaders(pkg!.name)), isEmpty);
         expect(pkg.isDiscontinued, true);
 
         // publisher has no members

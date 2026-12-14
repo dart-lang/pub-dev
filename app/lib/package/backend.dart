@@ -140,6 +140,26 @@ class PackageBackend {
     );
   }
 
+  Stream<PackageVersionRow> allPackageVersions({int batchSize = 1000}) {
+    return fetchAllPaginated<PackageVersionRow, (String, String)>(
+      initialCursor: ('', ''),
+      batchSize: batchSize,
+      fetchPage: (db, after, batchSize) => db.packageVersions
+          .where(
+            (v) =>
+                (v.package >= toExpr(after.$1)) &
+                ((v.package > toExpr(after.$1)) |
+                    (v.version > toExpr(after.$2))),
+          )
+          .orderBy(
+            (v) => [(v.package, Order.ascending), (v.version, Order.ascending)],
+          )
+          .limit(batchSize)
+          .fetch(),
+      cursorOf: (v) => (v.package, v.version),
+    );
+  }
+
   /// Lists the package names with their latest stable version, without
   /// loading the full rows.
   Stream<({String name, String latestVersion})> allPackageLatestVersions() {
@@ -206,26 +226,6 @@ class PackageBackend {
         return [for (final (n, u) in rows) (name: n, updated: u)];
       },
       cursorOf: (r) => (updated: r.updated, name: r.name),
-    );
-  }
-
-  Stream<PackageVersionRow> allPackageVersions({int batchSize = 1000}) {
-    return fetchAllPaginated<PackageVersionRow, (String, String)>(
-      initialCursor: ('', ''),
-      batchSize: batchSize,
-      fetchPage: (db, after, batchSize) => db.packageVersions
-          .where(
-            (v) =>
-                (v.package >= toExpr(after.$1)) &
-                ((v.package > toExpr(after.$1)) |
-                    (v.version > toExpr(after.$2))),
-          )
-          .orderBy(
-            (v) => [(v.package, Order.ascending), (v.version, Order.ascending)],
-          )
-          .limit(batchSize)
-          .fetch(),
-      cursorOf: (v) => (v.package, v.version),
     );
   }
 
@@ -297,15 +297,6 @@ class PackageBackend {
       );
       return latest;
     });
-  }
-
-  /// Looks up a package by name.
-  ///
-  /// Returns `null` if the package doesn't exist.
-  Future<Package?> lookupPackage(String packageName) async {
-    return await primaryDatabase.withRetry(
-      (db) => lookupPackageDraft(db, packageName),
-    );
   }
 
   /// Whether the package exists in SQL.
@@ -484,99 +475,24 @@ class PackageBackend {
     );
   }
 
+  /// The assets of an upload are written on the first insert of the version.
   Future<void> _upsertAsset(
     Database<PrimarySchema> db,
-    PackageVersionAsset a,
+    _UploadAsset a,
+    DateTime updatedAt,
   ) async {
     await db.packageVersionAssets
         .upsertValue(
-          package: a.package!,
-          version: a.version!,
-          kind: a.kind!,
-          updatedAt: a.updated!,
-          // Historical Datastore entities may contain NUL bytes, which PostgreSQL
-          // text columns reject.
-          path: (a.path ?? '').replaceAll('\u0000', ''),
-          textContent: (a.textContent ?? '').replaceAll('\u0000', ''),
+          package: a.package,
+          version: a.version,
+          kind: a.kind,
+          updatedAt: updatedAt,
+          // Text contents may contain NUL bytes, which PostgreSQL text columns
+          // reject.
+          path: a.path.replaceAll('\u0000', ''),
+          textContent: a.textContent.replaceAll('\u0000', ''),
         )
         .execute();
-  }
-
-  /// Upserts the [p] row and syncs its uploaders.
-  ///
-  /// The likes count starts at zero on insert and is never overwritten.
-  ///
-  /// The `latestAdvisoryAt` is set to `null` on insert and is never overwritten.
-  ///
-  /// The existing row is overwritten only if it is not newer than [p], so
-  /// concurrent mirror calls with stale snapshots don't overwrite newer state.
-  Future<void> _upsertPackage(Database<PrimarySchema> db, Package p) async {
-    await db.packages
-        .insertValue(
-          name: p.name!,
-          createdAt: p.created!,
-          updatedAt: p.updated!,
-          lastVersionPublishedAt: p.lastVersionPublished!,
-          latestVersion: p.latestVersion!,
-          latestPublishedAt: p.latestPublished,
-          latestPrereleaseVersion: p.latestPrereleaseVersion,
-          latestPrereleasePublishedAt: p.latestPrereleasePublished,
-          latestPreviewVersion: p.latestPreviewVersion,
-          latestPreviewPublishedAt: p.latestPreviewPublished,
-          publisherId: p.publisherId,
-          versionsCount: p.versionCount,
-          likesCount: 0,
-          isDiscontinued: p.isDiscontinued,
-          replacedBy: p.replacedBy,
-          isUnlisted: p.isUnlisted,
-          isModerated: p.isModerated,
-          moderatedAt: p.moderatedAt,
-          isAdminDeleted: p.isAdminDeleted,
-          adminDeletedAt: p.adminDeletedAt,
-          assignedTagsJson: JsonValue(p.assignedTags ?? const <String>[]),
-          deletedVersionsJson: JsonValue(p.deletedVersions ?? const <String>[]),
-          publishingConfigJson: p.publishingConfig == null
-              ? null
-              : JsonValue(p.publishingConfig!.toJson()),
-          latestAdvisoryAt: null,
-        )
-        .onConflict(.primaryKey)
-        .update(
-          (row, excluded, set) => set(
-            createdAt: excluded.createdAt,
-            updatedAt: excluded.updatedAt,
-            lastVersionPublishedAt: excluded.lastVersionPublishedAt,
-            latestVersion: excluded.latestVersion,
-            latestPublishedAt: excluded.latestPublishedAt,
-            latestPrereleaseVersion: excluded.latestPrereleaseVersion,
-            latestPrereleasePublishedAt: excluded.latestPrereleasePublishedAt,
-            latestPreviewVersion: excluded.latestPreviewVersion,
-            latestPreviewPublishedAt: excluded.latestPreviewPublishedAt,
-            publisherId: excluded.publisherId,
-            versionsCount: excluded.versionsCount,
-            isDiscontinued: excluded.isDiscontinued,
-            replacedBy: excluded.replacedBy,
-            isUnlisted: excluded.isUnlisted,
-            isModerated: excluded.isModerated,
-            moderatedAt: excluded.moderatedAt,
-            isAdminDeleted: excluded.isAdminDeleted,
-            adminDeletedAt: excluded.adminDeletedAt,
-            assignedTagsJson: excluded.assignedTagsJson,
-            deletedVersionsJson: excluded.deletedVersionsJson,
-            publishingConfigJson: excluded.publishingConfigJson,
-          ),
-        )
-        .where(
-          (row, excluded) => row.updatedAt.isAfter(excluded.updatedAt).not(),
-        )
-        .execute();
-    // The row is either written by this call (and locked by this transaction),
-    // or it was newer: in the latter case the uploaders must not be touched.
-    final current = await db.packages.byKey(p.name!).fetch();
-    if (current == null || current.updatedAt.isAfter(p.updated!)) {
-      return;
-    }
-    await setPackageUploaders(db, p.name!, p.uploaders ?? const []);
   }
 
   /// Makes the uploader rows of [package] match [uploaders].
@@ -706,172 +622,155 @@ class PackageBackend {
         .execute();
   }
 
-  Future<void> _upsertPackageVersion(
+  /// Inserts the package row for the first version of a new package.
+  ///
+  /// The latest* fields are initialized from the new version, and they must be
+  /// refreshed after the version row is inserted.
+  Future<void> _insertNewPackage(
     Database<PrimarySchema> db,
-    PackageVersion v,
+    _UploadData v,
+    AuthenticatedAgent agent,
   ) async {
+    await db.packages
+        .insertValue(
+          name: v.package,
+          createdAt: v.created,
+          updatedAt: clock.now().toUtc(),
+          lastVersionPublishedAt: v.created,
+          latestVersion: v.version,
+          latestPublishedAt: v.created,
+          latestPrereleaseVersion: v.version,
+          latestPrereleasePublishedAt: v.created,
+          latestPreviewVersion: v.version,
+          latestPreviewPublishedAt: v.created,
+          publisherId: null,
+          versionsCount: 0,
+          likesCount: 0,
+          isDiscontinued: false,
+          replacedBy: null,
+          isUnlisted: false,
+          isModerated: false,
+          moderatedAt: null,
+          isAdminDeleted: false,
+          adminDeletedAt: null,
+          assignedTagsJson: JsonValue(const <String>[]),
+          deletedVersionsJson: JsonValue(const <String>[]),
+          publishingConfigJson: null,
+          latestAdvisoryAt: null,
+        )
+        .execute();
+    await setPackageUploaders(db, v.package, [v.uploader]);
+  }
+
+  Future<void> _insertPackageVersion(
+    Database<PrimarySchema> db,
+    _UploadData v, {
+    required String? publisherId,
+  }) async {
     await db.packageVersions
-        .upsertValue(
+        .insertValue(
           package: v.package,
-          version: v.version!,
-          createdAt: v.created!,
-          sha256: v.sha256 == null ? null : Uint8List.fromList(v.sha256!),
+          version: v.version,
+          createdAt: v.created,
+          sha256: Uint8List.fromList(v.sha256),
           // Pubspecs may contain NUL characters (e.g. YAML `"\0"` escapes),
           // which PostgreSQL jsonb values reject.
-          pubspecJson: JsonValue(_stripNul(jsonDecode(v.pubspec!.jsonString))),
-          librariesJson: JsonValue(_stripNul(v.libraries ?? const <String>[])),
-          uploader: v.uploader!,
-          publisherId: v.publisherId,
-          isRetracted: v.isRetracted,
-          retractedAt: v.retracted,
-          isModerated: v.isModerated,
-          moderatedAt: v.moderatedAt,
-          isAdminDeleted: v.isAdminDeleted,
-          adminDeletedAt: v.adminDeletedAt,
+          pubspecJson: JsonValue(_stripNul(jsonDecode(v.pubspec.jsonString))),
+          librariesJson: JsonValue(_stripNul(v.libraries)),
+          uploader: v.uploader,
+          publisherId: publisherId,
+          isRetracted: false,
+          retractedAt: null,
+          isModerated: false,
+          moderatedAt: null,
+          isAdminDeleted: false,
+          adminDeletedAt: null,
         )
         .execute();
   }
 
-  /// Reads the [Package] draft of [name] (including its uploaders).
+  /// Marks the package as discontinued, if it is not yet.
   ///
-  /// Returns `null` if the package does not exist.
-  Future<Package?> lookupPackageDraft(
-    Database<PrimarySchema> db,
-    String name,
-  ) async {
-    final row = await db.packages.byKey(name).fetch();
-    if (row == null) return null;
-    final uploaders = await db.packageUploaders
-        .where((u) => u.package.equalsValue(name))
-        .orderBy((u) => [(u.userId, Order.ascending)])
-        .select((u) => (u.userId,))
-        .fetch();
-    return _packageFromRow(row, uploaders);
-  }
-
-  /// Reads the [PackageVersion] draft of [package] [version].
-  Future<PackageVersion?> lookupVersionDraft(
-    Database<PrimarySchema> db,
-    String package,
-    String version,
-  ) async {
-    final row = await db.packageVersions.byKey(package, version).fetch();
-    return row == null ? null : _versionFromRow(row);
-  }
-
-  /// Reads all the [PackageVersion] drafts of [package].
-  Future<List<PackageVersion>> listVersionDrafts(
-    Database<PrimarySchema> db,
-    String package,
-  ) async {
-    final rows = await db.packageVersions
-        .where((v) => v.package.equalsValue(package))
-        .orderBy((v) => [(v.version, Order.ascending)])
-        .fetch();
-    return rows.map(_versionFromRow).toList();
-  }
-
-  /// Writes the [p] draft (including its uploaders).
+  /// When [onlyWithSingleUploader] is set, only packages with a single uploader
+  /// are updated.
   ///
-  /// The stored likes count and `latestAdvisoryAt` are kept.
-  /// The `updatedAt` never moves backwards.
-  Future<void> writePackageDraft(Database<PrimarySchema> db, Package p) async {
-    final existingRow = await db.packages.byKey(p.name!).fetch();
-    if (existingRow != null && !p.updated!.isAfter(existingRow.updatedAt)) {
-      p.updated = existingRow.updatedAt.add(const Duration(microseconds: 1));
+  /// Returns whether the package was updated.
+  Future<bool> discontinuePackage(
+    String name, {
+    bool onlyWithSingleUploader = false,
+  }) async {
+    return await primaryDatabase.transactWithRetry(serializable: true, (
+      db,
+    ) async {
+      final p = await db.packages.byKey(name).fetch();
+      if (p == null || p.isDiscontinued) return false;
+      if (onlyWithSingleUploader &&
+          (await lookupPackageUploadersInTx(db, name)).length != 1) {
+        return false;
+      }
+      await updatePackageInTx(db, p, isDiscontinued: true);
+      return true;
+    });
+  }
+
+  /// Recomputes the latest* version fields and the version counts of
+  /// [package] from its version rows, and updates the package row.
+  ///
+  /// The package row is updated only if the fields changed or [force] is set.
+  /// Returns whether the package row was updated.
+  Future<bool> refreshLatestVersions(
+    Database<PrimarySchema> db,
+    String package, {
+    required Version dartSdkVersion,
+    required Version flutterSdkVersion,
+    bool force = false,
+  }) async {
+    final row = await db.packages.byKey(package).fetch();
+    if (row == null) {
+      throw NotFoundException.resource('package "$package"');
     }
-    await _upsertPackage(db, p);
-  }
-
-  /// Writes the [v] draft.
-  Future<void> writeVersionDraft(
-    Database<PrimarySchema> db,
-    PackageVersion v,
-  ) => _upsertPackageVersion(db, v);
-
-  /// Applies [update] on the package draft, and (if it returned `true`) bumps
-  /// `updated` and writes the draft.
-  ///
-  /// Returns `false` if the package does not exist or [update] did not apply.
-  Future<bool> updatePackageDraft(
-    String name,
-    FutureOr<bool> Function(Package p) update,
-  ) async {
-    final changed = await primaryDatabase.transactWithRetry(
-      serializable: true,
-      (db) async {
-        final p = await lookupPackageDraft(db, name);
-        if (p == null || !await update(p)) return false;
-        p.updated = clock.now().toUtc();
-        await writePackageDraft(db, p);
-        return true;
-      },
+    final versions = await db.packageVersions
+        .where((v) => v.package.equalsValue(package))
+        .fetch();
+    final latest = computeLatestVersions(
+      versions.map(
+        (v) => VersionCandidate(
+          version: v.version,
+          created: v.createdAt,
+          isRetracted: v.isRetracted,
+          isVisible: v.isVisible,
+          pubspec: v.pubspec,
+        ),
+      ),
+      dartSdkVersion: dartSdkVersion,
+      flutterSdkVersion: flutterSdkVersion,
     );
-    return changed;
-  }
-
-  Package _packageFromRow(
-    PackageRow row,
-    List<String> uploaders, [
-    Package? existing,
-  ]) {
-    final packageKey = db.emptyKey.append(Package, id: row.name);
-    Key? versionKey(String? version) =>
-        version == null ? null : packageKey.append(PackageVersion, id: version);
-    return (existing ??
-          (Package()
-            ..parentKey = db.emptyKey
-            ..id = row.name))
-      ..name = row.name
-      ..created = row.createdAt
-      ..updated = row.updatedAt
-      ..lastVersionPublished = row.lastVersionPublishedAt
-      ..latestVersionKey = versionKey(row.latestVersion)
-      ..latestPublished = row.latestPublishedAt
-      ..latestPrereleaseVersionKey = versionKey(row.latestPrereleaseVersion)
-      ..latestPrereleasePublished = row.latestPrereleasePublishedAt
-      ..latestPreviewVersionKey = versionKey(row.latestPreviewVersion)
-      ..latestPreviewPublished = row.latestPreviewPublishedAt
-      ..publisherId = row.publisherId
-      ..uploaders = uploaders.toList()
-      ..versionCount = row.versionsCount
-      ..isDiscontinued = row.isDiscontinued
-      ..replacedBy = row.replacedBy
-      ..isUnlisted = row.isUnlisted
-      ..isModerated = row.isModerated
-      ..moderatedAt = row.moderatedAt
-      ..isAdminDeleted = row.isAdminDeleted
-      ..adminDeletedAt = row.adminDeletedAt
-      ..assignedTags = row.assignedTags.toList()
-      ..deletedVersions = (row.deletedVersionsJson.value as List)
-          .cast<String>()
-          .toList()
-      ..publishingConfig = row.publishingConfig;
-  }
-
-  PackageVersion _versionFromRow(
-    PackageVersionRow row, [
-    PackageVersion? existing,
-  ]) {
-    final packageKey = db.emptyKey.append(Package, id: row.package);
-    return (existing ??
-          (PackageVersion.init()
-            ..parentKey = packageKey
-            ..id = row.version))
-      ..version = row.version
-      ..packageKey = packageKey
-      ..created = row.createdAt
-      ..sha256 = row.sha256
-      ..pubspec = row.pubspec
-      ..libraries = row.libraries
-      ..uploader = row.uploader
-      ..publisherId = row.publisherId
-      ..isRetracted = row.isRetracted
-      ..retracted = row.retractedAt
-      ..isModerated = row.isModerated
-      ..moderatedAt = row.moderatedAt
-      ..isAdminDeleted = row.isAdminDeleted
-      ..adminDeletedAt = row.adminDeletedAt;
+    final unchanged =
+        row.latestVersion == latest.stable &&
+        row.latestPrereleaseVersion == latest.prerelease &&
+        row.latestPreviewVersion == latest.preview &&
+        row.lastVersionPublishedAt == latest.lastVersionPublished &&
+        row.versionsCount == latest.versionCount;
+    if (unchanged && !force) {
+      return false;
+    }
+    await db.packages
+        .byKey(package)
+        .update(
+          (_, set) => set(
+            updatedAt: nextPackageUpdatedAt(row).asExpr,
+            latestVersion: latest.stable.asExpr,
+            latestPublishedAt: latest.stablePublished.asExpr,
+            latestPreviewVersion: latest.preview.asExpr,
+            latestPreviewPublishedAt: latest.previewPublished.asExpr,
+            latestPrereleaseVersion: latest.prerelease.asExpr,
+            latestPrereleasePublishedAt: latest.prereleasePublished.asExpr,
+            lastVersionPublishedAt: latest.lastVersionPublished.asExpr,
+            versionsCount: latest.versionCount.asExpr,
+          ),
+        )
+        .execute();
+    return true;
   }
 
   /// Deletes the [package] and all of its versions.
@@ -1122,23 +1021,18 @@ class PackageBackend {
     final updated = await primaryDatabase.transactWithRetry(
       serializable: true,
       (db) async {
-        final p = await lookupPackageDraft(db, package);
-        if (p == null) {
-          throw NotFoundException.resource('package "$package"');
-        }
-        final versions = await listVersionDrafts(db, package);
-        final changed = p.updateVersions(
-          versions,
+        final changed = await refreshLatestVersions(
+          db,
+          package,
           dartSdkVersion: dartSdkVersion!,
           flutterSdkVersion: flutterSdkVersion!,
         );
         if (!changed) {
           _logger.info('No version field updates for package `$package`.');
-          return false;
+        } else {
+          _logger.info('Updated version fields for package `$package`.');
         }
-        _logger.info('Updating version fields for package `$package`.');
-        await writePackageDraft(db, p);
-        return true;
+        return changed;
       },
     );
     if (updated) {
@@ -1219,27 +1113,30 @@ class PackageBackend {
 
     await _requirePackageAdmin(package, user.userId);
     await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-      final p = await lookupPackageDraft(db, package);
+      final p = await db.packages.byKey(package).fetch();
       if (p == null) {
         throw NotFoundException.resource('package "$package"');
       }
 
       final optionsChanges = <String>[];
+      var isDiscontinued = p.isDiscontinued;
+      var newReplacedBy = p.replacedBy;
+      var isUnlisted = p.isUnlisted;
       if (options.isDiscontinued != null &&
-          options.isDiscontinued != p.isDiscontinued) {
-        p.isDiscontinued = options.isDiscontinued!;
-        if (!p.isDiscontinued) {
-          p.replacedBy = null;
+          options.isDiscontinued != isDiscontinued) {
+        isDiscontinued = options.isDiscontinued!;
+        if (!isDiscontinued) {
+          newReplacedBy = null;
         }
         optionsChanges.add('discontinued');
       }
       if (options.isDiscontinued == true &&
-          (p.replacedBy ?? '') != replacedBy) {
-        p.replacedBy = replacedBy.isEmpty ? null : replacedBy;
+          (newReplacedBy ?? '') != replacedBy) {
+        newReplacedBy = replacedBy.isEmpty ? null : replacedBy;
         optionsChanges.add('replacedBy');
       }
-      if (options.isUnlisted != null && options.isUnlisted != p.isUnlisted) {
-        p.isUnlisted = options.isUnlisted!;
+      if (options.isUnlisted != null && options.isUnlisted != isUnlisted) {
+        isUnlisted = options.isUnlisted!;
         optionsChanges.add('unlisted');
       }
 
@@ -1247,18 +1144,24 @@ class PackageBackend {
         return;
       }
 
-      p.updated = clock.now().toUtc();
       _logger.info(
         'Updating $package options: '
-        'isDiscontinued: ${p.isDiscontinued} '
-        'isUnlisted: ${p.isUnlisted}',
+        'isDiscontinued: $isDiscontinued '
+        'isUnlisted: $isUnlisted',
       );
-      await writePackageDraft(db, p);
+      await updatePackageInTx(
+        db,
+        p,
+        isDiscontinued: isDiscontinued,
+        replacedBy: newReplacedBy,
+        clearReplacedBy: newReplacedBy == null,
+        isUnlisted: isUnlisted,
+      );
       await auditBackend.upsertIntoSql(
         db,
         await AuditLogEntry.packageOptionsUpdated(
           agent: authenticatedUser,
-          package: p.name!,
+          package: p.name,
           publisherId: p.publisherId,
           options: optionsChanges,
         ),
@@ -1279,11 +1182,11 @@ class PackageBackend {
 
     final pkg = await _requirePackageAdmin(package, user.userId);
     await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-      final p = await lookupPackageDraft(db, package);
+      final p = await db.packages.byKey(package).fetch();
       if (p == null) {
         throw NotFoundException.resource('package "$package"');
       }
-      final pv = await lookupVersionDraft(db, package, version);
+      final pv = await db.packageVersions.byKey(package, version).fetch();
       if (pv == null) {
         throw NotFoundException.resource(version);
       }
@@ -1333,7 +1236,7 @@ class PackageBackend {
     final result = await primaryDatabase.transactWithRetry(serializable: true, (
       db,
     ) async {
-      final p = await lookupPackageDraft(db, package);
+      final p = await db.packages.byKey(package).fetch();
       if (p == null) {
         throw NotFoundException.resource('package "$package"');
       }
@@ -1423,40 +1326,38 @@ class PackageBackend {
           (githubConfig?.isEnabled != current?.githubConfig?.isEnabled) ||
           (githubConfig?.repository != current?.githubConfig?.repository);
       if (githubChanged) {
-        p.publishingConfig?.githubLock = null;
+        current?.githubLock = null;
       }
       final gcpChanged =
           (gcpConfig?.isEnabled != current?.gcpConfig?.isEnabled) ||
           (gcpConfig?.serviceAccountEmail !=
               current?.gcpConfig?.serviceAccountEmail);
       if (gcpChanged) {
-        p.publishingConfig?.gcpLock = null;
+        current?.gcpLock = null;
       }
 
       // finalize changes
-      final publishingConfig = p.publishingConfig ?? PublishingConfig();
-      p.publishingConfig = publishingConfig;
+      final publishingConfig = current ?? PublishingConfig();
       publishingConfig.githubConfig =
           githubConfig ?? publishingConfig.githubConfig;
       publishingConfig.gcpConfig = gcpConfig ?? publishingConfig.gcpConfig;
       publishingConfig.manualConfig =
           manualConfig ?? publishingConfig.manualConfig;
 
-      p.updated = clock.now().toUtc();
-      await writePackageDraft(db, p);
+      await updatePackageInTx(db, p, publishingConfig: publishingConfig);
       await auditBackend.upsertIntoSql(
         db,
         await AuditLogEntry.packagePublicationAutomationUpdated(
-          package: p.name!,
+          package: p.name,
           publisherId: p.publisherId,
           userId: user.userId,
           userEmail: user.email,
         ),
       );
       return api.PkgPublishingConfig(
-        github: p.publishingConfig!.githubConfig,
-        gcp: p.publishingConfig!.gcpConfig,
-        manual: p.publishingConfig!.manualConfig,
+        github: publishingConfig.githubConfig,
+        gcp: publishingConfig.gcpConfig,
+        manual: publishingConfig.manualConfig,
       );
     });
     return result;
@@ -1469,43 +1370,47 @@ class PackageBackend {
   Future<void> doUpdateRetractedStatus(
     Database<PrimarySchema> db,
     AuthenticatedAgent agent,
-    Package p,
-    PackageVersion pv,
+    PackageRow p,
+    PackageVersionRow pv,
     bool isRetracted,
   ) async {
-    pv.isRetracted = isRetracted;
-    pv.retracted = isRetracted ? clock.now().toUtc() : null;
+    await db.packageVersions
+        .byKey(pv.package, pv.version)
+        .update(
+          (_, set) => set(
+            isRetracted: isRetracted.asExpr,
+            retractedAt: (isRetracted ? clock.now().toUtc() : null).asExpr,
+          ),
+        )
+        .execute();
 
     // Update references to latest versions.
-    final versions = await listVersionDrafts(db, p.name!);
     final currentDartSdk = await getCachedDartSdkVersion(
       lastKnownStable: toolStableDartSdkVersion,
     );
     final currentFlutterSdk = await getCachedFlutterSdkVersion(
       lastKnownStable: toolStableFlutterSdkVersion,
     );
-    p.updateVersions(
-      versions,
-      dartSdkVersion: currentDartSdk.semanticVersion,
-      flutterSdkVersion: currentFlutterSdk.semanticVersion,
-      replaced: pv,
-    );
     // Always update the "updated" timestamp, so these changes can be reflected
     // in exported API
-    p.updated = clock.now().toUtc();
+    await refreshLatestVersions(
+      db,
+      p.name,
+      dartSdkVersion: currentDartSdk.semanticVersion,
+      flutterSdkVersion: currentFlutterSdk.semanticVersion,
+      force: true,
+    );
 
     _logger.info(
       'Updating ${p.name} ${pv.version} options: isRetracted: $isRetracted',
     );
 
-    await writePackageDraft(db, p);
-    await writeVersionDraft(db, pv);
     await auditBackend.upsertIntoSql(
       db,
       await AuditLogEntry.packageVersionOptionsUpdated(
         agent: agent,
-        package: p.name!,
-        version: pv.version!,
+        package: p.name,
+        version: pv.version,
         publisherId: p.publisherId,
         options: ['retracted'],
       ),
@@ -1518,26 +1423,21 @@ class PackageBackend {
   /// Returns false if the user is not an admin.
   /// Returns false if the package is not visible e.g. blocked.
   ///
-  /// The [p] draft must be read with [lookupPackageDraft].
-  Future<bool> isPackageAdmin(Package p, String userId) async {
-    if (p.isNotVisible) {
-      return false;
-    }
-    if (p.publisherId == null) {
-      return p.containsUploader(userId);
-    } else {
-      return await publisherBackend.isMemberAdminById(p.publisherId!, userId);
-    }
-  }
-
-  /// Same as [isPackageAdmin], but reads from the SQL [PackageRow].
-  Future<bool> isPackageRowAdmin(PackageRow p, String userId) async {
+  /// When [db] is provided, the uploaders are read inside that transaction.
+  Future<bool> isPackageRowAdmin(
+    PackageRow p,
+    String userId, {
+    Database<PrimarySchema>? db,
+  }) async {
     if (p.isNotVisible) {
       return false;
     }
     final publisherId = p.publisherId;
     if (publisherId == null) {
-      return (await lookupPackageUploaders(p.name)).contains(userId);
+      final uploaders = db == null
+          ? await lookupPackageUploaders(p.name)
+          : await lookupPackageUploadersInTx(db, p.name);
+      return uploaders.contains(userId);
     }
     return await publisherBackend.isMemberAdminById(publisherId, userId);
   }
@@ -1600,28 +1500,25 @@ class PackageBackend {
     ) async {
       emailId = null;
       currentPublisherId = null;
-      final package = await lookupPackageDraft(db, packageName);
+      final package = await db.packages.byKey(packageName).fetch();
       if (package == null) {
         throw NotFoundException.resource('package "$packageName"');
       }
       if (package.publisherId == newPublisherId) {
         // If desired publisherId is already the current publisherId, then we're already done.
-        return _asPackagePublisherInfo(package);
+        return api.PackagePublisherInfo(publisherId: package.publisherId);
       }
       currentPublisherId = package.publisherId;
-      package.publisherId = newPublisherId;
-      package.uploaders?.clear();
-      package.updated = clock.now().toUtc();
-
-      await writePackageDraft(db, package);
+      await updatePackageInTx(db, package, publisherId: newPublisherId);
+      await setPackageUploaders(db, packageName, const []);
       await auditBackend.upsertIntoSql(
         db,
         await AuditLogEntry.packageTransferred(
           userId: user.userId,
           userEmail: user.email,
-          package: package.name!,
+          package: package.name,
           fromPublisherId: currentPublisherId,
-          toPublisherId: package.publisherId!,
+          toPublisherId: newPublisherId,
         ),
       );
 
@@ -1631,13 +1528,13 @@ class PackageBackend {
           packageName: packageName,
           activeUserEmail: user.email!,
           oldPublisherId: currentPublisherId,
-          newPublisherId: package.publisherId!,
+          newPublisherId: newPublisherId,
           authorizedAdmins: allAdminEmails
               .map((email) => EmailAddress(email))
               .toList(),
         ),
       );
-      return _asPackagePublisherInfo(package);
+      return api.PackagePublisherInfo(publisherId: newPublisherId);
     });
     await purgePublisherCache(newPublisherId);
 
@@ -1916,13 +1813,12 @@ class PackageBackend {
       }
 
       sw.reset();
-      final entities = await _createUploadEntities(
-        db,
+      final entities = _createUploadData(
         agent,
         archive,
         sha256Hash: sha256Hash,
       );
-      final (version, uploadMessages) = await _performTarballUpload(
+      final (package, version, uploadMessages) = await _performTarballUpload(
         entities: entities,
         agent: agent,
         archive: archive,
@@ -1939,8 +1835,8 @@ class PackageBackend {
       _logger.info('Temporary object removed in ${sw.elapsed}.');
       return [
         'Successfully uploaded '
-            '${urls.pkgPageUrl(version.package, includeHost: true)} '
-            'version ${version.version}, '
+            '${urls.pkgPageUrl(package, includeHost: true)} '
+            'version $version, '
             'it may take up-to 10 minutes before the new version is available.',
         ...uploadMessages,
       ];
@@ -2017,8 +1913,8 @@ class PackageBackend {
     }
   }
 
-  Future<(PackageVersion, List<String>)> _performTarballUpload({
-    required _UploadEntities entities,
+  Future<(String, String, List<String>)> _performTarballUpload({
+    required _UploadData entities,
     required AuthenticatedAgent agent,
     required PackageSummary archive,
     required String objectName,
@@ -2027,20 +1923,22 @@ class PackageBackend {
     final sw = Stopwatch()..start();
     final uploadMessages = <String>[];
     // messages that are sent in the email but not returned as upload messages to the pub client
-    final newVersion = entities.packageVersion;
+    final newVersion = entities;
     final [currentDartSdk, currentFlutterSdk] = await Future.wait([
       getCachedDartSdkVersion(lastKnownStable: toolStableDartSdkVersion),
       getCachedFlutterSdkVersion(lastKnownStable: toolStableFlutterSdkVersion),
     ]);
-    final existingPackage = await primaryDatabase.withRetry(
-      (db) => lookupPackageDraft(db, newVersion.package),
-    );
+    final existingPackage = await lookupPackageRow(newVersion.package);
+    final existingUploaders = existingPackage == null
+        ? const <String>[]
+        : await lookupPackageUploaders(newVersion.package);
     final isNew = existingPackage == null;
     // check authorizations before the transaction
     await _requireUploadAuthorization(
       agent,
       existingPackage,
-      newVersion.version!,
+      existingUploaders,
+      newVersion.version,
     );
 
     // query admin notification emails before the transaction
@@ -2054,9 +1952,9 @@ class PackageBackend {
       }
     } else {
       uploaderEmails = await _listAdminNotificationEmailsForPackage(
-        existingPackage.name!,
+        existingPackage.name,
         existingPackage.publisherId,
-        uploaderUserIds: existingPackage.uploaders,
+        uploaderUserIds: existingUploaders,
       );
     }
     if (uploaderEmails.isEmpty) {
@@ -2071,209 +1969,225 @@ class PackageBackend {
       package: newVersion.package,
       isNew: isNew,
     );
-    Package? package;
     final changelogExcerpt = _createChangelogExcerpt(
-      versionKey: newVersion.qualifiedVersionKey,
+      versionKey: QualifiedVersionKey(
+        package: newVersion.package,
+        version: newVersion.version,
+      ),
       changelogContent: entities.changelogAsset?.textContent,
     );
 
     // Add the new package to the repository by storing the tarball and
     // inserting the metadata (atomically, together with the audit log records
     // and the notification email).
-    final (
-      pv,
-      outgoingEmailId,
-    ) = await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-      _logger.info('Starting SQL transaction.');
-      // The transaction may be retried, the state must be created only from
-      // the state that is read in the successful attempt.
-      uploadMessages.clear();
+    final outgoingEmailId = await primaryDatabase.transactWithRetry(
+      serializable: true,
+      (db) async {
+        _logger.info('Starting SQL transaction.');
+        // The transaction may be retried, the state must be created only from
+        // the state that is read in the successful attempt.
+        uploadMessages.clear();
 
-      package = await lookupPackageDraft(db, newVersion.package);
-      final version = await lookupVersionDraft(
-        db,
-        newVersion.package,
-        newVersion.version!,
-      );
+        final package = await db.packages.byKey(newVersion.package).fetch();
+        final packageUploaders = package == null
+            ? const <String>[]
+            : await lookupPackageUploadersInTx(db, newVersion.package);
+        final version = await db.packageVersions
+            .byKey(newVersion.package, newVersion.version)
+            .fetch();
 
-      final tombstone = await db.packageTombstones
-          .byKey(newVersion.package)
-          .fetch();
-      if (tombstone != null) {
-        throw PackageRejectedException.nameReserved(newVersion.package);
-      }
+        final tombstone = await db.packageTombstones
+            .byKey(newVersion.package)
+            .fetch();
+        if (tombstone != null) {
+          throw PackageRejectedException.nameReserved(newVersion.package);
+        }
 
-      // If the version already exists, we fail.
-      if (version != null) {
-        _logger.info(
-          'Version ${version.version} of package '
-          '${version.package} already exists, rolling transaction back.',
-        );
-        throw PackageRejectedException.versionExists(
-          version.package,
-          version.version!,
-        );
-      }
-
-      // Re-check the authorization on the state read in the transaction.
-      if (isNew) {
-        // A concurrent upload has created the package: it must be owned by
-        // the uploader, not by a publisher.
-        if (package != null &&
-            (agent is! AuthenticatedUser ||
-                package!.isNotVisible ||
-                package!.publisherId != null ||
-                !package!.containsUploader(agent.user.userId))) {
-          throw AuthorizationException.userCannotUploadNewVersion(
-            agent.displayId,
-            package!.name!,
+        // If the version already exists, we fail.
+        if (version != null) {
+          _logger.info(
+            'Version ${version.version} of package '
+            '${version.package} already exists, rolling transaction back.',
+          );
+          throw PackageRejectedException.versionExists(
+            version.package,
+            version.version,
           );
         }
-      } else {
+
+        // Re-check the authorization on the state read in the transaction.
+        if (isNew) {
+          // A concurrent upload has created the package: it must be owned by
+          // the uploader, not by a publisher.
+          if (package != null &&
+              (agent is! AuthenticatedUser ||
+                  package.isNotVisible ||
+                  package.publisherId != null ||
+                  !packageUploaders.contains(agent.user.userId))) {
+            throw AuthorizationException.userCannotUploadNewVersion(
+              agent.displayId,
+              package.name,
+            );
+          }
+        } else {
+          if (package == null) {
+            throw AuthorizationException.userCannotUploadNewVersion(
+              agent.displayId,
+              newVersion.package,
+            );
+          }
+          if (package.isNotVisible) {
+            throw PackageRejectedException.isBlocked();
+          }
+          // The uploader may have been removed, or the package transferred.
+          if (package.publisherId != existingPackage.publisherId ||
+              (agent is AuthenticatedUser &&
+                  package.publisherId == null &&
+                  !packageUploaders.contains(agent.user.userId))) {
+            throw AuthorizationException.userCannotUploadNewVersion(
+              agent.displayId,
+              package.name,
+            );
+          }
+        }
+
+        // If the package does not exist, then we create a new package.
+        final createsPackage = package == null;
         if (package == null) {
-          throw AuthorizationException.userCannotUploadNewVersion(
-            agent.displayId,
+          _logger.info('New package uploaded. [new-package-uploaded]');
+        }
+
+        final maxVersionCount =
+            maxVersionsPerPackageOverrides[newVersion.package] ??
+            maxVersionsPerPackage;
+        final remainingVersionCount =
+            maxVersionCount - (package?.versionsCount ?? 0);
+        if (remainingVersionCount <= 0) {
+          throw PackageRejectedException.maxVersionCountReached(
             newVersion.package,
+            maxVersionCount,
           );
         }
-        if (package!.isNotVisible) {
-          throw PackageRejectedException.isBlocked();
-        }
-        // The uploader may have been removed, or the package transferred.
-        if (package!.publisherId != existingPackage.publisherId ||
-            (agent is AuthenticatedUser &&
-                package!.publisherId == null &&
-                !package!.containsUploader(agent.user.userId))) {
-          throw AuthorizationException.userCannotUploadNewVersion(
-            agent.displayId,
-            package!.name!,
+        if (remainingVersionCount <= 100) {
+          // We need to decrease the remaining version count as the newly uploaded
+          // version is not yet in it.
+          final limitAfterUpload = remainingVersionCount - 1;
+          final s = limitAfterUpload == 1 ? '' : 's';
+          uploadMessages.add(
+            'The package "${newVersion.package}" has $limitAfterUpload version$s left '
+            'before reaching the limit of $maxVersionCount. '
+            'Please contact support@pub.dev',
           );
         }
-      }
 
-      // If the package does not exist, then we create a new package.
-      final createsPackage = package == null;
-      if (package == null) {
-        _logger.info('New package uploaded. [new-package-uploaded]');
-        package = Package.fromVersion(newVersion);
-      }
+        final deletedVersions = package == null
+            ? const <String>[]
+            : (package.deletedVersions);
+        if (deletedVersions.contains(newVersion.version)) {
+          throw PackageRejectedException.versionDeleted(
+            newVersion.package,
+            newVersion.version,
+          );
+        }
 
-      final maxVersionCount =
-          maxVersionsPerPackageOverrides[package!.name] ??
-          maxVersionsPerPackage;
-      final remainingVersionCount = maxVersionCount - package!.versionCount;
-      if (remainingVersionCount <= 0) {
-        throw PackageRejectedException.maxVersionCountReached(
+        // Store the publisher of the package at the time of the upload.
+        final publisherId = package?.publisherId;
+
+        // update automated publisher identifiers if this is the first time they have been used
+        final updatedPublishingConfig = _updatedAutomatedPublishingLock(
+          package?.publishingConfig,
+          agent,
+        );
+
+        _logger.info(
+          'Trying to upload tarball for ${newVersion.package} version ${newVersion.version} to cloud storage.',
+        );
+        if (!hasCanonicalArchiveObject) {
+          // Copy archive to canonical bucket.
+          await copyFromTempToCanonicalBucket(
+            sourceAbsoluteObjectName: _incomingBucket.absoluteObjectName(
+              objectName,
+            ),
+            package: newVersion.package,
+            version: newVersion.version,
+          );
+        }
+
+        final ghPayload = agent is AuthenticatedGitHubAction
+            ? agent.payload
+            : null;
+        final email = createPackageUploadedEmail(
+          packageName: newVersion.package,
+          packageVersion: newVersion.version,
+          displayId: agent.displayId,
+          authorizedUploaders: uploaderEmails
+              .map((email) => EmailAddress(email))
+              .toList(),
+          uploadMessages: uploadMessages,
+          changelogExcerpt: changelogExcerpt,
+          githubRepository: ghPayload?.repository,
+          githubCommitSha: ghPayload?.sha,
+          githubRunId: ghPayload?.runId,
+          githubRef: ghPayload?.ref,
+          githubRefType: ghPayload?.refType,
+          githubActor: ghPayload?.actor,
+        );
+
+        _logger.info('Trying to commit SQL changes.');
+        if (package == null) {
+          await _insertNewPackage(db, newVersion, agent);
+        }
+        await _insertPackageVersion(db, newVersion, publisherId: publisherId);
+        for (final a in entities.assets) {
+          await _upsertAsset(db, a, newVersion.created);
+        }
+        // Keep the latest versions in the package row up-to-date, inside the
+        // transaction, otherwise concurrent uploads would not see each other's
+        // versions.
+        await refreshLatestVersions(
+          db,
           newVersion.package,
-          maxVersionCount,
+          dartSdkVersion: currentDartSdk.semanticVersion,
+          flutterSdkVersion: currentFlutterSdk.semanticVersion,
+          force: true,
         );
-      }
-      if (remainingVersionCount <= 100) {
-        // We need to decrease the remaining version count as the newly uploaded
-        // version is not yet in it.
-        final limitAfterUpload = remainingVersionCount - 1;
-        final s = limitAfterUpload == 1 ? '' : 's';
-        uploadMessages.add(
-          'The package "${package!.name!}" has $limitAfterUpload version$s left '
-          'before reaching the limit of $maxVersionCount. '
-          'Please contact support@pub.dev',
-        );
-      }
-
-      if (package!.deletedVersions != null &&
-          package!.deletedVersions!.contains(newVersion.version!)) {
-        throw PackageRejectedException.versionDeleted(
-          package!.name!,
-          newVersion.version!,
-        );
-      }
-
-      // Store the publisher of the package at the time of the upload.
-      newVersion.publisherId = package!.publisherId;
-
-      // Read the versions inside the transaction, otherwise concurrent
-      // uploads would not see each other's versions.
-      final existingVersions = await listVersionDrafts(db, newVersion.package);
-
-      // Keep the latest version in the package object up-to-date.
-      package!.updateVersions(
-        [...existingVersions, newVersion],
-        dartSdkVersion: currentDartSdk.semanticVersion,
-        flutterSdkVersion: currentFlutterSdk.semanticVersion,
-      );
-      package!.updated = clock.now().toUtc();
-
-      // update automated publisher identifiers if this is the first time they have been used
-      _updatePackageAutomatedPublishingLock(package!, agent);
-
-      _logger.info(
-        'Trying to upload tarball for ${package!.name} version ${newVersion.version} to cloud storage.',
-      );
-      if (!hasCanonicalArchiveObject) {
-        // Copy archive to canonical bucket.
-        await copyFromTempToCanonicalBucket(
-          sourceAbsoluteObjectName: _incomingBucket.absoluteObjectName(
-            objectName,
-          ),
-          package: newVersion.package,
-          version: newVersion.version!,
-        );
-      }
-
-      final ghPayload = agent is AuthenticatedGitHubAction
-          ? agent.payload
-          : null;
-      final email = createPackageUploadedEmail(
-        packageName: newVersion.package,
-        packageVersion: newVersion.version!,
-        displayId: agent.displayId,
-        authorizedUploaders: uploaderEmails
-            .map((email) => EmailAddress(email))
-            .toList(),
-        uploadMessages: uploadMessages,
-        changelogExcerpt: changelogExcerpt,
-        githubRepository: ghPayload?.repository,
-        githubCommitSha: ghPayload?.sha,
-        githubRunId: ghPayload?.runId,
-        githubRef: ghPayload?.ref,
-        githubRefType: ghPayload?.refType,
-        githubActor: ghPayload?.actor,
-      );
-
-      _logger.info('Trying to commit SQL changes.');
-      await writePackageDraft(db, package!);
-      await writeVersionDraft(db, newVersion);
-      for (final a in entities.assets) {
-        await _upsertAsset(db, a);
-      }
-      String? outgoingEmailId;
-      if (activeConfiguration.isPublishedEmailNotificationEnabled) {
-        outgoingEmailId = await emailBackend.enqueue(db, email);
-      }
-      if (createsPackage) {
+        if (updatedPublishingConfig != null) {
+          final current = await db.packages.byKey(newVersion.package).fetch();
+          await updatePackageInTx(
+            db,
+            current!,
+            publishingConfig: updatedPublishingConfig,
+          );
+        }
+        String? outgoingEmailId;
+        if (activeConfiguration.isPublishedEmailNotificationEnabled) {
+          outgoingEmailId = await emailBackend.enqueue(db, email);
+        }
+        if (createsPackage) {
+          await auditBackend.upsertIntoSql(
+            db,
+            AuditLogEntry.packageCreated(
+              uploader: agent,
+              package: newVersion.package,
+              created: newVersion.created,
+              publisherId: publisherId,
+            ),
+          );
+          await db.reservedPackages.delete(newVersion.package).execute();
+        }
         await auditBackend.upsertIntoSql(
           db,
-          AuditLogEntry.packageCreated(
+          AuditLogEntry.packagePublished(
             uploader: agent,
             package: newVersion.package,
-            created: newVersion.created!,
-            publisherId: package!.publisherId,
+            version: newVersion.version,
+            created: newVersion.created,
+            publisherId: publisherId,
           ),
         );
-        await db.reservedPackages.delete(newVersion.package).execute();
-      }
-      await auditBackend.upsertIntoSql(
-        db,
-        AuditLogEntry.packagePublished(
-          uploader: agent,
-          package: newVersion.package,
-          version: newVersion.version!,
-          created: newVersion.created!,
-          publisherId: package!.publisherId,
-        ),
-      );
-      return (newVersion, outgoingEmailId);
-    });
+        return outgoingEmailId;
+      },
+    );
     _logger.info('Upload successful. [package-uploaded]');
     _logger.info('Upload transaction completed in ${sw.elapsed}.');
     sw.reset();
@@ -2284,9 +2198,7 @@ class PackageBackend {
     // Let's not block the upload response on these post-upload tasks.
     // The operations should either be non-critical, or should be retried
     // automatically.
-    asyncQueue.addAsyncFn(
-      () => _postUploadTasks(package, newVersion, outgoingEmailId),
-    );
+    asyncQueue.addAsyncFn(() => _postUploadTasks(newVersion, outgoingEmailId));
     if (isNew && agent is AuthenticatedUser) {
       asyncQueue.addAsyncFn(
         () => cache.userUploaderOfPackages(agent.userId).purge(),
@@ -2294,7 +2206,7 @@ class PackageBackend {
     }
 
     _logger.info('Post-upload tasks completed in ${sw.elapsed}.');
-    return (pv, uploadMessages);
+    return (newVersion.package, newVersion.version, uploadMessages);
   }
 
   String? _createChangelogExcerpt({
@@ -2349,8 +2261,7 @@ class PackageBackend {
   /// retried periodically, others (e.g. triggering re-analysis of dependent
   /// packages) are only nice to have.
   Future<void> _postUploadTasks(
-    Package? package,
-    PackageVersion newVersion,
+    _UploadData newVersion,
     String? outgoingEmailId,
   ) async {
     try {
@@ -2360,7 +2271,10 @@ class PackageBackend {
         apiExporter.synchronizeAllPackagesAtomFeed(),
       ]);
     } catch (e, st) {
-      final v = newVersion.qualifiedVersionKey;
+      final v = QualifiedVersionKey(
+        package: newVersion.package,
+        version: newVersion.version,
+      );
       _logger.severe('Error post-processing package upload $v', e, st);
     }
   }
@@ -2371,7 +2285,8 @@ class PackageBackend {
   /// If [package] is not null, this is an attempt to publish [newVersion] of existing package.
   Future<void> _requireUploadAuthorization(
     AuthenticatedAgent agent,
-    Package? package,
+    PackageRow? package,
+    List<String> uploaders,
     String newVersion,
   ) async {
     // new package
@@ -2387,11 +2302,11 @@ class PackageBackend {
       throw PackageRejectedException.isBlocked();
     }
     if (agent is AuthenticatedUser &&
-        await isPackageAdmin(package, agent.user.userId)) {
+        await isPackageRowAdmin(package, agent.user.userId)) {
       final isEnabled =
           package.publishingConfig?.manualConfig?.isEnabled ?? true;
       if (!isEnabled) {
-        throw AuthorizationException.manualPublishingDisabled(package.name!);
+        throw AuthorizationException.manualPublishingDisabled(package.name);
       }
       return;
     }
@@ -2410,13 +2325,13 @@ class PackageBackend {
     );
     throw AuthorizationException.userCannotUploadNewVersion(
       agent.displayId,
-      package.name!,
+      package.name,
     );
   }
 
   Future<void> _checkGitHubActionAllowed(
     AuthenticatedGitHubAction agent,
-    Package package,
+    PackageRow package,
     String newVersion,
   ) async {
     final githubConfig = package.publishingConfig?.githubConfig;
@@ -2493,8 +2408,8 @@ class PackageBackend {
           'Disabled automated publishing using GitHub Actions for package:${package.name} because account identifier changed.',
         );
         await _disableAutomatedPublishing(
-          package.name!,
-          (p) => p.publishingConfig!.githubConfig!.isEnabled = false,
+          package.name,
+          (c) => c.githubConfig!.isEnabled = false,
         );
         throw AuthorizationException.githubActionIssue(
           'GitHub repository identifiers changed, disabling automated publishing',
@@ -2503,25 +2418,25 @@ class PackageBackend {
     }
   }
 
-  /// Applies [disable] on the package.
+  /// Applies [disable] on the publishing config of the package.
   Future<void> _disableAutomatedPublishing(
     String package,
-    void Function(Package p) disable,
+    void Function(PublishingConfig config) disable,
   ) async {
     await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-      final p = await lookupPackageDraft(db, package);
-      if (p == null) {
+      final p = await db.packages.byKey(package).fetch();
+      final config = p?.publishingConfig;
+      if (p == null || config == null) {
         throw NotFoundException.resource('package "$package"');
       }
-      disable(p);
-      p.updated = clock.now().toUtc();
-      await writePackageDraft(db, p);
+      disable(config);
+      await updatePackageInTx(db, p, publishingConfig: config);
     });
   }
 
   Future<void> _checkServiceAccountAllowed(
     AuthenticatedGcpServiceAccount agent,
-    Package package,
+    PackageRow package,
     String newVersion,
   ) async {
     final gcpConfig = package.publishingConfig?.gcpConfig;
@@ -2552,8 +2467,8 @@ class PackageBackend {
           'Disabled automated publishing using GCP service account for package:${package.name} because account identifier changed.',
         );
         await _disableAutomatedPublishing(
-          package.name!,
-          (p) => p.publishingConfig!.gcpConfig!.isEnabled = false,
+          package.name,
+          (c) => c.gcpConfig!.isEnabled = false,
         );
         throw AuthorizationException.githubActionIssue(
           'Google Cloud Service account identifiers changed, disabling automated publishing',
@@ -2568,7 +2483,7 @@ class PackageBackend {
   /// - Returns either the uploader emails of the publisher's admin member emails.
   ///   Throws exception if the list is empty, we should be able to notify somebody.
   ///
-  /// If [uploaderUserIds] is specified (e.g. from the Datastore entity), it is
+  /// If [uploaderUserIds] is specified, it is
   /// used instead of reading the uploaders from SQL.
   Future<List<String>> _listAdminNotificationEmailsForPackage(
     String packageName,
@@ -2650,28 +2565,37 @@ class PackageBackend {
     required String consentRequestFromAgent,
   }) async {
     await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-      final package = await lookupPackageDraft(db, packageName);
+      final package = await db.packages.byKey(packageName).fetch();
       if (package == null) {
         throw NotFoundException.resource(packageName);
       }
 
       if (consentRequestFromAgent != KnownAgents.pubSupport) {
         await _validatePackageUploader(
+          db,
           packageName,
           package,
           consentRequestFromAgent,
         );
       }
-      if (package.containsUploader(uploaderUserId)) {
+      final uploaders = await lookupPackageUploadersInTx(db, packageName);
+      if (uploaders.contains(uploaderUserId)) {
         // The requested uploaderEmail is already part of the uploaders.
         return;
       }
 
       // Add [uploaderEmail] to uploaders and commit.
-      package.addUploader(uploaderUserId);
-      package.updated = clock.now().toUtc();
-
-      await writePackageDraft(db, package);
+      if (package.publisherId != null) {
+        throw OperationForbiddenException.publisherOwnedPackageNoUploader(
+          packageName,
+          package.publisherId!,
+        );
+      }
+      await setPackageUploaders(db, packageName, [
+        ...uploaders,
+        uploaderUserId,
+      ]);
+      await updatePackageInTx(db, package);
       await auditBackend.upsertIntoSql(
         db,
         await AuditLogEntry.uploaderInviteAccepted(
@@ -2690,8 +2614,9 @@ class PackageBackend {
   }
 
   Future<void> _validatePackageUploader(
+    Database<PrimarySchema> db,
     String packageName,
-    Package? package,
+    PackageRow? package,
     String userId,
   ) async {
     // Fail if package doesn't exist.
@@ -2700,8 +2625,8 @@ class PackageBackend {
     }
 
     // Fail if calling user doesn't have permission to change uploaders.
-    if (!await packageBackend.isPackageAdmin(package, userId)) {
-      throw AuthorizationException.userCannotChangeUploaders(package.name!);
+    if (!await packageBackend.isPackageRowAdmin(package, userId, db: db)) {
+      throw AuthorizationException.userCannotChangeUploaders(package.name);
     }
   }
 
@@ -2715,16 +2640,17 @@ class PackageBackend {
     final uploaderUserId = await primaryDatabase.transactWithRetry(
       serializable: true,
       (db) async {
-        final package = await lookupPackageDraft(db, packageName);
+        final package = await db.packages.byKey(packageName).fetch();
         if (package == null) {
           throw NotFoundException.resource('package: $packageName');
         }
 
-        await _validatePackageUploader(packageName, package, user.userId);
+        await _validatePackageUploader(db, packageName, package, user.userId);
 
         // Fail if the uploader we want to remove does not exist.
+        final uploaders = await lookupPackageUploadersInTx(db, packageName);
         final uploadersWithEmail = <String>[];
-        for (final id in package.uploaders!) {
+        for (final id in uploaders) {
           final email = await accountBackend.getEmailOfUserId(id);
           if (email == uploaderEmail) uploadersWithEmail.add(id);
         }
@@ -2740,7 +2666,7 @@ class PackageBackend {
 
         // We cannot have 0 uploaders, if we would remove the last one, we
         // fail with an error.
-        if (package.uploaderCount <= 1) {
+        if (uploaders.length <= 1) {
           throw OperationForbiddenException.lastUploaderRemoveError();
         }
 
@@ -2752,10 +2678,18 @@ class PackageBackend {
         }
 
         // Remove the uploader from the list.
-        package.removeUploader(uploaderId);
-        package.updated = clock.now().toUtc();
-
-        await writePackageDraft(db, package);
+        if (package.publisherId != null) {
+          throw OperationForbiddenException.publisherOwnedPackageNoUploader(
+            packageName,
+            package.publisherId!,
+          );
+        }
+        await setPackageUploaders(
+          db,
+          packageName,
+          uploaders.where((id) => id != uploaderId),
+        );
+        await updatePackageInTx(db, package);
         await auditBackend.upsertIntoSql(
           db,
           await AuditLogEntry.uploaderRemoved(
@@ -2810,28 +2744,32 @@ class PackageBackend {
     await _canonicalBucket.deleteWithRetry(objectName);
   }
 
-  void _updatePackageAutomatedPublishingLock(
-    Package package,
+  /// Returns the publishing config with the automated publishing locks set
+  /// by the [agent], or `null` if there is no change.
+  PublishingConfig? _updatedAutomatedPublishingLock(
+    PublishingConfig? current,
     AuthenticatedAgent agent,
   ) {
-    final current = package.publishingConfig;
     if (current == null) {
       if (agent is AuthenticatedGitHubAction ||
           agent is AuthenticatedGcpServiceAccount) {
         // This should be unreachable
         throw AssertionError('Authentication should never have been possible');
       }
-      return;
+      return null;
     }
     if (agent is AuthenticatedGitHubAction && current.githubLock == null) {
       current.githubLock = GitHubPublishingLock(
         repositoryOwnerId: agent.payload.repositoryOwnerId,
         repositoryId: agent.payload.repositoryId,
       );
+      return current;
     } else if (agent is AuthenticatedGcpServiceAccount &&
         current.gcpLock == null) {
       current.gcpLock = GcpPublishingLock(oauthUserId: agent.payload.sub);
+      return current;
     }
+    return null;
   }
 
   /// Gets the object info of the archive file from the canonical bucket.
@@ -3004,9 +2942,6 @@ Future<PackageRow> _requirePackageAdmin(String package, String userId) async {
   return p;
 }
 
-api.PackagePublisherInfo _asPackagePublisherInfo(Package p) =>
-    api.PackagePublisherInfo(publisherId: p.publisherId);
-
 /// Purge [cache] entries for given [package] and also global page caches.
 Future<void> purgePackageCache(String package) async {
   await Future.wait([
@@ -3133,63 +3068,74 @@ Future _saveTarballToFS(Stream<List<int>> data, String filename) async {
   _logger.info('Finished streaming tarball to FS (elapsed: ${sw.elapsed}).');
 }
 
-class _UploadEntities {
-  final PackageVersion packageVersion;
-  final List<PackageVersionAsset> assets;
+class _UploadAsset {
+  final String package;
+  final String version;
+  final String kind;
+  final String path;
+  final String textContent;
 
-  _UploadEntities(this.packageVersion, this.assets);
+  _UploadAsset({
+    required this.package,
+    required this.version,
+    required this.kind,
+    required String? path,
+    required String? textContent,
+  }) : path = path ?? '',
+       textContent = textContent ?? '';
+}
+
+/// The version and assets extracted from the uploaded archive.
+class _UploadData {
+  final Pubspec pubspec;
+  final String version;
+  final DateTime created;
+  final List<int> sha256;
+  final List<String> libraries;
+  final String uploader;
+  final List<_UploadAsset> assets;
+
+  _UploadData({
+    required this.pubspec,
+    required this.version,
+    required this.created,
+    required this.sha256,
+    required this.libraries,
+    required this.uploader,
+    required this.assets,
+  });
+
+  String get package => pubspec.name;
 
   late final changelogAsset = assets.firstWhereOrNull(
     (e) => e.kind == AssetKind.changelog,
   );
 }
 
-class DerivedPackageVersionEntities {
-  final List<PackageVersionAsset> assets;
-
-  DerivedPackageVersionEntities(this.assets);
-}
-
-/// Creates entities from [archive] summary.
-Future<_UploadEntities> _createUploadEntities(
-  DatastoreDB db,
+/// Creates the upload data from [archive] summary.
+_UploadData _createUploadData(
   AuthenticatedAgent agent,
   PackageSummary archive, {
   required List<int> sha256Hash,
-}) async {
-  final pubspec = Pubspec.fromYaml(archive.pubspecContent!);
-  final packageKey = db.emptyKey.append(Package, id: pubspec.name);
-  final versionString = canonicalizeVersion(pubspec.nonCanonicalVersion);
-
-  final version = PackageVersion.init()
-    ..id = versionString
-    ..parentKey = packageKey
-    ..version = versionString
-    ..packageKey = packageKey
-    ..created = clock.now().toUtc()
-    ..pubspec = pubspec
-    ..libraries = archive.libraries
-    ..uploader = agent.agentId
-    ..sha256 = sha256Hash;
-
-  final derived = derivePackageVersionEntities(
-    archive: archive,
-    versionCreated: version.created!,
-  );
-
-  return _UploadEntities(version, derived.assets);
-}
-
-/// Creates new Datastore entities from the actual extraction of package [archive].
-DerivedPackageVersionEntities derivePackageVersionEntities({
-  required PackageSummary archive,
-  required DateTime versionCreated,
 }) {
   final pubspec = Pubspec.fromYaml(archive.pubspecContent!);
-  final key = QualifiedVersionKey(
-    package: pubspec.name,
-    version: pubspec.canonicalVersion,
+  final versionString = canonicalizeVersion(pubspec.nonCanonicalVersion)!;
+  return _UploadData(
+    pubspec: pubspec,
+    version: versionString,
+    created: clock.now().toUtc(),
+    sha256: sha256Hash,
+    libraries: archive.libraries ?? const <String>[],
+    uploader: agent.agentId,
+    assets: _deriveAssets(archive),
   );
+}
+
+/// Creates the assets from the actual extraction of package [archive].
+List<_UploadAsset> _deriveAssets(PackageSummary archive) {
+  final pubspec = Pubspec.fromYaml(archive.pubspecContent!);
+  final package = pubspec.name;
+  final version = pubspec.canonicalVersion;
 
   String? capContent(String? text) {
     if (text == null) return text;
@@ -3197,54 +3143,30 @@ DerivedPackageVersionEntities derivePackageVersionEntities({
     return text.substring(0, maxAssetContentLength);
   }
 
-  final assets = <PackageVersionAsset>[
-    PackageVersionAsset.init(
-      package: key.package,
-      version: key.version,
-      kind: AssetKind.pubspec,
-      versionCreated: versionCreated,
-      path: 'pubspec.yaml',
-      textContent: capContent(archive.pubspecContent),
-    ),
+  _UploadAsset asset(String kind, String? path, String? content) =>
+      _UploadAsset(
+        package: package,
+        version: version,
+        kind: kind,
+        path: path,
+        textContent: capContent(content),
+      );
+
+  return [
+    asset(AssetKind.pubspec, 'pubspec.yaml', archive.pubspecContent),
     if (archive.readmePath != null)
-      PackageVersionAsset.init(
-        package: key.package,
-        version: key.version,
-        kind: AssetKind.readme,
-        versionCreated: versionCreated,
-        path: archive.readmePath,
-        textContent: capContent(archive.readmeContent),
-      ),
+      asset(AssetKind.readme, archive.readmePath, archive.readmeContent),
     if (archive.changelogPath != null)
-      PackageVersionAsset.init(
-        package: key.package,
-        version: key.version,
-        kind: AssetKind.changelog,
-        versionCreated: versionCreated,
-        path: archive.changelogPath,
-        textContent: capContent(archive.changelogContent),
+      asset(
+        AssetKind.changelog,
+        archive.changelogPath,
+        archive.changelogContent,
       ),
     if (archive.examplePath != null)
-      PackageVersionAsset.init(
-        package: key.package,
-        version: key.version,
-        kind: AssetKind.example,
-        versionCreated: versionCreated,
-        path: archive.examplePath,
-        textContent: capContent(archive.exampleContent),
-      ),
+      asset(AssetKind.example, archive.examplePath, archive.exampleContent),
     if (archive.licensePath != null)
-      PackageVersionAsset.init(
-        package: key.package,
-        version: key.version,
-        kind: AssetKind.license,
-        versionCreated: versionCreated,
-        path: archive.licensePath,
-        textContent: capContent(archive.licenseContent),
-      ),
+      asset(AssetKind.license, archive.licensePath, archive.licenseContent),
   ];
-
-  return DerivedPackageVersionEntities(assets);
 }
 
 /// The GCS object name of an temporary object [guid] - excluding leading '/'.
@@ -3268,38 +3190,7 @@ void checkPackageVersionParams(String package, [String? version]) {
   }
 }
 
-extension PackageTransactionWrapperExt on TransactionWrapper {
-  _PackageTransactionDataAcccess get packages =>
-      _PackageTransactionDataAcccess(this);
-
-  _VersionTransactionDataAcccess get versions =>
-      _VersionTransactionDataAcccess(this);
-}
-
-class _PackageTransactionDataAcccess {
-  final TransactionWrapper _tx;
-
-  _PackageTransactionDataAcccess(this._tx);
-
-  Future<Package?> lookupOrNull(String name) async {
-    final pkgKey = _tx.emptyKey.append(Package, id: name);
-    return await _tx.lookupOrNull<Package>(pkgKey);
-  }
-}
-
-class _VersionTransactionDataAcccess {
-  final TransactionWrapper _tx;
-
-  _VersionTransactionDataAcccess(this._tx);
-
-  Future<List<PackageVersion>> listVersionsOfPackage(String name) async {
-    final pkgKey = _tx.emptyKey.append(Package, id: name);
-    return await _tx.query<PackageVersion>(pkgKey).run().toList();
-  }
-}
-
-/// Triggers post-update event processing after a [Package] object is part of
-/// a transaction.
+/// Triggers post-update event processing after a package was updated.
 ///
 /// Returns a record with an optionally awaitable [Future] in case the caller needs to
 /// wait for the updates before yielding its response.

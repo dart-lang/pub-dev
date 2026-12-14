@@ -3,6 +3,7 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import '../../account/backend.dart';
+import '../../package/backend.dart';
 import '../../shared/configuration.dart';
 import 'actions.dart';
 import 'moderate_package.dart';
@@ -31,9 +32,8 @@ To undo a deletion run the same command with `state: false`.
     return await adminMarkPackageVisibility(
       package,
       state: state,
-      whenUpdating: (p, valueToSet) async {
-        p.updateIsAdminDeleted(isAdminDeleted: valueToSet);
-      },
+      whenUpdating: (db, p, valueToSet) =>
+          packageBackend.updatePackageInTx(db, p, isAdminDeleted: valueToSet),
       valueFn: (p) => {
         'isAdminDeleted': p.isAdminDeleted,
         'adminDeletedAt': p.adminDeletedAt?.toIso8601String(),

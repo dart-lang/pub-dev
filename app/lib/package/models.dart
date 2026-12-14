@@ -2,11 +2,8 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'dart:convert';
-
 import 'package:_pub_shared/data/package_api.dart';
 import 'package:_pub_shared/search/tags.dart';
-import 'package:clock/clock.dart';
 import 'package:json_annotation/json_annotation.dart';
 import 'package:pana/models.dart';
 import 'package:pub_dev/service/download_counts/download_counts.dart';
@@ -18,15 +15,12 @@ import '../database/schema.dart'
         PackageRowExt,
         PackageVersionAssetRow,
         PackageVersionRow,
-        PackageVersionRowExt,
-        computePackageTags,
-        isNewPackageCreatedAt;
+        PackageVersionRowExt;
 import '../package/model_properties.dart';
 import '../scorecard/models.dart';
 import '../search/search_service.dart' show ApiPageRef;
 import '../shared/datastore.dart' as db;
 import '../shared/exceptions.dart';
-import '../shared/model_properties.dart';
 import '../shared/urls.dart' as urls;
 import '../shared/utils.dart';
 
@@ -43,325 +37,14 @@ const robotsVisibilityMaxAge = Duration(days: 365 * 2);
 /// their attractiveness to spammers.
 const robotsVisibilityMinAge = Duration(days: 3);
 
-/// Pub package metadata.
+/// Legacy Datastore entity, no longer written or read.
 ///
-/// The main property used is `uploaders` for determining who is allowed
-/// to upload packages.
+/// The source of truth is the SQL `packages` table.
+///
+/// TODO: remove after the Datastore entities have been deleted by
+/// `backfill_new_fields`.
 @db.Kind(name: 'Package', idType: db.IdType.String)
-class Package extends db.ExpandoModel<String> {
-  @db.StringProperty(required: true)
-  String? name; // Same as id
-
-  @db.DateTimeProperty(required: true)
-  DateTime? created;
-
-  @db.DateTimeProperty(required: true)
-  DateTime? updated;
-
-  /// Legacy property, not used: the likes count is stored in SQL.
-  @db.IntProperty(required: false)
-  int? likes = 0;
-
-  /// [DateTime] when the most recently uploaded [PackageVersion] was published,
-  /// regardless of the retracted status of that version.
-  @db.DateTimeProperty(required: true)
-  DateTime? lastVersionPublished;
-
-  /// Key referencing the [PackageVersion] for the latest version of this package, ordered by priority order of
-  /// semantic versioning, hence, deprioritizing prereleases.
-  @db.ModelKeyProperty(propertyName: 'latest_version', required: true)
-  db.Key? latestVersionKey;
-
-  /// [DateTime] when the [PackageVersion] in [latestVersionKey] was published.
-  @db.DateTimeProperty()
-  DateTime? latestPublished;
-
-  /// Reference to latest version of this package ordered by semantic versioning, including
-  /// prerelease versions of this package.
-  ///
-  /// Note. This is **not** the _latest prerelease version_, it is the _latest version_ without deprioritization of
-  /// prereleases. Hence, this might not be a prerelease version, if a newer non-prerelease exists.
-  @db.ModelKeyProperty(propertyName: 'latest_dev_version')
-  db.Key? latestPrereleaseVersionKey;
-
-  /// DateTime at which point the `PackageVersion` referenced in [latestPrereleaseVersionKey] was published.
-  @db.DateTimeProperty()
-  DateTime? latestPrereleasePublished;
-
-  /// Reference to latest version of this package ordered by semantic versioning,
-  /// filtered for versions that depend on an SDK that will be published in the
-  /// future.
-  ///
-  /// Note: the version may be stable or prerelease.
-  @db.ModelKeyProperty()
-  db.Key? latestPreviewVersionKey;
-
-  /// DateTime at which point the `PackageVersion` referenced in [latestPreviewVersionKey] was published.
-  @db.DateTimeProperty()
-  DateTime? latestPreviewPublished;
-
-  /// The publisher id (null, if the package does not have a publisher).
-  @db.StringProperty()
-  String? publisherId;
-
-  /// List of User.userId
-  @db.StringListProperty()
-  List<String>? uploaders;
-
-  /// The number of published versions.
-  @db.IntProperty(required: true)
-  int versionCount = 0;
-
-  /// Set to `true` if package is discontinued, may otherwise be `false`.
-  @db.BoolProperty(required: true)
-  bool isDiscontinued = false;
-
-  /// The package that should be used instead of the current package.
-  /// May have a value only if [isDiscontinued] is set.
-  @db.StringProperty()
-  String? replacedBy;
-
-  /// Set to `true` if package should not be advertised on the front page, not
-  /// be found through default package search; may otherwise be `false`.
-  @db.BoolProperty(required: true)
-  bool isUnlisted = false;
-
-  /// `true` if package was moderated (pending moderation or deletion).
-  @db.BoolProperty(required: true)
-  bool isModerated = false;
-
-  /// The timestamp when the package was moderated.
-  @db.DateTimeProperty()
-  DateTime? moderatedAt;
-
-  /// `true` if package was deleted by admins (pending final deletion).
-  @db.BoolProperty(required: true)
-  bool isAdminDeleted = false;
-
-  /// The timestamp when the package was deleted by admins.
-  @db.DateTimeProperty()
-  DateTime? adminDeletedAt;
-
-  /// Tags that are assigned to this package.
-  ///
-  /// The permissions required to assign a tag typically depends on the tag.
-  /// A package owner might be able to assign `'is:discontinued'` while other
-  /// tags might only be managed by pub-administrators.
-  @db.StringListProperty()
-  List<String>? assignedTags;
-
-  /// List of versions that have been deleted and must not be re-uploaded again.
-  @db.StringListProperty()
-  List<String>? deletedVersions;
-
-  /// The configuration for automated and manual publishing.
-  @PublishingConfigProperty()
-  PublishingConfig? publishingConfig;
-
-  /// Legacy property, not used: the latest advisory time is stored in SQL.
-  @db.DateTimeProperty()
-  DateTime? latestAdvisory;
-
-  Package();
-
-  /// Creates a new [Package] and populates all of its fields from [version].
-  factory Package.fromVersion(PackageVersion version) {
-    final now = clock.now().toUtc();
-    return Package()
-      ..parentKey = version.packageKey!.parent
-      ..id = version.pubspec!.name
-      ..name = version.pubspec!.name
-      ..created = version.created
-      ..updated = now
-      ..latestVersionKey = version.key
-      ..latestPublished = version.created
-      ..latestPrereleaseVersionKey = version.key
-      ..latestPrereleasePublished = version.created
-      ..latestPreviewVersionKey = version.key
-      ..latestPreviewPublished = version.created
-      ..lastVersionPublished = version.created
-      ..uploaders = [version.uploader!]
-      ..versionCount = 0
-      ..isDiscontinued = false
-      ..isUnlisted = false
-      ..isModerated = false
-      ..isAdminDeleted = false
-      ..assignedTags = []
-      ..deletedVersions = [];
-  }
-
-  // Convenience Fields:
-
-  bool get isVisible => !isModerated && !isAdminDeleted;
-  bool get isNotVisible => !isVisible;
-
-  bool get isIncludedInRobots {
-    final now = clock.now();
-    return isVisible &&
-        !isDiscontinued &&
-        !isUnlisted &&
-        now.difference(created!) > robotsVisibilityMinAge &&
-        now.difference(latestPublished!) < robotsVisibilityMaxAge;
-  }
-
-  bool get isExcludedInRobots => !isIncludedInRobots;
-
-  String? get latestVersion => latestVersionKey!.id as String?;
-
-  Version get latestSemanticVersion =>
-      Version.parse(latestVersionKey!.id as String);
-
-  String? get latestPrereleaseVersion =>
-      latestPrereleaseVersionKey?.id as String?;
-
-  String? get latestPreviewVersion => latestPreviewVersionKey?.id as String?;
-
-  Version? get latestPrereleaseSemanticVersion =>
-      latestPrereleaseVersionKey == null
-      ? null
-      : Version.parse(latestPrereleaseVersion!);
-
-  Version? get latestPreviewSemanticVersion => latestPreviewVersionKey == null
-      ? null
-      : Version.parse(latestPreviewVersion!);
-
-  bool get showPrereleaseVersion => shouldShowPrereleaseVersion(
-    stable: latestVersion!,
-    prerelease: latestPrereleaseVersion,
-    preview: latestPreviewVersion,
-  );
-
-  bool get showPreviewVersion => shouldShowPreviewVersion(
-    stable: latestVersion!,
-    preview: latestPreviewVersion,
-  );
-
-  // Check if a [userId] is in the list of [uploaders].
-  bool containsUploader(String? userId) {
-    return userId != null && uploaders!.contains(userId);
-  }
-
-  int get uploaderCount => uploaders!.length;
-
-  /// Add the [userId] to the list of [uploaders].
-  void addUploader(String? userId) {
-    if (publisherId != null) {
-      throw OperationForbiddenException.publisherOwnedPackageNoUploader(
-        name!,
-        publisherId!,
-      );
-    }
-    if (userId != null && !uploaders!.contains(userId)) {
-      uploaders!.add(userId);
-    }
-  }
-
-  // Remove the [userId] from the list of [uploaders].
-  void removeUploader(String? userId) {
-    if (publisherId != null) {
-      throw OperationForbiddenException.publisherOwnedPackageNoUploader(
-        name!,
-        publisherId!,
-      );
-    }
-    uploaders!.remove(userId);
-  }
-
-  /// Updates the latest* version fields using all the available versions
-  /// and the current Dart and Flutter SDK version.
-  ///
-  /// If the update was triggered because of a single version changing, the
-  /// [replaced] parameter can be used to replace the corresponding entry
-  /// from the [versions] parameter, which may have been loaded before the
-  /// transaction started.
-  ///
-  /// Returns whether the internal state has changed.
-  bool updateVersions(
-    List<PackageVersion> versions, {
-    required Version dartSdkVersion,
-    required Version flutterSdkVersion,
-    PackageVersion? replaced,
-  }) {
-    final oldStableVersion = latestVersionKey;
-    final oldPrereleaseVersion = latestPrereleaseVersionKey;
-    final oldPreviewVersion = latestPreviewVersionKey;
-    final oldLastVersionPublished = lastVersionPublished;
-    final oldVersionCount = versionCount;
-
-    versions = versions
-        .map((v) => v.version == replaced?.version ? replaced! : v)
-        .toList();
-
-    final latest = computeLatestVersions(
-      versions.map(
-        (v) => VersionCandidate(
-          version: v.version!,
-          created: v.created!,
-          isRetracted: v.isRetracted,
-          isVisible: v.isVisible,
-          pubspec: v.pubspec!,
-        ),
-      ),
-      dartSdkVersion: dartSdkVersion,
-      flutterSdkVersion: flutterSdkVersion,
-    );
-
-    final keys = {for (final v in versions) v.version!: v.key};
-    db.Key? keyOf(String? version) => version == null ? null : keys[version];
-    latestVersionKey = keyOf(latest.stable);
-    latestPublished = latest.stablePublished;
-    latestPreviewVersionKey = keyOf(latest.preview);
-    latestPreviewPublished = latest.previewPublished;
-    latestPrereleaseVersionKey = keyOf(latest.prerelease);
-    latestPrereleasePublished = latest.prereleasePublished;
-    lastVersionPublished = latest.lastVersionPublished;
-    versionCount = latest.versionCount;
-
-    final unchanged =
-        oldStableVersion == latestVersionKey &&
-        oldPrereleaseVersion == latestPrereleaseVersionKey &&
-        oldPreviewVersion == latestPreviewVersionKey &&
-        oldLastVersionPublished == lastVersionPublished &&
-        oldVersionCount == versionCount;
-    if (unchanged) {
-      return false;
-    }
-    updated = clock.now().toUtc();
-    return true;
-  }
-
-  bool isNewPackage() => isNewPackageCreatedAt(created!);
-
-  /// List of tags from the flags on the current [Package] entity.
-  Iterable<String> getTags() => computePackageTags(
-    assignedTags: assignedTags,
-    createdAt: created!,
-    isDiscontinued: isDiscontinued,
-    isUnlisted: isUnlisted,
-    publisherId: publisherId,
-  );
-
-  LatestReleases get latestReleases => LatestReleases.select(
-    stable: latestVersion!,
-    stablePublished: latestPublished!,
-    prerelease: latestPrereleaseVersion,
-    prereleasePublished: latestPrereleasePublished,
-    preview: latestPreviewVersion,
-    previewPublished: latestPreviewPublished,
-  );
-
-  void updateIsModerated({required bool isModerated}) {
-    this.isModerated = isModerated;
-    moderatedAt = isModerated ? clock.now().toUtc() : null;
-    updated = clock.now().toUtc();
-  }
-
-  void updateIsAdminDeleted({required bool isAdminDeleted}) {
-    this.isAdminDeleted = isAdminDeleted;
-    adminDeletedAt = isAdminDeleted ? clock.now().toUtc() : null;
-    updated = clock.now().toUtc();
-  }
-}
+class Package extends db.ExpandoModel<String> {}
 
 /// Whether the prerelease version is newer than both the stable and the
 /// preview versions.
@@ -590,35 +273,6 @@ class PublishingConfig {
   Map<String, dynamic> toJson() => _$PublishingConfigToJson(this);
 }
 
-/// A [db.Property] encoding [PublishingConfig] as JSON.
-class PublishingConfigProperty extends db.Property {
-  const PublishingConfigProperty({super.propertyName, super.required = false})
-    : super(indexed: false);
-
-  @override
-  Object? encodeValue(
-    db.ModelDB mdb,
-    Object? value, {
-    bool forComparison = false,
-  }) {
-    if (value == null) return null;
-    return json.encode(value as PublishingConfig);
-  }
-
-  @override
-  Object? decodePrimitiveValue(db.ModelDB mdb, Object? value) {
-    if (value == null) return null;
-    return PublishingConfig.fromJson(
-      json.decode(value as String) as Map<String, dynamic>,
-    );
-  }
-
-  @override
-  bool validate(db.ModelDB mdb, Object? value) =>
-      super.validate(mdb, value) &&
-      (value == null || value is PublishingConfig);
-}
-
 @JsonSerializable(explicitToJson: true, includeIfNull: false)
 class GitHubPublishingLock {
   final String repositoryOwnerId;
@@ -647,150 +301,14 @@ class GcpPublishingLock {
   Map<String, dynamic> toJson() => _$GcpPublishingLockToJson(this);
 }
 
-/// Pub package metadata for a specific uploaded version.
+/// Legacy Datastore entity, no longer written or read.
 ///
-/// Metadata such as changelog/readme/libraries are used for rendering HTML
-/// pages.
+/// The source of truth is the SQL `package_versions` table.
+///
+/// TODO: remove after the Datastore entities have been deleted by
+/// `backfill_new_fields`.
 @db.Kind(name: 'PackageVersion', idType: db.IdType.String)
-class PackageVersion extends db.ExpandoModel<String> {
-  @db.StringProperty(required: true)
-  String? version; // Same as id
-
-  String get package => packageKey!.id as String;
-
-  @db.ModelKeyProperty(required: true, propertyName: 'package')
-  db.Key? packageKey;
-
-  /// [DateTime] when [version] of [package] was published.
-  @db.DateTimeProperty(required: true)
-  DateTime? created;
-
-  // Extracted data from the uploaded package.
-
-  /// The SHA-256 hash of the canonical archive file.
-  @db.BlobProperty(required: false)
-  List<int>? sha256;
-
-  @PubspecProperty(required: true)
-  Pubspec? pubspec;
-
-  @CompatibleStringListProperty()
-  List<String>? libraries;
-
-  // Metadata about the package version.
-
-  /// `User.userId` of the user or a known service agent, who uploaded the package.
-  ///
-  /// - For `User` accounts, this is a UUIDv4. If the user has been deleted,
-  ///   it is possible that this property may not match any `User` entity.
-  /// - For known service accounts this value starts with `service:` prefix.
-  @db.StringProperty(required: true)
-  String? uploader;
-
-  /// The publisher id at the time of the upload.
-  @db.StringProperty()
-  String? publisherId;
-
-  /// Whether the version has been retracted.
-  @db.BoolProperty(required: true)
-  bool isRetracted = false;
-
-  /// The timestamp when the version was retracted.
-  @db.DateTimeProperty()
-  DateTime? retracted;
-
-  /// `true` if package version was moderated (pending moderation or deletion).
-  @db.BoolProperty(required: true)
-  bool isModerated = false;
-
-  /// The timestamp when the package version was moderated.
-  @db.DateTimeProperty()
-  DateTime? moderatedAt;
-
-  /// `true` if package version was deleted by admins (pending final deletion).
-  @db.BoolProperty(required: true)
-  bool isAdminDeleted = false;
-
-  /// The timestamp when the package version was deleted by admins.
-  @db.DateTimeProperty()
-  DateTime? adminDeletedAt;
-
-  PackageVersion();
-
-  PackageVersion.init() {
-    isModerated = false;
-    isAdminDeleted = false;
-    isRetracted = false;
-  }
-
-  late final isVisible = !isModerated && !isAdminDeleted;
-  late final isNotVisible = !isVisible;
-
-  // Convenience Fields:
-
-  late final semanticVersion = Version.parse(version!);
-
-  String? get ellipsizedDescription {
-    final description = pubspec!.description;
-    if (description == null) return null;
-    if (description.length < 210) return description;
-    return '${description.substring(0, 200)} [...]';
-  }
-
-  QualifiedVersionKey get qualifiedVersionKey {
-    return QualifiedVersionKey(package: package, version: version);
-  }
-
-  /// Updates the current instance with the newly derived data.
-  /// Returns true if the current instance changed.
-  bool updateIfChanged({required String? pubspecContentAsYaml}) {
-    var changed = false;
-    if (pubspecContentAsYaml != null) {
-      final newPubspec = Pubspec.fromYaml(pubspecContentAsYaml);
-      // TODO: consider deep compare of the pubspec data
-      if (pubspec!.jsonString != newPubspec.jsonString) {
-        pubspec = newPubspec;
-        changed = true;
-      }
-    }
-    return changed;
-  }
-
-  /// List of tags from the properties on the current [PackageVersion] entity.
-  Iterable<String> getTags() {
-    final pluginForName = pubspec!.implementsFederatedPluginName;
-    return <String>{
-      if (pubspec!.supportsOnlyLegacySdk) ...[
-        PackageVersionTags.isLegacy,
-        PackageTags.isUnlisted,
-      ],
-      if (pubspec!.funding.isNotEmpty) PackageVersionTags.hasFundingLink,
-      if (pubspec!.hasTopic) PackageVersionTags.hasTopic,
-      if (pluginForName != null) ...[
-        PackageVersionTags.hasImplementsFederatedPlugin,
-        PackageVersionTags.implementsFederatedPlugin(pluginForName),
-      ],
-    };
-  }
-
-  bool get canBeRetracted =>
-      !isRetracted &&
-      created!.isAfter(clock.now().toUtc().subtract(const Duration(days: 7)));
-
-  bool get canUndoRetracted =>
-      isRetracted &&
-      retracted!.isAfter(clock.now().toUtc().subtract(const Duration(days: 7)));
-
-  void updateIsModerated({required bool isModerated}) {
-    this.isModerated = isModerated;
-    moderatedAt = isModerated ? clock.now().toUtc() : null;
-  }
-
-  void updateIsAdminDeleted({required bool isAdminDeleted}) {
-    this.isAdminDeleted = isAdminDeleted;
-    adminDeletedAt = isAdminDeleted ? clock.now().toUtc() : null;
-  }
-}
+class PackageVersion extends db.ExpandoModel<String> {}
 
 /// Legacy Datastore entity, no longer written or read.
 ///
@@ -808,84 +326,14 @@ abstract class AssetKind {
   static const license = 'license';
 }
 
-/// A derived entity that holds extracted asset of a [PackageVersion] archive.
+/// Legacy Datastore entity, no longer written or read.
+///
+/// The source of truth is the SQL `package_version_assets` table.
+///
+/// TODO: remove after the Datastore entities have been deleted by
+/// `backfill_new_fields`.
 @db.Kind(name: 'PackageVersionAsset', idType: db.IdType.String)
-class PackageVersionAsset extends db.ExpandoModel {
-  /// ID format: an URI path with `<package>/<version>/<kind>`
-  String get assetId => id as String;
-
-  /// The name of the package.
-  @db.StringProperty(required: true)
-  String? package;
-
-  /// The version of the package (e.g. `1.0.0`)
-  @db.StringProperty(required: true)
-  String? version;
-
-  /// The combined name and version of the package (e.g. `package/1.0.0`).
-  /// Can be used for version-specific listing.
-  @db.StringProperty(required: true)
-  String? packageVersion;
-
-  /// One of the values in [AssetKind].
-  @db.StringProperty(required: true)
-  String? kind;
-
-  /// The created timestamp of the [PackageVersion] (the time of publishing).
-  @db.DateTimeProperty(required: true)
-  DateTime? versionCreated;
-
-  @db.DateTimeProperty(required: true)
-  DateTime? updated;
-
-  @db.StringProperty(required: true, indexed: false)
-  String? path;
-
-  @db.StringProperty(required: true, indexed: false)
-  String? textContent;
-
-  PackageVersionAsset();
-
-  PackageVersionAsset.init({
-    required this.package,
-    required this.version,
-    required this.kind,
-    required this.versionCreated,
-    DateTime? updated,
-    required this.path,
-    required this.textContent,
-  }) {
-    id = Uri(pathSegments: [package!, version!, kind!]).path;
-    packageVersion = Uri(pathSegments: [package!, version!]).path;
-    this.updated = updated ?? clock.now().toUtc();
-  }
-
-  /// Updates the current instance with the newly [derived] data.
-  /// Returns true if the current instance changed.
-  bool updateIfChanged(PackageVersionAsset derived) {
-    var changed = false;
-    if (versionCreated != derived.versionCreated) {
-      versionCreated = derived.versionCreated;
-      changed = true;
-    }
-    if (path != derived.path) {
-      path = derived.path;
-      changed = true;
-    }
-    if (textContent != derived.textContent) {
-      textContent = derived.textContent;
-      changed = true;
-    }
-    if (changed) {
-      updated = clock.now().toUtc();
-    }
-    return changed;
-  }
-
-  QualifiedVersionKey get qualifiedVersionKey {
-    return QualifiedVersionKey(package: package, version: version);
-  }
-}
+class PackageVersionAsset extends db.ExpandoModel {}
 
 /// Legacy Datastore entity, no longer written or read.
 ///
@@ -1042,27 +490,6 @@ class PackageView {
   bool get isDiscontinued => tags.contains(PackageTags.isDiscontinued);
   bool get isLegacy => tags.contains(PackageVersionTags.isLegacy);
   bool get isObsolete => tags.contains(PackageVersionTags.isObsolete);
-}
-
-/// Sorts [versions] according to the semantic versioning specification.
-///
-/// If [pubSorting] is `true` then pub's prioritization ordering is used, which
-/// will rank pre-release versions lower than stable versions (e.g. it will
-/// order "0.9.0-dev.1 < 0.8.0").  Otherwise it will use semantic version
-/// sorting (e.g. it will order "0.8.0 < 0.9.0-dev.1").
-void sortPackageVersionsDesc(
-  List<PackageVersion> versions, {
-  bool decreasing = true,
-  bool pubSorting = true,
-}) {
-  versions.sort(
-    (PackageVersion a, PackageVersion b) => compareSemanticVersionsDesc(
-      a.semanticVersion,
-      b.semanticVersion,
-      decreasing,
-      pubSorting,
-    ),
-  );
 }
 
 /// The URLs provided by the package's pubspec or inferred from the homepage.

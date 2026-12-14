@@ -3,7 +3,6 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:args/args.dart';
-import 'package:clock/clock.dart';
 import 'package:logging/logging.dart';
 import 'package:pool/pool.dart';
 import 'package:pub_dev/account/backend.dart';
@@ -79,11 +78,19 @@ class UserMerger {
         .streamPackagesWhereUserIsUploader(fromUserId)
         .toList();
     await _processNamesConcurrently(packageNames, (String name) async {
-      await packageBackend.updatePackageDraft(name, (p) {
-        if (!p.containsUploader(fromUserId)) return false;
-        p.removeUploader(fromUserId);
-        p.addUploader(toUserId);
-        return true;
+      await primaryDatabase.transactWithRetry(serializable: true, (db) async {
+        final p = await db.packages.byKey(name).fetch();
+        if (p == null) return;
+        final uploaders = await packageBackend.lookupPackageUploadersInTx(
+          db,
+          name,
+        );
+        if (!uploaders.contains(fromUserId)) return;
+        await packageBackend.setPackageUploaders(db, name, [
+          ...uploaders.where((id) => id != fromUserId),
+          toUserId,
+        ]);
+        await packageBackend.updatePackageInTx(db, p);
       });
     });
 
@@ -100,20 +107,16 @@ class UserMerger {
     await _processNamesConcurrently(versionKeys, ((String, String) key) async {
       final (package, version) = key;
       await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-        final pv = await packageBackend.lookupVersionDraft(
-          db,
-          package,
-          version,
-        );
-        if (pv == null || pv.uploader != fromUserId) return false;
-        pv.uploader = toUserId;
+        final pv = await db.packageVersions.byKey(package, version).fetch();
+        if (pv == null || pv.uploader != fromUserId) return;
+        final p = await db.packages.byKey(package).fetch();
+        if (p == null) return;
+        await db.packageVersions
+            .byKey(package, version)
+            .update((_, set) => set(uploader: toUserId.asExpr))
+            .execute();
         // bump Package.updated, so the exports pick up the change
-        final p = await packageBackend.lookupPackageDraft(db, package);
-        if (p == null) return false;
-        p.updated = clock.now().toUtc();
-        await packageBackend.writePackageDraft(db, p);
-        await packageBackend.writeVersionDraft(db, pv);
-        return true;
+        await packageBackend.updatePackageInTx(db, p);
       });
     });
 

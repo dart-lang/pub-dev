@@ -207,15 +207,23 @@ class AdminBackend {
     String userId,
   ) async {
     await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-      final p = await packageBackend.lookupPackageDraft(db, packageName);
-      if (p == null) return false;
-      p.removeUploader(userId);
-      if (p.uploaders!.isEmpty) {
-        p.isDiscontinued = true;
-      }
-      p.updated = clock.now().toUtc();
-      await packageBackend.writePackageDraft(db, p);
-      return true;
+      final p = await db.packages.byKey(packageName).fetch();
+      if (p == null) return;
+      final uploaders = await packageBackend.lookupPackageUploadersInTx(
+        db,
+        packageName,
+      );
+      if (!uploaders.contains(userId)) return;
+      final remaining = uploaders.where((id) => id != userId).toList();
+      await packageBackend.setPackageUploaders(db, packageName, remaining);
+      await packageBackend.updatePackageInTx(
+        db,
+        p,
+        // publisher-owned packages have no uploaders
+        isDiscontinued: remaining.isEmpty && p.publisherId == null
+            ? true
+            : null,
+      );
     });
   }
 
@@ -232,18 +240,9 @@ class AdminBackend {
       final pool = Pool(4);
       final futures = <Future>[];
       for (final packageName in packageNames) {
-        final f = pool.withResource(() async {
-          await primaryDatabase.transactWithRetry(serializable: true, (
-            db,
-          ) async {
-            final p = await packageBackend.lookupPackageDraft(db, packageName);
-            if (p == null || p.isDiscontinued) return false;
-            p.isDiscontinued = true;
-            p.updated = clock.now().toUtc();
-            await packageBackend.writePackageDraft(db, p);
-            return true;
-          });
-        });
+        final f = pool.withResource(
+          () => packageBackend.discontinuePackage(packageName),
+        );
         futures.add(f);
       }
       await Future.wait(futures);
@@ -262,12 +261,7 @@ class AdminBackend {
   /// SQL representing the removed package. No new package with the same
   /// name can be published.
   Future<
-    ({
-      int deletedPackages,
-      int deletedPackageVersions,
-      int deletedPackageVersionAssets,
-      int replacedByFixes,
-    })
+    ({int deletedPackages, int deletedPackageVersions, int replacedByFixes})
   >
   removePackage(String packageName, {DateTime? moderated}) async {
     final versions = (await packageBackend.versionsOfPackage(
@@ -296,33 +290,27 @@ class AdminBackend {
     );
     var replacedByFixes = 0;
     for (final name in replacedByNames) {
+      var fixed = false;
       await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-        final p = await packageBackend.lookupPackageDraft(db, name);
+        fixed = false;
+        final p = await db.packages.byKey(name).fetch();
         if (p == null) {
           return;
         }
         if (p.replacedBy == packageName) {
-          p.replacedBy = null;
-          p.updated = clock.now().toUtc();
-          await packageBackend.writePackageDraft(db, p);
+          await packageBackend.updatePackageInTx(db, p, clearReplacedBy: true);
+          fixed = true;
         }
-        replacedByFixes++;
       });
+      if (fixed) replacedByFixes++;
     }
-
-    _logger.info('Removing package from PackageVersionAsset ...');
-    final deletedPackageVersionAssets = await _db.deleteWithQuery(
-      _db.query<PackageVersionAsset>()..filter('package =', packageName),
-    );
 
     _logger.info('Removing package from AuditLogRecord...');
     await auditBackend.deleteSqlRecordsForPackage(packageName);
 
     _logger.info('Removing Package from SQL...');
     var deletedPackages = 0;
-    final package = await primaryDatabase.withRetry(
-      (db) => packageBackend.lookupPackageDraft(db, packageName),
-    );
+    final package = await packageBackend.lookupPackageRow(packageName);
     if (package == null) {
       // Returning early makes sure we are not creating ghost tombstones
       // because of a typo.
@@ -336,7 +324,9 @@ class AdminBackend {
       );
       if (tombstone == null) {
         final moderatedAt = moderated ?? clock.now().toUtc();
-        final uploaders = package.uploaders ?? const <String>[];
+        final uploaders = await packageBackend.lookupPackageUploaders(
+          packageName,
+        );
 
         _logger.info('Adding package tombstone ...');
         final stored = await packageBackend.insertPackageTombstone(
@@ -344,7 +334,7 @@ class AdminBackend {
           moderatedAt: moderatedAt,
           publisherId: package.publisherId,
           uploaders: uploaders,
-          versions: [...versions, ...?package.deletedVersions],
+          versions: [...versions, ...package.deletedVersions],
           includeSqlVersions: true,
         );
         versions.addAll(stored);
@@ -353,7 +343,6 @@ class AdminBackend {
     }
 
     await packageBackend.deletePackageFromSql(packageName);
-    _logger.info('Removing package from Datastore ...');
 
     triggerPackagePostUpdates(packageName);
 
@@ -361,7 +350,6 @@ class AdminBackend {
     return (
       deletedPackages: deletedPackages,
       deletedPackageVersions: versions.length,
-      deletedPackageVersionAssets: deletedPackageVersionAssets.deleted,
       replacedByFixes: replacedByFixes,
     );
   }
@@ -392,15 +380,11 @@ class AdminBackend {
       );
 
       await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-        final p = await packageBackend.lookupPackageDraft(db, packageName);
+        final p = await db.packages.byKey(packageName).fetch();
         if (p == null) {
           throw NotFoundException.resource(packageName);
         }
-        final pv = await packageBackend.lookupVersionDraft(
-          db,
-          packageName,
-          version,
-        );
+        final pv = await db.packageVersions.byKey(packageName, version).fetch();
         if (pv == null) {
           throw NotFoundException.resource(version);
         }
@@ -419,12 +403,14 @@ class AdminBackend {
     }
   }
 
-  /// Removes the specific package version from the Datastore and updates other
+  /// Removes the specific package version and updates other
   /// related entities. It is safe to call [removePackageVersion] on an already
   /// removed version, as the call is idempotent.
   @visibleForTesting
-  Future<({int deletedPackageVersions, int deletedPackageVersionAssets})>
-  removePackageVersion(String packageName, String version) async {
+  Future<({int deletedPackageVersions})> removePackageVersion(
+    String packageName,
+    String version,
+  ) async {
     var deletedPackageVersions = 0;
     final currentDartSdk = await getCachedDartSdkVersion(
       lastKnownStable: toolStableDartSdkVersion,
@@ -433,24 +419,19 @@ class AdminBackend {
       lastKnownStable: toolStableFlutterSdkVersion,
     );
 
-    _logger.info('Removing GCS objects ...');
-    await packageBackend.removePackageTarball(packageName, version);
-
-    final deletedPackageVersionAssets = await _db.deleteWithQuery(
-      _db.query<PackageVersionAsset>()..filter('package =', packageName),
-      where: (PackageVersionAsset asset) => asset.version == version,
-    );
-
     await primaryDatabase.transactWithRetry(serializable: true, (db) async {
       deletedPackageVersions = 0;
-      final package = await packageBackend.lookupPackageDraft(db, packageName);
+      final package = await db.packages.byKey(packageName).fetch();
       if (package == null) {
         throw Exception('Package "$packageName" does not exists.');
       }
 
-      final versions = await packageBackend.listVersionDrafts(db, packageName);
-      final versionNames = versions.map((v) => v.version).toList();
+      final versionNames = await db.packageVersions
+          .where((v) => v.package.equalsValue(packageName))
+          .select((v) => (v.version,))
+          .fetch();
       if (versionNames.contains(version)) {
+        // the assets are removed by the cascade rule
         await db.packageVersions.delete(packageName, version).execute();
         deletedPackageVersions = 1;
       } else {
@@ -463,26 +444,32 @@ class AdminBackend {
         );
       }
 
-      package.updateVersions(
-        versions.where((v) => v.version != version).toList(),
+      await packageBackend.refreshLatestVersions(
+        db,
+        packageName,
         dartSdkVersion: currentDartSdk.semanticVersion,
         flutterSdkVersion: currentFlutterSdk.semanticVersion,
+        force: true,
       );
-      package.deletedVersions ??= <String>[];
-      if (!package.deletedVersions!.contains(version)) {
-        package.deletedVersions!.add(version);
+      final deletedVersions = package.deletedVersions;
+      if (!deletedVersions.contains(version)) {
+        final current = await db.packages.byKey(packageName).fetch();
+        await packageBackend.updatePackageInTx(
+          db,
+          current!,
+          deletedVersions: [...deletedVersions, version],
+        );
       }
-
-      package.updated = clock.now().toUtc();
-      await packageBackend.writePackageDraft(db, package);
     });
+
+    // The archive is removed only after the SQL transaction has succeeded,
+    // otherwise a rejected removal would leave a version without its archive.
+    _logger.info('Removing GCS objects ...');
+    await packageBackend.removePackageTarball(packageName, version);
 
     await purgeScorecardData(packageName, version, isLatest: true);
     triggerPackagePostUpdates(packageName);
-    return (
-      deletedPackageVersions: deletedPackageVersions,
-      deletedPackageVersionAssets: deletedPackageVersionAssets.deleted,
-    );
+    return (deletedPackageVersions: deletedPackageVersions);
   }
 
   /// Handles `GET '/api/admin/packages/<package>/assigned-tags'`.
@@ -526,22 +513,27 @@ class AdminBackend {
     final result = await primaryDatabase.transactWithRetry(serializable: true, (
       db,
     ) async {
-      final package = await packageBackend.lookupPackageDraft(db, packageName);
+      final package = await db.packages.byKey(packageName).fetch();
 
       if (package == null) {
         throw NotFoundException.resource(packageName);
       }
 
-      if (package.assignedTags!.any(body.assignedTagsRemoved.contains) ||
-          !body.assignedTagsAdded.every(package.assignedTags!.contains)) {
-        package.assignedTags!
-          ..removeWhere(body.assignedTagsRemoved.contains)
-          ..addAll(body.assignedTagsAdded);
-        package.updated = clock.now().toUtc();
-        await packageBackend.writePackageDraft(db, package);
+      var assignedTags = package.assignedTags;
+      if (assignedTags.any(body.assignedTagsRemoved.contains) ||
+          !body.assignedTagsAdded.every(assignedTags.contains)) {
+        assignedTags = [
+          ...assignedTags.where((t) => !body.assignedTagsRemoved.contains(t)),
+          ...body.assignedTagsAdded,
+        ];
+        await packageBackend.updatePackageInTx(
+          db,
+          package,
+          assignedTags: assignedTags,
+        );
       }
 
-      return api.AssignedTags(assignedTags: package.assignedTags!);
+      return api.AssignedTags(assignedTags: assignedTags);
     });
     return result;
   }
@@ -640,7 +632,7 @@ class AdminBackend {
     );
 
     await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-      final p = await packageBackend.lookupPackageDraft(db, packageName);
+      final p = await db.packages.byKey(packageName).fetch();
       if (p == null) {
         throw NotFoundException.resource(packageName);
       }
@@ -648,9 +640,13 @@ class AdminBackend {
         p.publisherId == null,
         'Package must not be under a publisher.',
       );
+      final uploaders = (await packageBackend.lookupPackageUploadersInTx(
+        db,
+        packageName,
+      )).toSet();
       var removed = false;
       for (final uploaderUser in uploaderUsers) {
-        final r = p.uploaders!.remove(uploaderUser.userId);
+        final r = uploaders.remove(uploaderUser.userId);
         if (r) {
           removed = true;
           await auditBackend.upsertIntoSql(
@@ -665,8 +661,8 @@ class AdminBackend {
         }
       }
       if (removed) {
-        if (p.uploaders!.isEmpty) {
-          p.isDiscontinued = true;
+        await packageBackend.setPackageUploaders(db, packageName, uploaders);
+        if (uploaders.isEmpty) {
           await auditBackend.upsertIntoSql(
             db,
             await AuditLogEntry.packageOptionsUpdated(
@@ -677,8 +673,11 @@ class AdminBackend {
             ),
           );
         }
-        p.updated = clock.now().toUtc();
-        await packageBackend.writePackageDraft(db, p);
+        await packageBackend.updatePackageInTx(
+          db,
+          p,
+          isDiscontinued: uploaders.isEmpty ? true : null,
+        );
       }
     });
     return await handleGetPackageUploaders(packageName);
@@ -1326,15 +1325,16 @@ class AdminBackend {
         publisherId,
       )) {
         await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-          final p = await packageBackend.lookupPackageDraft(db, name);
-          if (p == null) return false;
-          if (p.publisherId != publisherId) return false;
+          final p = await db.packages.byKey(name).fetch();
+          if (p == null) return;
+          if (p.publisherId != publisherId) return;
 
-          p.publisherId = null;
-          p.updated = clock.now().toUtc();
-          p.isDiscontinued = true;
-          await packageBackend.writePackageDraft(db, p);
-          return true;
+          await packageBackend.updatePackageInTx(
+            db,
+            p,
+            clearPublisherId: true,
+            isDiscontinued: true,
+          );
         });
       }
 
