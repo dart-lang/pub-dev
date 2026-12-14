@@ -370,10 +370,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
 
   Stream<String> _checkPackages() async* {
     _logger.info('Scanning Packages...');
-    yield* _streamWithPool(
-      () => packageBackend.allPackages(),
-      _checkPackage,
-    );
+    yield* _streamWithPool(() => packageBackend.allPackages(), _checkPackage);
 
     for (final r in _packageReplacedBys.entries) {
       if (await _packageMissing(r.value)) {
