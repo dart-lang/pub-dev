@@ -384,9 +384,7 @@ d.Node _requestDeletion({
         'Deletion requests are reviewed manually by the pub.dev support team. '
         'Exceptions are typically granted for accidental publications reported '
         'within 48 hours with no widespread usage, or for unauthorized or '
-        'sensitive content. Submitting this form notifies `support@pub.dev` '
-        'and records your authenticated request, so no separate email '
-        'verification step is needed.',
+        'sensitive content. Submitting this form notifies `support@pub.dev`.',
       ),
       d.p(
         children: [
