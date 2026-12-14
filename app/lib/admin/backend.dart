@@ -33,7 +33,6 @@ import '../publisher/backend.dart';
 import '../scorecard/backend.dart';
 import '../service/email/email_templates.dart';
 import '../shared/configuration.dart';
-import '../shared/datastore.dart';
 import '../shared/exceptions.dart';
 import '../shared/versions.dart';
 import 'actions/actions.dart' show AdminAction;
@@ -63,9 +62,7 @@ final Map<String, Tool> availableTools = {
 
 /// Represents the backend for the admin handling and authentication.
 class AdminBackend {
-  final DatastoreDB _db;
   final _ulidFactory = UlidFactory(monotonic: true);
-  AdminBackend(this._db);
 
   /// Executes a [tool] with the [args].
   ///
