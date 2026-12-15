@@ -39,6 +39,10 @@ Returns the fields on the newly created moderation case.
       ModerationKind.isValidKind(kind),
       'invalid kind',
     );
+    InvalidInputException.check(
+      kind != ModerationKind.appeal,
+      'appeal cases cannot be created via this action',
+    );
 
     final source = options['source'] ?? ModerationSource.trustedFlagger;
     InvalidInputException.check(
