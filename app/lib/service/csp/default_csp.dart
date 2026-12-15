@@ -34,17 +34,12 @@ final _defaultContentSecurityPolicyMap = <String, List<String>>{
     "'self'",
     'https://tagmanager.google.com',
     'https://www.googletagmanager.com/',
-    'https://www.google.com/',
     'https://www.google-analytics.com/',
-    'https://ssl.google-analytics.com',
-    'https://adservice.google.com/',
-    'https://ajax.googleapis.com/',
     'https://apis.google.com/',
-    'https://www.gstatic.com/',
-    'https://gstatic.com',
-    // required by Google Identity Services library
-    // https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid#content_security_policy
-    'https://accounts.google.com/gsi/client',
+    'https://www.gstatic.com/glue/cookienotificationbar/cookienotificationbar.min.js',
+    // Survey scripts loaded via GTM and static/js/survey-helper.js.
+    'https://www.gstatic.com/feedback/js/help/prod/service/lazy.min.js',
+    'https://www.gstatic.com/uservoice/surveys/resources/',
   ],
   'style-src': <String>[
     "'self'",
