@@ -40,7 +40,6 @@ Future<void> backfillNewFields() async {
           .limit(n)
           .select((r) => (r.id,))
           .fetch(),
-      (id) => id,
       (id) => root.append(Consent, id: id),
     ),
   );
@@ -52,9 +51,8 @@ Future<void> backfillNewFields() async {
       (db, a, n) => db.packageLikes
           .where(
             (l) =>
-                (l.userId > toExpr(a.$1)) |
-                (l.userId.equalsValue(a.$1).asNotNull() &
-                    (l.package > toExpr(a.$2))),
+                (l.userId >= toExpr(a.$1)) &
+                ((l.userId > toExpr(a.$1)) | (l.package > toExpr(a.$2))),
           )
           .orderBy(
             (l) => [(l.userId, Order.ascending), (l.package, Order.ascending)],
@@ -62,7 +60,6 @@ Future<void> backfillNewFields() async {
           .limit(n)
           .select((l) => (l.userId, l.package))
           .fetch(),
-      (r) => r,
       (r) => root.append(User, id: r.$1).append(Like, id: r.$2),
     ),
   );
@@ -77,7 +74,6 @@ Future<void> backfillNewFields() async {
           .limit(n)
           .select((r) => (r.id,))
           .fetch(),
-      (id) => id,
       (id) => root.append(OutgoingEmail, id: id),
     ),
   );
@@ -92,7 +88,6 @@ Future<void> backfillNewFields() async {
           .limit(n)
           .select((r) => (r.id,))
           .fetch(),
-      (id) => id,
       (id) => root.append(AuditLogRecord, id: id),
     ),
   );
@@ -107,7 +102,6 @@ Future<void> backfillNewFields() async {
           .limit(n)
           .select((r) => (r.name,))
           .fetch(),
-      (name) => name,
       (name) => root.append(ModeratedPackage, id: name),
     ),
   );
@@ -127,7 +121,6 @@ Future<void> backfillNewFields() async {
           .limit(n)
           .select((r) => (r.advisoryId,))
           .fetch(),
-      (id) => id,
       (id) => root.append(SecurityAdvisory, id: id),
     ),
   );
@@ -143,7 +136,6 @@ Future<void> backfillNewFields() async {
           .limit(n)
           .select((r) => (r.caseId,))
           .fetch(),
-      (id) => id,
       (id) => root.append(ModerationCase, id: id),
     ),
   );
@@ -158,7 +150,6 @@ Future<void> backfillNewFields() async {
           .limit(n)
           .select((r) => (r.userId,))
           .fetch(),
-      (id) => id,
       (id) => root.append(User, id: id),
     ),
   );
@@ -173,7 +164,6 @@ Future<void> backfillNewFields() async {
           .limit(n)
           .select((r) => (r.oauthUserId.asNotNull(),))
           .fetch(),
-      (id) => id,
       (id) => root.append(OAuthUserID, id: id),
     ),
   );
@@ -185,9 +175,8 @@ Future<void> backfillNewFields() async {
       (db, a, n) => db.publisherMembers
           .where(
             (m) =>
-                (m.publisherId > toExpr(a.$1)) |
-                (m.publisherId.equalsValue(a.$1).asNotNull() &
-                    (m.userId > toExpr(a.$2))),
+                (m.publisherId >= toExpr(a.$1)) &
+                ((m.publisherId > toExpr(a.$1)) | (m.userId > toExpr(a.$2))),
           )
           .orderBy(
             (m) => [
@@ -198,7 +187,6 @@ Future<void> backfillNewFields() async {
           .limit(n)
           .select((m) => (m.publisherId, m.userId))
           .fetch(),
-      (r) => r,
       (r) => root.append(Publisher, id: r.$1).append(PublisherMember, id: r.$2),
     ),
   );
@@ -213,7 +201,6 @@ Future<void> backfillNewFields() async {
           .limit(n)
           .select((r) => (r.publisherId,))
           .fetch(),
-      (id) => id,
       (id) => root.append(Publisher, id: id),
     ),
   );
@@ -225,9 +212,8 @@ Future<void> backfillNewFields() async {
       (db, a, n) => db.packageVersions
           .where(
             (v) =>
-                (v.package > toExpr(a.$1)) |
-                (v.package.equalsValue(a.$1).asNotNull() &
-                    (v.version > toExpr(a.$2))),
+                (v.package >= toExpr(a.$1)) &
+                ((v.package > toExpr(a.$1)) | (v.version > toExpr(a.$2))),
           )
           .orderBy(
             (v) => [(v.package, Order.ascending), (v.version, Order.ascending)],
@@ -235,7 +221,6 @@ Future<void> backfillNewFields() async {
           .limit(n)
           .select((v) => (v.package, v.version))
           .fetch(),
-      (r) => r,
       (r) => root.append(Package, id: r.$1).append(PackageVersion, id: r.$2),
     ),
   );
@@ -250,7 +235,6 @@ Future<void> backfillNewFields() async {
           .limit(n)
           .select((r) => (r.name,))
           .fetch(),
-      (name) => name,
       (name) => root.append(Package, id: name),
     ),
   );
@@ -264,11 +248,11 @@ Future<void> backfillNewFields() async {
       (db, a, n) => db.packageVersionAssets
           .where(
             (r) =>
-                (r.package > toExpr(a.$1)) |
-                ((r.package.equalsValue(a.$1).asNotNull()) &
-                    ((r.version > toExpr(a.$2)) |
-                        ((r.version.equalsValue(a.$2).asNotNull()) &
-                            (r.kind > toExpr(a.$3))))),
+                (r.package >= toExpr(a.$1)) &
+                ((r.package > toExpr(a.$1)) |
+                    (r.version > toExpr(a.$2)) |
+                    (r.version.equalsValue(a.$2).asNotNull() &
+                        (r.kind > toExpr(a.$3)))),
           )
           .orderBy(
             (r) => [
@@ -280,7 +264,6 @@ Future<void> backfillNewFields() async {
           .limit(n)
           .select((r) => (r.package, r.version, r.kind))
           .fetch(),
-      (r) => r,
       (r) => root.append(
         PackageVersionAsset,
         id: QualifiedVersionKey(package: r.$1, version: r.$2).assetId(r.$3),
@@ -330,11 +313,10 @@ Stream<Key> _keys<C>(
   C initial,
   Future<List<C>> Function(Database<PrimarySchema> db, C after, int batchSize)
   fetch,
-  C Function(C row) cursorOf,
   Key Function(C row) keyOf,
 ) => fetchAllPaginated<C, C>(
   initialCursor: initial,
   batchSize: 1000,
   fetchPage: fetch,
-  cursorOf: cursorOf,
+  cursorOf: (row) => row,
 ).map(keyOf);
