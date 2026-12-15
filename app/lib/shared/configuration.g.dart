@@ -22,6 +22,7 @@ Configuration _$ConfigurationFromJson(
       'searchServicePrefix',
       'fallbackSearchServicePrefix',
       'defaultServiceBaseUrl',
+      'taskCallbackBaseUrl',
       'cloudRunSearchServicePrefix',
       'cloudRunFallbackSearchServicePrefix',
       'cloudRunDefaultServiceBaseUrl',
@@ -163,6 +164,10 @@ Configuration _$ConfigurationFromJson(
       'defaultServiceBaseUrl',
       (v) => v as String,
     ),
+    taskCallbackBaseUrl: $checkedConvert(
+      'taskCallbackBaseUrl',
+      (v) => v as String?,
+    ),
     tools: $checkedConvert(
       'tools',
       (v) => v == null
@@ -199,6 +204,7 @@ Map<String, dynamic> _$ConfigurationToJson(Configuration instance) =>
       'searchServicePrefix': instance.searchServicePrefix,
       'fallbackSearchServicePrefix': instance.fallbackSearchServicePrefix,
       'defaultServiceBaseUrl': instance.defaultServiceBaseUrl,
+      'taskCallbackBaseUrl': ?instance.taskCallbackBaseUrl,
       'cloudRunSearchServicePrefix': instance.cloudRunSearchServicePrefix,
       'cloudRunFallbackSearchServicePrefix':
           instance.cloudRunFallbackSearchServicePrefix,

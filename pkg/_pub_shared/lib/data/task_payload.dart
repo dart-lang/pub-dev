@@ -14,19 +14,31 @@ final class Payload {
   /// Package name of the package to be processed.
   final String package;
 
-  /// Base URL for doing callbacks to the default service.
+  /// Base URL of the pub repository used to download packages (`PUB_HOSTED_URL`),
+  /// and fallback base URL for task callbacks when [callbackUrl] is omitted.
   ///
   /// This property should not end in a slash.
   ///
-  /// The [pubHostedUrl] URL should work in the following requests:
-  ///  * `GET  <callbackUrl>/api/packages/<packages>`,
+  /// The [pubHostedUrl] URL must support `GET <pubHostedUrl>/api/packages/<package>`.
+  final String pubHostedUrl;
+
+  /// Base URL for task callbacks to the launching deployment version.
+  ///
+  /// This property should not end in a slash. When omitted, callbacks fall back
+  /// to [pubHostedUrl].
+  ///
+  /// The [effectiveCallbackUrl] URL must support:
   ///  * `POST <callbackUrl>/api/tasks/<package>/<version>/upload`, and,
   ///  * `POST <callbackUrl>/api/tasks/<package>/<version>/finished`.
   ///
   /// The POST requests must be authenticated with:
   ///         `authorization: bearer <token>`
   /// Using the `<token>` matching the `<version>` being reported.
-  final String pubHostedUrl;
+  @JsonKey(includeIfNull: false)
+  final String? callbackUrl;
+
+  /// Base URL used for `/api/tasks/...` callbacks.
+  String get effectiveCallbackUrl => callbackUrl ?? pubHostedUrl;
 
   /// Lists of (`version`, `token`) for versions to process.
   ///
@@ -38,6 +50,7 @@ final class Payload {
   Payload({
     required this.package,
     required this.pubHostedUrl,
+    this.callbackUrl,
     required Iterable<VersionTokenPair> versions,
   }) : versions = UnmodifiableListView(versions.toList(growable: false));
 

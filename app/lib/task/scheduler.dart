@@ -329,10 +329,16 @@ Future<Payload?> updatePackageStateWithPendingVersions(
       lastDependencyChanged: task.lastDependencyChanged,
     );
 
+    final taskCallbackBaseUrl = activeConfiguration.taskCallbackBaseUrl;
+    final pubHostedUrl = taskCallbackBaseUrl != null
+        ? activeConfiguration.primaryApiUri!.toString()
+        : activeConfiguration.defaultServiceBaseUrl;
+
     // Create payload
     final payload = Payload(
       package: package,
-      pubHostedUrl: activeConfiguration.defaultServiceBaseUrl,
+      pubHostedUrl: pubHostedUrl.replaceFirst(RegExp(r'/+$'), ''),
+      callbackUrl: taskCallbackBaseUrl?.replaceFirst(RegExp(r'/+$'), ''),
       versions: pendingVersions.map(
         (v) => VersionTokenPair(
           version: v.toString(),

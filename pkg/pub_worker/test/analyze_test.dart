@@ -7,9 +7,12 @@ import 'dart:convert' show json, utf8;
 import 'dart:io' show gzip;
 import 'package:_pub_shared/data/task_payload.dart';
 import 'package:clock/clock.dart';
+import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 import 'package:pub_worker/src/analyze.dart' show analyze;
 import 'package:pub_worker/src/testing/server.dart';
+import 'package:shelf/shelf.dart' as shelf;
+import 'package:shelf/shelf_io.dart' as shelf_io;
 import 'package:test/test.dart';
 
 void main() {
@@ -136,5 +139,97 @@ void main() {
     await server.waitForResult('retry', '3.0.1');
 
     await workerCompleted;
+  });
+
+  testWithServer('analyze uses distinct callbackUrl for task callbacks', (
+    server,
+  ) async {
+    server.packages.add(
+      await Package.fromFiles([
+        FileEntry.fromJson(
+          name: 'pubspec.yaml',
+          data: {
+            'name': 'retry',
+            'version': '3.0.0',
+            'environment': {'sdk': '>=2.12.0-0 <3.0.0'},
+          },
+        ),
+        FileEntry.fromString(
+          name: 'lib/retry.dart',
+          contents:
+              'void retry(void Function() fn) { for (var i = 0; i < 5; i++) fn(); }',
+        ),
+      ]),
+    );
+
+    const callbackPrefix = '/_tasks/20261204t120000';
+    final callbackPaths = <String>[];
+    final proxyClient = http.Client();
+    final proxyServer = await shelf_io.serve(
+      (shelf.Request req) async {
+        final rawPath = '/${req.url.path}';
+        // Reject unprefixed /api/tasks/ requests to verify callbacks use callbackUrl.
+        if (rawPath.startsWith('/api/tasks/')) {
+          return shelf.Response.forbidden(
+            'Task callbacks must use callbackUrl',
+          );
+        }
+        final String targetPath;
+        if (rawPath.startsWith('$callbackPrefix/api/tasks/')) {
+          callbackPaths.add(rawPath);
+          targetPath = rawPath.substring(callbackPrefix.length);
+        } else {
+          targetPath = rawPath;
+        }
+        final targetUri = server.baseUrl.replace(
+          path: targetPath,
+          query: req.url.hasQuery ? req.url.query : null,
+        );
+        final forward = http.Request(req.method, targetUri)
+          ..followRedirects = false;
+        req.headers.forEach((k, v) {
+          if (k.toLowerCase() != 'host') {
+            forward.headers[k] = v;
+          }
+        });
+        forward.bodyBytes = await req.read().expand((c) => c).toList();
+        final streamed = await proxyClient.send(forward);
+        final body = await streamed.stream.toBytes();
+        final headers = Map<String, String>.from(streamed.headers)
+          ..remove('transfer-encoding');
+        return shelf.Response(
+          streamed.statusCode,
+          body: body,
+          headers: headers,
+        );
+      },
+      'localhost',
+      0,
+    );
+
+    try {
+      final proxyBase = 'http://localhost:${proxyServer.port}';
+      final workerCompleted = analyze(
+        Payload(
+          package: 'retry',
+          pubHostedUrl: '$proxyBase/',
+          callbackUrl: '$proxyBase$callbackPrefix/',
+          versions: [VersionTokenPair(version: '3.0.0', token: 'secret-token')],
+        ),
+      );
+
+      final result = await server.waitForResult('retry', '3.0.0');
+      expect(result.index.blobId, isNotEmpty);
+      expect(await result.index.fetch('summary.json'), isNotNull);
+      await workerCompleted;
+
+      expect(callbackPaths, [
+        '$callbackPrefix/api/tasks/retry/3.0.0/upload',
+        '$callbackPrefix/api/tasks/retry/3.0.0/finished',
+      ]);
+    } finally {
+      await proxyServer.close(force: true);
+      proxyClient.close();
+    }
   });
 }

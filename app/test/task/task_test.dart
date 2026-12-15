@@ -9,16 +9,19 @@ import 'dart:io';
 import 'package:_pub_shared/data/package_api.dart' show UploadInfo;
 import 'package:_pub_shared/data/task_payload.dart';
 import 'package:clock/clock.dart';
+import 'package:gcloud/service_scope.dart' as ss;
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart' show MediaType;
 import 'package:indexed_blob/indexed_blob.dart';
 import 'package:pana/pana.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
+import 'package:pub_dev/shared/configuration.dart';
 import 'package:pub_dev/shared/versions.dart' show runtimeVersion;
 import 'package:pub_dev/task/backend.dart';
 import 'package:pub_dev/task/cloudcompute/fakecloudcompute.dart';
 import 'package:pub_dev/task/models.dart';
+import 'package:pub_dev/task/scheduler.dart';
 import 'package:pub_dev/tool/test_profile/importer.dart';
 import 'package:pub_dev/tool/test_profile/models.dart';
 import 'package:test/test.dart';
@@ -1001,6 +1004,45 @@ void main() {
       }
     });
   });
+
+  testWithProfile(
+    'scheduler splits pubHostedUrl and callbackUrl when taskCallbackBaseUrl is set',
+    testProfile: TestProfile(
+      defaultUser: 'admin@pub.dev',
+      generatedPackages: [
+        GeneratedTestPackage(
+          name: 'oxygen',
+          versions: [GeneratedTestVersion(version: '1.0.0')],
+        ),
+      ],
+      users: [TestUser(email: 'admin@pub.dev', likes: [])],
+    ),
+    fn: () async {
+      await taskBackend.backfillTrackingState();
+      clockControl.elapse(minutes: 5);
+
+      final payload = await ss.fork(() async {
+        registerActiveConfiguration(
+          Configuration.test(
+            primaryApiUri: Uri.parse('https://staging.pub.dev/'),
+            defaultServiceBaseUrl: 'https://a-dot-dartlang-pub-dev.appspot.com',
+            taskCallbackBaseUrl: 'https://staging.pub.dev/_tasks/a/',
+          ),
+        );
+        return await updatePackageStateWithPendingVersions(
+          primaryDatabase,
+          'oxygen',
+          'us-central1-a',
+          'worker-1',
+        );
+      });
+
+      expect(payload, isNotNull);
+      expect(payload!.pubHostedUrl, 'https://staging.pub.dev');
+      expect(payload.callbackUrl, 'https://staging.pub.dev/_tasks/a');
+      expect(payload.effectiveCallbackUrl, 'https://staging.pub.dev/_tasks/a');
+    },
+  );
 }
 
 extension<T> on Stream<T> {

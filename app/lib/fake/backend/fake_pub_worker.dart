@@ -95,7 +95,7 @@ Future<void> _fakeAnalysis(Payload payload) async {
       csrfTokenProvider: () async => null,
     );
     try {
-      final api = PubApiClient(payload.pubHostedUrl, client: client);
+      final api = PubApiClient(payload.effectiveCallbackUrl, client: client);
       await withTempDirectory((tempDir) async {
         final packageStatus = await scoreCardBackend.getPackageStatus(
           payload.package,

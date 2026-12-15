@@ -49,6 +49,10 @@ void main() {
         gaeConfig.defaultServiceBaseUrl,
         'https://20261020t120000-dot-dartlang-pub-dev.appspot.com',
       );
+      expect(
+        gaeConfig.taskCallbackBaseUrl,
+        'https://staging.pub.dev/_tasks/20261020t120000',
+      );
 
       final cloudRunConfig = Configuration.fromYamlFile(
         'config/dartlang-pub-dev.yaml',
@@ -70,6 +74,7 @@ void main() {
         cloudRunConfig.defaultServiceBaseUrl,
         'https://v-20261020t120000---default-621485135717.us-central1.run.app',
       );
+      expect(cloudRunConfig.taskCallbackBaseUrl, isNull);
     },
   );
 
