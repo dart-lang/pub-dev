@@ -49,7 +49,10 @@ void main() {
     testWithProfile(
       'many new packages',
       fn: () async {
-        final names = [for (var i = 0; i < 4; i++) 'bulk_pkg_$i'];
+        // Keep at most `maxAttempts` (3, see lib/database/database.dart)
+        // concurrent uploads, otherwise the transaction retries can be
+        // exhausted and the test becomes flaky.
+        final names = [for (var i = 0; i < 3; i++) 'bulk_pkg_$i'];
         await Future.wait([
           for (final name in names) upload(adminClientToken, name, '1.0.0'),
         ]);
