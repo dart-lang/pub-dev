@@ -598,7 +598,7 @@ class AccountBackend {
         (db) => db.userSessions.byKey(sessionId).fetch(),
       );
     } catch (e, st) {
-      _logger.warning('SQL user session lookup failed: $sessionId', e, st);
+      _logger.warning('SQL user session lookup failed.', e, st);
       return null;
     }
     if (session == null) {
