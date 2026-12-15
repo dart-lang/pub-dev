@@ -94,6 +94,16 @@ void main() {
 
     test('reject multiple addresses', () {
       expect(isValidEmail('abc@example.com,efg@example.com'), false);
+      expect(isValidEmail('abc@example.com;efg@example.com'), false);
+      expect(isValidEmail('abc@example.com@efg.example.com'), false);
+    });
+
+    test('reject invalid prefixes', () {
+      expect(isValidEmail('user:abc@example.com'), false);
+      expect(isValidEmail('foo<abc@example.com'), false);
+      expect(isValidEmail('foo>abc@example.com'), false);
+      expect(isValidEmail('"foo"abc@example.com'), false);
+      expect(isValidEmail('éabc@example.com'), false);
     });
   });
 

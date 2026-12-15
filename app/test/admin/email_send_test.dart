@@ -74,5 +74,31 @@ void main() {
         });
       },
     );
+
+    testWithProfile(
+      'sending email to user subject',
+      fn: () async {
+        final client = createPubApiClient(authToken: siteAdminToken);
+        final rs = await client.adminInvokeAction(
+          'email-send',
+          AdminInvokeActionArguments(
+            arguments: {
+              'to': 'user:a@pub.dev',
+              'subject': 'Test email',
+              'body': 'Test body',
+            },
+          ),
+        );
+        expect(rs.output, {
+          'emails': ['a@pub.dev'],
+          'sent': true,
+        });
+        expect(fakeEmailSender.sentMessages, hasLength(1));
+        expect(
+          fakeEmailSender.sentMessages.single.recipients.map((e) => e.email),
+          ['a@pub.dev'],
+        );
+      },
+    );
   });
 }
