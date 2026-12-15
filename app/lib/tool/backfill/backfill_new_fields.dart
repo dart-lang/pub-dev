@@ -290,6 +290,12 @@ Future<void> _deleteKind<T extends Model>(
   String name,
   Stream<Key> knownKeys,
 ) async {
+  final probe = dbService.query<T>()..limit(1);
+  if (await probe.run().isEmpty) {
+    _logger.info('No $name entities in Datastore, skipping.');
+    return;
+  }
+
   _logger.info('Deleting $name entities from Datastore by known keys...');
   var count = 0;
   final batch = <Key>[];
