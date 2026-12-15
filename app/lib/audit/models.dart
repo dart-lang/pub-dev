@@ -10,7 +10,6 @@ import 'package:pub_dev/account/agent.dart';
 import 'package:pub_dev/admin/actions/actions.dart';
 import 'package:pub_dev/service/rate_limit/rate_limit.dart';
 
-import '../shared/datastore.dart' as db;
 import '../shared/urls.dart';
 import '../shared/utils.dart' show createUuid;
 
@@ -70,13 +69,6 @@ class AuditLogRecordCacheEntry {
     required this.packages,
   });
 }
-
-/// Legacy Datastore entity, no longer written or read.
-///
-/// TODO: remove after the Datastore entities have been deleted by
-/// `backfill_new_fields`.
-@db.Kind(name: 'AuditLogRecord', idType: db.IdType.String)
-class AuditLogRecord extends db.ExpandoModel<String> {}
 
 /// An audit log record that is persisted in SQL.
 class AuditLogEntry {

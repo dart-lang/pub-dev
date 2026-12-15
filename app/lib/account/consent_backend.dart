@@ -10,7 +10,7 @@ import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/shared/redis_cache.dart';
 import 'package:retry/retry.dart';
-import 'package:typed_sql/typed_sql.dart' hide Query;
+import 'package:typed_sql/typed_sql.dart';
 import 'package:ulid/ulid.dart';
 
 import '../account/agent.dart';
@@ -21,7 +21,6 @@ import '../package/backend.dart';
 import '../publisher/backend.dart';
 import '../service/email/backend.dart';
 import '../service/email/email_templates.dart' show createInviteEmail;
-import '../shared/datastore.dart';
 import '../shared/exceptions.dart';
 import '../shared/urls.dart';
 import 'backend.dart';
@@ -56,10 +55,6 @@ class ConsentBackend {
     ConsentKind.publisherContact: _PublisherContactAction(),
     ConsentKind.publisherMember: _PublisherMemberAction(),
   };
-
-  final DatastoreDB _db;
-
-  ConsentBackend(this._db);
 
   /// Returns the consent details.
   Future<api.Consent> getConsent(String consentId, String userEmail) async {
@@ -135,7 +130,7 @@ class ConsentBackend {
         kind: kind,
         args: args,
       );
-      ConsentRow? existing;
+      Consent? existing;
 
       final dedupCacheEntry = cache.consentDedupLookup(dedupId);
       final cachedConsentId = await dedupCacheEntry.get();
@@ -324,10 +319,7 @@ class ConsentBackend {
   }
 
   /// Returns the [Consent] for [consentId] and checks if it is for [userEmail].
-  Future<ConsentRow> _lookupAndCheck(
-    String consentId,
-    String? userEmail,
-  ) async {
+  Future<Consent> _lookupAndCheck(String consentId, String? userEmail) async {
     final c = await _lookup(consentId);
     if (c == null) {
       throw NotFoundException.resource('consent: $consentId');
@@ -349,15 +341,15 @@ class ConsentBackend {
     return c;
   }
 
-  /// Returns the [ConsentRow] with [consentId].
-  Future<ConsentRow?> _lookup(String consentId) async {
+  /// Returns the [Consent] with [consentId].
+  Future<Consent?> _lookup(String consentId) async {
     return await primaryDatabase.withRetry(
       (db) => db.consents.byKey(consentId).fetch(),
     );
   }
 
-  /// Returns the [ConsentRow] with [dedupId].
-  Future<ConsentRow?> _lookupByDedupId(String dedupId) async {
+  /// Returns the [Consent] with [dedupId].
+  Future<Consent?> _lookupByDedupId(String dedupId) async {
     return await primaryDatabase.withRetry(
       (db) => db.consents.byDedupId(dedupId).fetch(),
     );
@@ -369,28 +361,22 @@ class ConsentBackend {
   /// transaction that deletes the consent row, and only if that transaction
   /// removed the row. Concurrent resolutions therefore store at most one record.
   Future<void> _delete(
-    ConsentRow consent,
+    Consent consent,
     Future<AuditLogEntry?> Function(ConsentAction action) fn,
   ) async {
     final action = _actions[consent.kind];
-    AuditLogEntry? record;
-    await retry(() async {
-      if (action != null) record ??= await fn(action);
-      // The Datastore copy is removed first, otherwise the previous release could
-      // re-create the SQL row from it.
-      await _db.commit(deletes: [_db.emptyKey.append(Consent, id: consent.id)]);
-      await primaryDatabase.transactWithRetry((db) async {
-        final deleted = await db.consents
-            .byKey(consent.id)
-            .delete()
-            .returnDeleted()
-            .executeAndFetch();
-        // Only the caller that actually removed the row stores the record.
-        if (deleted != null && record != null) {
-          await auditBackend.upsertIntoSql(db, record!);
-        }
-      });
-    }, maxAttempts: 3);
+    final record = action == null ? null : await fn(action);
+    await primaryDatabase.transactWithRetry((db) async {
+      final deleted = await db.consents
+          .byKey(consent.id)
+          .delete()
+          .returnDeleted()
+          .executeAndFetch();
+      // Only the caller that actually removed the row stores the record.
+      if (deleted != null && record != null) {
+        await auditBackend.upsertIntoSql(db, record);
+      }
+    });
   }
 
   /// Updates the `fromAgent` of the consents sent by [fromUserId] to
@@ -406,7 +392,7 @@ class ConsentBackend {
   }
 }
 
-extension on ConsentRow {
+extension on Consent {
   List<String> get args => (argsJson.value as List).cast<String>();
 
   bool isExpired() => clock.now().toUtc().isAfter(expiresAt);
@@ -424,19 +410,19 @@ extension on ConsentRow {
 /// Callback that will be called on consent actions.
 abstract class ConsentAction {
   /// Callback on accepting the consent.
-  Future<void> onAccept(ConsentRow consent);
+  Future<void> onAccept(Consent consent);
 
   /// Callback on rejecting the consent.
   ///
   /// Returns the audit log record to be stored when the consent is removed.
   Future<AuditLogEntry> onReject(
-    ConsentRow consent, {
+    Consent consent, {
     String? userId,
     String? userEmail,
   });
 
   /// Callback on timeout of the consent.
-  Future<AuditLogEntry> onExpire(ConsentRow consent);
+  Future<AuditLogEntry> onExpire(Consent consent);
 
   /// Whether the user accepting the consent can have a different e-mail than
   /// the one the consent request was sent to.
@@ -470,7 +456,7 @@ abstract class ConsentAction {
 /// Callbacks for package uploader consents.
 class _PackageUploaderAction extends ConsentAction {
   @override
-  Future<void> onAccept(ConsentRow consent) async {
+  Future<void> onAccept(Consent consent) async {
     final packageName = consent.args[0];
     final currentUser = await requireAuthenticatedWebUser();
     if (currentUser.email?.toLowerCase() != consent.email.toLowerCase()) {
@@ -489,7 +475,7 @@ class _PackageUploaderAction extends ConsentAction {
 
   @override
   Future<AuditLogEntry> onReject(
-    ConsentRow consent, {
+    Consent consent, {
     String? userId,
     String? userEmail,
   }) async {
@@ -504,7 +490,7 @@ class _PackageUploaderAction extends ConsentAction {
   }
 
   @override
-  Future<AuditLogEntry> onExpire(ConsentRow consent) async {
+  Future<AuditLogEntry> onExpire(Consent consent) async {
     final packageName = consent.args[0];
     final record = await AuditLogEntry.uploaderInviteExpired(
       fromAgent: consent.fromAgent,
@@ -544,7 +530,7 @@ class _PackageUploaderAction extends ConsentAction {
 /// Callbacks for requesting permission to use e-mail as publisher contact.
 class _PublisherContactAction extends ConsentAction {
   @override
-  Future<void> onAccept(ConsentRow consent) async {
+  Future<void> onAccept(Consent consent) async {
     final publisherId = consent.args[0];
     final contactEmail = consent.args[1];
     await publisherBackend.updateContactWithVerifiedEmail(
@@ -556,7 +542,7 @@ class _PublisherContactAction extends ConsentAction {
 
   @override
   Future<AuditLogEntry> onReject(
-    ConsentRow consent, {
+    Consent consent, {
     String? userId,
     String? userEmail,
   }) async {
@@ -572,7 +558,7 @@ class _PublisherContactAction extends ConsentAction {
   }
 
   @override
-  Future<AuditLogEntry> onExpire(ConsentRow consent) async {
+  Future<AuditLogEntry> onExpire(Consent consent) async {
     final publisherId = consent.args[0];
     final record = await AuditLogEntry.publisherContactInviteExpired(
       fromAgent: consent.fromAgent,
@@ -622,7 +608,7 @@ class _PublisherContactAction extends ConsentAction {
 /// Callbacks for publisher member consents.
 class _PublisherMemberAction extends ConsentAction {
   @override
-  Future<void> onAccept(ConsentRow consent) async {
+  Future<void> onAccept(Consent consent) async {
     final publisherId = consent.args[0];
     final currentUser = await requireAuthenticatedWebUser();
     if (consent.email.toLowerCase() != currentUser.email?.toLowerCase()) {
@@ -637,7 +623,7 @@ class _PublisherMemberAction extends ConsentAction {
 
   @override
   Future<AuditLogEntry> onReject(
-    ConsentRow consent, {
+    Consent consent, {
     String? userId,
     String? userEmail,
   }) async {
@@ -652,7 +638,7 @@ class _PublisherMemberAction extends ConsentAction {
   }
 
   @override
-  Future<AuditLogEntry> onExpire(ConsentRow consent) async {
+  Future<AuditLogEntry> onExpire(Consent consent) async {
     final publisherId = consent.args[0];
     final record = await AuditLogEntry.publisherMemberInviteExpired(
       fromAgent: consent.fromAgent,
