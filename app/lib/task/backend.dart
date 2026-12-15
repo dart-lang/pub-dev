@@ -595,21 +595,9 @@ class TaskBackend {
       throw AuthenticationException.authenticationRequired();
     }
 
-    final (task, abortedTokens, versionStateRow) = await _database.withRetry(
-      (db) async => (
-        await db.lookupTaskMetadata(package),
-        await db.listAbortedTokens(package),
-        await db.lookupVersionState(package, version),
-      ),
-    );
-    if (task == null) {
-      throw NotFoundException.resource('Task($runtimeVersion/$package)');
-    }
-    final versionState = _authorizeWorkerCallback(
+    final versionState = await _lookupAndAuthorizeWorkerCallback(
       package,
       version,
-      versionStateRow,
-      abortedTokens,
       token,
     );
 
@@ -664,6 +652,11 @@ class TaskBackend {
       throw AuthenticationException.authenticationRequired();
     }
 
+    // Reject unauthorized or aborted callbacks before reading task outputs from
+    // storage. Authorization is checked again inside the completion transaction
+    // to guard against concurrent state changes.
+    await _lookupAndAuthorizeWorkerCallback(package, version, token);
+
     String? zone, instance;
     bool isInstanceDone = false;
     final hashIndex = await _loadTaskResultHashIndex(
@@ -680,59 +673,7 @@ class TaskBackend {
       await _gzippedTaskResult(index, 'summary.json'),
     );
     final hasDocIndexHtml = (await index.fetch('doc/index.html')) != null;
-
-    // Update dependencies, if pana summary has dependencies
-    final panaDependencies = (summary?.allDependencies ?? const <String>[]);
-    if (panaDependencies.isNotEmpty) {
-      await _database.transactWithRetry((db) async {
-        // Note: We limit both the fetching of the existing entries and the insertion of the new entries.
-        //       The dependency-based reanalysis is best-effort and we should not exhaust resources with it.
-        final existingDependencyList = await db.taskDependencies
-            .where(
-              (dep) =>
-                  dep.runtimeVersion.equalsValue(runtimeVersion) &
-                  dep.package.equalsValue(package),
-            )
-            .limit(1000)
-            .select((dep) => (dep.dependency,))
-            .fetch();
-        final existingDependencySet = existingDependencyList.toSet();
-        final newDependencies = panaDependencies
-            .where((d) => !existingDependencySet.contains(d))
-            .where((d) {
-              bool isValid = false;
-              try {
-                // TODO: These sanity checks should probably split out, into a general
-                //       extension method on [Summary]. The idea here is to protect
-                //       against invalid data from the sandbox. We should consider all
-                //       the output we get from the sandbox as suspect :D
-                InvalidInputException.checkPackageName(d);
-                isValid = true;
-              } on ResponseException {
-                _log.shout(
-                  'pub_worker responses with summary.allDependencies containing "$d"'
-                  ' in package "$package" version "$version"',
-                );
-              }
-              return isValid;
-            })
-            .take(10)
-            .toList();
-        if (newDependencies.isEmpty) {
-          return;
-        }
-        await db.taskDependencies
-            .insertValuesMapped(
-              newDependencies,
-              runtimeVersion: (_) => runtimeVersion,
-              package: (_) => package,
-              dependency: (d) => d,
-            )
-            .onConflict(.primaryKey)
-            .doNothing()
-            .execute();
-      });
-    }
+    final panaDependencies = summary?.allDependencies ?? const <String>[];
 
     await _database.transactWithRetry((db) async {
       final task = await db.lookupTaskMetadata(package);
@@ -774,6 +715,56 @@ class TaskBackend {
         lastDependencyChanged: task.lastDependencyChanged,
         finished: clock.now().toUtc(),
       );
+
+      // Update dependencies after authorizing the callback, if pana summary has
+      // dependencies.
+      if (panaDependencies.isNotEmpty) {
+        // Note: We limit both the fetching of the existing entries and the insertion of the new entries.
+        //       The dependency-based reanalysis is best-effort and we should not exhaust resources with it.
+        final existingDependencyList = await db.taskDependencies
+            .where(
+              (dep) =>
+                  dep.runtimeVersion.equalsValue(runtimeVersion) &
+                  dep.package.equalsValue(package),
+            )
+            .limit(1000)
+            .select((dep) => (dep.dependency,))
+            .fetch();
+        final existingDependencySet = existingDependencyList.toSet();
+        final newDependencies = panaDependencies
+            .where((d) => !existingDependencySet.contains(d))
+            .where((d) {
+              bool isValid = false;
+              try {
+                // TODO: These sanity checks should probably split out, into a general
+                //       extension method on [Summary]. The idea here is to protect
+                //       against invalid data from the sandbox. We should consider all
+                //       the output we get from the sandbox as suspect :D
+                InvalidInputException.checkPackageName(d);
+                isValid = true;
+              } on ResponseException {
+                _log.shout(
+                  'pub_worker responses with summary.allDependencies containing "$d"'
+                  ' in package "$package" version "$version"',
+                );
+              }
+              return isValid;
+            })
+            .take(10)
+            .toList();
+        if (newDependencies.isNotEmpty) {
+          await db.taskDependencies
+              .insertValuesMapped(
+                newDependencies,
+                runtimeVersion: (_) => runtimeVersion,
+                package: (_) => package,
+                dependency: (d) => d,
+              )
+              .onConflict(.primaryKey)
+              .doNothing()
+              .execute();
+        }
+      }
     });
 
     // Clearing the state cache after the update.
@@ -801,6 +792,30 @@ class TaskBackend {
     }
 
     return shelf.Response.ok('');
+  }
+
+  Future<PackageVersionStateInfo> _lookupAndAuthorizeWorkerCallback(
+    String package,
+    String version,
+    String token,
+  ) async {
+    final (task, abortedTokens, versionStateRow) = await _database.withRetry(
+      (db) async => (
+        await db.lookupTaskMetadata(package),
+        await db.listAbortedTokens(package),
+        await db.lookupVersionState(package, version),
+      ),
+    );
+    if (task == null) {
+      throw NotFoundException.resource('Task($runtimeVersion/$package)');
+    }
+    return _authorizeWorkerCallback(
+      package,
+      version,
+      versionStateRow,
+      abortedTokens,
+      token,
+    );
   }
 
   BlobIndexReader _blobIndexReader(HashIndex hashIndex) {

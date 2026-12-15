@@ -9,20 +9,23 @@ import 'dart:io';
 import 'package:_pub_shared/data/package_api.dart' show UploadInfo;
 import 'package:_pub_shared/data/task_payload.dart';
 import 'package:clock/clock.dart';
+import 'package:gcloud/storage.dart' show Bucket;
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart' show MediaType;
 import 'package:indexed_blob/indexed_blob.dart';
 import 'package:pana/pana.dart';
 import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
+import 'package:pub_dev/shared/exceptions.dart';
 import 'package:pub_dev/shared/versions.dart' show runtimeVersion;
 import 'package:pub_dev/task/backend.dart';
 import 'package:pub_dev/task/cloudcompute/fakecloudcompute.dart';
 import 'package:pub_dev/task/models.dart';
 import 'package:pub_dev/tool/test_profile/importer.dart';
 import 'package:pub_dev/tool/test_profile/models.dart';
+import 'package:shelf/shelf.dart' as shelf;
 import 'package:test/test.dart';
-import 'package:typed_sql/typed_sql.dart';
+import 'package:typed_sql/typed_sql.dart' hide AuthenticationException;
 
 import '../shared/handlers_test_utils.dart';
 import '../shared/test_services.dart';
@@ -524,6 +527,142 @@ void main() {
       ],
       users: [TestUser(email: 'admin@pub.dev', likes: [])],
     ),
+  );
+
+  testWithProfile(
+    'handleUploadFinished authorizes before reading bucket or writing dependencies',
+    testProfile: TestProfile(
+      defaultUser: 'admin@pub.dev',
+      generatedPackages: [
+        GeneratedTestPackage(
+          name: 'oxygen',
+          versions: [GeneratedTestVersion(version: '1.0.0')],
+        ),
+      ],
+      users: [TestUser(email: 'admin@pub.dev', likes: [])],
+    ),
+    fn: () async {
+      await taskBackend.backfillTrackingState();
+      await taskBackend.runOneLoopCycle();
+
+      final instances = await cloud.listInstances().toList();
+      expect(instances, hasLength(1));
+      final instance = instances.single;
+      final versionPayload = instance.payload.versions.single;
+
+      // Upload a valid result with a dependency using the real worker token.
+      final api = createPubApiClient(authToken: versionPayload.token);
+      final uploadInfo = await api.taskUploadResult('oxygen', '1.0.0');
+      final client = http.Client();
+      try {
+        final output = await BlobIndexPair.build(uploadInfo.blobId, (
+          addFile,
+        ) async {
+          await addFile(
+            'summary.json',
+            Stream.value(
+              json.encode(
+                Summary(
+                  createdAt: clock.now().toUtc(),
+                  runtimeInfo: PanaRuntimeInfo(
+                    panaVersion: '0.0.0',
+                    sdkVersion: '0.0.0',
+                  ),
+                  allDependencies: ['neon'],
+                ),
+              ),
+            ).transform(utf8.fuse(gzip).encoder),
+          );
+        });
+        await upload(
+          client,
+          uploadInfo.blob,
+          () => Stream.value(output.blob),
+          output.blob.length,
+          filename: uploadInfo.blobId,
+        );
+        await upload(
+          client,
+          uploadInfo.index,
+          () => Stream.value(output.index.asBytes()),
+          output.index.asBytes().length,
+          filename: 'blob.index',
+          contentType: 'application/json',
+        );
+      } finally {
+        client.close();
+      }
+
+      shelf.Request finishedRequest(String package, {String? token}) {
+        return shelf.Request(
+          'POST',
+          Uri.parse('https://pub.dev/api/tasks/$package/1.0.0/finished'),
+          headers: {if (token != null) 'authorization': 'Bearer $token'},
+        );
+      }
+
+      // Missing, invalid, and unknown-package callbacks fail before touching
+      // the storage bucket.
+      final failingBucket = _FailingBucket();
+      final guardedBackend = TaskBackend(primaryDatabase, failingBucket);
+      await expectLater(
+        guardedBackend.handleUploadFinished(
+          finishedRequest('oxygen'),
+          'oxygen',
+          '1.0.0',
+        ),
+        throwsA(isA<AuthenticationException>()),
+      );
+      await expectLater(
+        guardedBackend.handleUploadFinished(
+          finishedRequest('oxygen', token: 'invalid-token'),
+          'oxygen',
+          '1.0.0',
+        ),
+        throwsA(isA<TaskAbortedException>()),
+      );
+      await expectLater(
+        guardedBackend.handleUploadFinished(
+          finishedRequest('nonexistent', token: 'invalid-token'),
+          'nonexistent',
+          '1.0.0',
+        ),
+        throwsA(isA<NotFoundException>()),
+      );
+      expect(failingBucket.calls, 0);
+
+      // An invalid token through the API does not insert task dependencies.
+      final badApi = createPubApiClient(authToken: 'invalid-token');
+      await expectApiException(
+        badApi.taskUploadFinished('oxygen', '1.0.0'),
+        status: 400,
+        code: 'TaskAborted',
+      );
+      expect(
+        await primaryDatabase.withRetry((db) => db.taskDependencies.fetch()),
+        isEmpty,
+      );
+
+      // The valid token completes the task and records the dependency.
+      await api.taskUploadFinished('oxygen', '1.0.0');
+      final dependencies = await primaryDatabase.withRetry(
+        (db) => db.taskDependencies.fetch(),
+      );
+      expect(dependencies.map((d) => d.dependency).toList(), ['neon']);
+
+      // Replaying the consumed token fails before touching the bucket.
+      await expectLater(
+        guardedBackend.handleUploadFinished(
+          finishedRequest('oxygen', token: versionPayload.token),
+          'oxygen',
+          '1.0.0',
+        ),
+        throwsA(isA<TaskAbortedException>()),
+      );
+      expect(failingBucket.calls, 0);
+
+      cloud.fakeTerminateInstance(instance.instanceName);
+    },
   );
 
   testWithProfile(
@@ -1048,3 +1187,13 @@ Future<void> upload(
 }
 
 bool _isNotAborted() => false;
+
+final class _FailingBucket implements Bucket {
+  int calls = 0;
+
+  @override
+  Object? noSuchMethod(Invocation invocation) {
+    calls++;
+    throw StateError('Unexpected bucket access: ${invocation.memberName}');
+  }
+}
