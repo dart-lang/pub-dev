@@ -26,6 +26,10 @@ const int maxPageLinks = 10;
 /// The maximum length of the search query's text phrase that we'll try to serve.
 const _maxQueryLength = 256;
 
+/// The maximum length of the raw search query string, including filter
+/// predicates.
+const _maxRawQueryLength = 1024;
+
 /// Statistics about the index content.
 class IndexInfo {
   final bool isReady;
@@ -230,6 +234,10 @@ class ServiceSearchQuery {
 
   /// Returns the validity status of the query.
   QueryValidity evaluateValidity() {
+    if ((query?.length ?? 0) > _maxRawQueryLength) {
+      return QueryValidity.reject(rejectReason: 'Query too long.');
+    }
+
     // Block search on unreasonably long search queries (when the free-form
     // text part is longer than one would enter via the search input field).
     final queryLength = parsedQuery.text?.length ?? 0;

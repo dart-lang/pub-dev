@@ -22,8 +22,10 @@ final RegExp _allDependencyRegExp = RegExp(
 );
 final _sortRegExp = RegExp('sort:([a-z]+)');
 final _updatedRegExp = RegExp('updated:([0-9][0-9a-z]*)');
+// Require a boundary before the tag so long tokens without a colon are scanned
+// once instead of retried from every character.
 final _tagRegExp = RegExp(
-  r'([\+|\-]?[a-z0-9\-]+:[a-z0-9\-_\.]+)',
+  r'(?<![a-z0-9\-])([+\-]?[a-z0-9\-]+:[a-z0-9\-_.]+)',
   caseSensitive: false,
 );
 

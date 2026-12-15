@@ -232,6 +232,35 @@ void main() {
         'publisher:example.com',
       ]);
     });
+
+    test('tag boundaries', () {
+      final plus = SearchForm(query: '+sdk:dart').parsedQuery;
+      expect(plus.text, isNull);
+      expect(plus.tagsPredicate.toQueryParameters(), ['sdk:dart']);
+
+      final parens = SearchForm(query: '(sdk:dart)').parsedQuery;
+      expect(parens.text, '( )');
+      expect(parens.tagsPredicate.toQueryParameters(), ['sdk:dart']);
+
+      for (final input in ['foo-sdk:dart', 'this:foo', 'foo:sdk:dart']) {
+        final parsed = SearchForm(query: input).parsedQuery;
+        expect(parsed.text, input);
+        expect(parsed.tagsPredicate.isEmpty, isTrue);
+      }
+    });
+
+    test('long token without colon parses in linear time', () {
+      for (final input in ['a' * 50000, 'A' * 50000, 'a-' * 25000]) {
+        final parsed = SearchForm(query: input).parsedQuery;
+        expect(parsed.text, input);
+        expect(parsed.tagsPredicate.isEmpty, isTrue);
+      }
+
+      final long = 'a' * 50000;
+      final withTag = SearchForm(query: '$long sdk:dart').parsedQuery;
+      expect(withTag.text, long);
+      expect(withTag.tagsPredicate.toQueryParameters(), ['sdk:dart']);
+    }, timeout: Timeout(Duration(seconds: 5)));
   });
 
   group('Search URLs', () {
