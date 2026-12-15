@@ -81,4 +81,16 @@ void main() {
       );
     });
   });
+
+  group('evaluateValidity', () {
+    test('enforces raw query length limit', () {
+      final atLimit = ServiceSearchQuery.parse(query: 'sdk:${'a' * 1020}');
+      expect(atLimit.query, hasLength(1024));
+      expect(atLimit.evaluateValidity().isRejected, isFalse);
+
+      final overLimit = ServiceSearchQuery.parse(query: 'sdk:${'a' * 1021}');
+      expect(overLimit.query, hasLength(1025));
+      expect(overLimit.evaluateValidity().rejectReason, 'Query too long.');
+    });
+  });
 }

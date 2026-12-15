@@ -108,6 +108,31 @@ void main() {
           );
         },
       );
+
+      testWithProfile(
+        'rejects overly long queries',
+        fn: () async {
+          final longText = 'a' * 257;
+          await expectJsonResponse(
+            await issueGet('/search?q=$longText'),
+            status: 400,
+            body: {'error': 'Search query rejected. Query too long.'},
+          );
+          await expectJsonResponse(
+            await issuePost('/search', body: {'query': longText}),
+            status: 400,
+            body: {'error': 'Search query rejected. Query too long.'},
+          );
+          await expectJsonResponse(
+            await issuePost(
+              '/search',
+              body: {'query': ('sdk:dart ' * 120).trim()},
+            ),
+            status: 400,
+            body: {'error': 'Search query rejected. Query too long.'},
+          );
+        },
+      );
     });
   });
 

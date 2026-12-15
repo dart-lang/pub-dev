@@ -65,6 +65,12 @@ Future<shelf.Response> _searchHandler(shelf.Request request) async {
       : ServiceSearchQuery(
           SearchRequestData.fromServiceUrl(request.requestedUri),
         );
+  final validity = query.evaluateValidity();
+  if (validity.isRejected) {
+    return jsonResponse({
+      'error': 'Search query rejected. ${validity.rejectReason}',
+    }, status: 400);
+  }
   final result = await searchIndex.search(query);
   final Duration elapsed = sw.elapsed;
   if (elapsed > _slowSearchThreshold) {
