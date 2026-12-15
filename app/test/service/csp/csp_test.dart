@@ -15,6 +15,13 @@ void main() {
     expect(csp, contains("frame-ancestors 'none'"));
     expect(csp, contains("base-uri 'self'"));
     expect(csp, contains("form-action 'self'"));
+    final directives = csp.split('; ');
+    expect(
+      directives,
+      contains(
+        "script-src 'self' https://tagmanager.google.com https://www.googletagmanager.com/ https://www.google-analytics.com/ https://apis.google.com/ https://www.gstatic.com/glue/cookienotificationbar/cookienotificationbar.min.js https://www.gstatic.com/feedback/js/help/prod/service/lazy.min.js https://www.gstatic.com/uservoice/surveys/resources/",
+      ),
+    );
     expect(
       csp,
       contains(

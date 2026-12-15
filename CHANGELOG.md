@@ -5,6 +5,7 @@ AppEngine version, listed here to ease deployment and troubleshooting.
  * Bump runtimeVersion to `2026.12.15`.
  * Upgrade dependencies (inc. `postgres`).
  * Note: deleting remaining Datastore entities.
+ * Narrow CSP `script-src`: remove unused origins and restrict `www.gstatic.com` to the cookie bar and survey scripts.
 
 ## `20261214t141600-all`
  * Bump runtimeVersion to `2026.12.14`.
