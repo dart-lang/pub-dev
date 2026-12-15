@@ -101,9 +101,9 @@ List<NeatPeriodicTaskScheduler> createPeriodicTaskSchedulers({
       task: () async => await consentBackend.deleteObsoleteConsents(),
     ),
 
-    // Deletes expired package deletion requests.
+    // Deletes expired support requests.
     _daily(
-      name: 'delete-expired-package-deletion-requests',
+      name: 'delete-expired-support-requests',
       isRuntimeVersioned: false,
       task: () async =>
           await packageDeletionRequestBackend.deleteExpiredRequests(),

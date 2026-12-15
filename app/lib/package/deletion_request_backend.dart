@@ -28,8 +28,8 @@ import 'backend.dart';
 
 final _logger = Logger('pub.package.deletion_request');
 
-/// Retention period for [PackageDeletionRequest] rows, matching the default
-/// audit log retention window.
+/// Retention period for package-deletion [SupportRequest] rows, matching the
+/// default audit log retention window.
 const packageDeletionRequestTtl = Duration(days: 61);
 
 /// Standard policy window for accidental-publication unpublishing requests.
@@ -49,22 +49,92 @@ const minDeletionReasonLength = 20;
 /// Maximum trimmed length of the mandatory deletion-request reason.
 const maxDeletionReasonLength = 4096;
 
-/// Lifecycle status values for [PackageDeletionRequest].
-abstract final class PackageDeletionRequestStatus {
-  /// Awaiting review by `support@pub.dev`.
-  static const pending = 'pending';
+const _packageSubjectPrefix = 'package:';
 
-  /// Approved and applied by a site administrator.
-  static const fulfilled = 'fulfilled';
+/// Structured `data_json` payload for a [SupportRequest] with kind
+/// [SupportRequestKind.packageDeletion].
+final class PackageDeletionRequestData {
+  /// Canonical versions to delete, or `null` when requesting deletion of the
+  /// entire package.
+  final List<String>? versions;
 
-  /// Declined by a site administrator.
-  static const rejected = 'rejected';
+  /// All visible version strings when the request was submitted.
+  final List<String> snapshotVersions;
 
-  /// Cancelled by a package administrator before fulfillment.
-  static const withdrawn = 'withdrawn';
+  /// One of [api.PackageDeletionReasonCategory.values].
+  final String reasonCategory;
 
-  /// All supported status values.
-  static const values = <String>[pending, fulfilled, rejected, withdrawn];
+  PackageDeletionRequestData({
+    required List<String>? versions,
+    required List<String> snapshotVersions,
+    required this.reasonCategory,
+  }) : versions = versions == null ? null : List<String>.unmodifiable(versions),
+       snapshotVersions = List<String>.unmodifiable(snapshotVersions);
+
+  /// Whether this request targets the entire package rather than specific
+  /// versions.
+  bool get isWholePackage => versions == null;
+
+  /// Decodes a payload from a [SupportRequest.dataJson] value.
+  ///
+  /// Throws a [FormatException] if [value] is not a valid deletion-request
+  /// payload, including a missing or inconsistent `scope` field.
+  factory PackageDeletionRequestData.fromJson(Object? value) {
+    if (value is! Map) {
+      throw const FormatException(
+        'Expected a JSON object for package deletion request data.',
+      );
+    }
+    final scope = value['scope'];
+    final rawVersions = value['versions'];
+    final rawSnapshot = value['snapshotVersions'];
+    final reasonCategory = value['reasonCategory'];
+    if (rawSnapshot is! List ||
+        rawSnapshot.any((e) => e is! String) ||
+        reasonCategory is! String) {
+      throw const FormatException(
+        'Invalid package deletion request payload fields.',
+      );
+    }
+    final List<String>? versions;
+    switch (scope) {
+      case api.PackageDeletionScope.package:
+        if (rawVersions != null) {
+          throw const FormatException(
+            'Whole-package deletion request must not specify versions.',
+          );
+        }
+        versions = null;
+      case api.PackageDeletionScope.versions:
+        if (rawVersions is! List ||
+            rawVersions.isEmpty ||
+            rawVersions.any((e) => e is! String)) {
+          throw const FormatException(
+            'Version-scoped deletion request must specify non-empty versions.',
+          );
+        }
+        versions = rawVersions.cast<String>();
+      default:
+        throw FormatException(
+          'Unknown package deletion request scope: "$scope".',
+        );
+    }
+    return PackageDeletionRequestData(
+      versions: versions,
+      snapshotVersions: rawSnapshot.cast<String>(),
+      reasonCategory: reasonCategory,
+    );
+  }
+
+  /// Encodes this payload for storage in [SupportRequest.dataJson].
+  Map<String, Object?> toJson() => {
+    'scope': isWholePackage
+        ? api.PackageDeletionScope.package
+        : api.PackageDeletionScope.versions,
+    if (versions != null) 'versions': List<String>.of(versions!),
+    'snapshotVersions': List<String>.of(snapshotVersions),
+    'reasonCategory': reasonCategory,
+  };
 }
 
 /// Summary of a visible package version shown in the admin-page deletion form.
@@ -88,14 +158,18 @@ final class PackageDeletionVersionOption {
 /// Pending deletion request paired with the requester's display email for
 /// rendering on the package admin page.
 final class PendingPackageDeletionRequestView {
-  /// The pending request row.
-  final PackageDeletionRequest request;
+  /// The pending support-request row.
+  final SupportRequest request;
+
+  /// The decoded deletion-request payload.
+  final PackageDeletionRequestData data;
 
   /// The requester's email address, or `null` if unavailable.
   final String? requestedByEmail;
 
   PendingPackageDeletionRequestView({
     required this.request,
+    required this.data,
     required this.requestedByEmail,
   });
 }
@@ -204,11 +278,13 @@ final class PackageDeletionRequestBackend {
       }
 
       final now = clock.now().toUtc();
-      final existing = await db.packageDeletionRequests
+      final subject = _packageSubject(packageName);
+      final existing = await db.supportRequests
           .where(
             (r) =>
-                r.package.equalsValue(packageName) &
-                r.status.equalsValue(PackageDeletionRequestStatus.pending) &
+                r.subject.equalsValue(subject) &
+                r.kind.equalsValue(SupportRequestKind.packageDeletion) &
+                r.status.equalsValue(SupportRequestStatus.pending) &
                 (r.expiresAt > now.asExpr),
           )
           .limit(1)
@@ -261,17 +337,19 @@ final class PackageDeletionRequestBackend {
         reasonCategory: body.reasonCategory,
       );
 
-      await db.packageDeletionRequests
+      final data = PackageDeletionRequestData(
+        versions: canonicalRequestedVersions,
+        snapshotVersions: snapshotVersions,
+        reasonCategory: body.reasonCategory,
+      );
+      await db.supportRequests
           .insertValue(
             id: requestId,
-            package: packageName,
+            kind: SupportRequestKind.packageDeletion,
+            subject: subject,
             requestedByUserId: user.userId,
-            versionsJson: canonicalRequestedVersions == null
-                ? null
-                : JsonValue(canonicalRequestedVersions),
-            snapshotVersionsJson: JsonValue(snapshotVersions),
-            reasonCategory: body.reasonCategory,
-            status: PackageDeletionRequestStatus.pending,
+            dataJson: JsonValue(data.toJson()),
+            status: SupportRequestStatus.pending,
             createdAt: now,
             resolvedAt: null,
             resolvedBy: null,
@@ -280,9 +358,10 @@ final class PackageDeletionRequestBackend {
           .execute();
       await auditBackend.upsertIntoSql(db, auditEntry);
 
-      final row = (await db.packageDeletionRequests.byKey(requestId).fetch())!;
+      final row = (await db.supportRequests.byKey(requestId).fetch())!;
       return (
         request: row,
+        data: data,
         package: pkg,
         visibleByVersion: visibleByVersion,
         auditRecordId: auditEntry.id!,
@@ -290,10 +369,11 @@ final class PackageDeletionRequestBackend {
     });
 
     final req = created.request;
+    final data = created.data;
     final pkg = created.package;
     final categoryLabel =
-        api.PackageDeletionReasonCategory.labels[req.reasonCategory] ??
-        req.reasonCategory;
+        api.PackageDeletionReasonCategory.labels[data.reasonCategory] ??
+        data.reasonCategory;
     try {
       final otherAdminEmails = await _listOtherAdminEmails(
         pkg.name,
@@ -306,6 +386,7 @@ final class PackageDeletionRequestBackend {
       );
       final supportBody = _buildSupportEmailBody(
         request: req,
+        data: data,
         package: pkg,
         requesterEmail: userEmail,
         categoryLabel: categoryLabel,
@@ -337,7 +418,7 @@ final class PackageDeletionRequestBackend {
       rethrow;
     }
 
-    return _toApiInfo(req);
+    return _toApiInfo(req, pkg.name, data);
   }
 
   /// Withdraws a pending deletion request [requestId] for [packageName] on
@@ -370,11 +451,14 @@ final class PackageDeletionRequestBackend {
           throw AuthorizationException.userIsNotAdminForPackage(packageName);
         }
 
-        final req = await db.packageDeletionRequests.byKey(requestId).fetch();
-        if (req == null || req.package != packageName) {
+        final req = await db.supportRequests.byKey(requestId).fetch();
+        if (req == null ||
+            req.kind != SupportRequestKind.packageDeletion ||
+            req.subject != _packageSubject(packageName)) {
           throw NotFoundException.resource('deletion request "$requestId"');
         }
-        if (req.status != PackageDeletionRequestStatus.pending) {
+        final data = _decodeDeletionData(req);
+        if (req.status != SupportRequestStatus.pending) {
           throw ConflictException.deletionRequestConflict(
             'Deletion request "$requestId" is not pending '
             '(status: ${req.status}).',
@@ -387,11 +471,11 @@ final class PackageDeletionRequestBackend {
           );
         }
 
-        await db.packageDeletionRequests
+        await db.supportRequests
             .byKey(requestId)
             .update(
               (_, set) => set(
-                status: PackageDeletionRequestStatus.withdrawn.asExpr,
+                status: SupportRequestStatus.withdrawn.asExpr,
                 resolvedAt: now.asExpr,
                 resolvedBy: user.userId.asExpr,
               ),
@@ -407,23 +491,25 @@ final class PackageDeletionRequestBackend {
             package: packageName,
             publisherId: pkg.publisherId,
             requestId: requestId,
-            versions: req.versions,
+            versions: data.versions,
           ),
         );
 
         return (
-          request: (await db.packageDeletionRequests.byKey(requestId).fetch())!,
+          request: (await db.supportRequests.byKey(requestId).fetch())!,
+          data: data,
           publisherId: pkg.publisherId,
         );
       },
     );
 
     final updated = outcome.request;
+    final data = outcome.data;
     final userEmail = user.email;
     if (userEmail != null && isValidEmail(userEmail)) {
       try {
         final otherAdminEmails = await _listOtherAdminEmails(
-          updated.package,
+          packageName,
           outcome.publisherId,
           excludeEmail: userEmail,
         );
@@ -431,8 +517,8 @@ final class PackageDeletionRequestBackend {
           createPackageDeletionRequestWithdrawnEmail(
             messageId: createUuid(),
             requestId: updated.id,
-            packageName: updated.package,
-            versions: updated.versions,
+            packageName: packageName,
+            versions: data.versions,
             withdrawnByEmail: userEmail,
             ccRecipients: [
               EmailAddress(userEmail),
@@ -443,14 +529,14 @@ final class PackageDeletionRequestBackend {
       } catch (e, st) {
         _logger.warning(
           'Failed to send withdrawal email for deletion request '
-          '${updated.id} (${updated.package}).',
+          '${updated.id} ($packageName).',
           e,
           st,
         );
       }
     }
 
-    return _toApiInfo(updated);
+    return _toApiInfo(updated, packageName, data);
   }
 
   /// Looks up the active (non-expired) pending deletion request for
@@ -460,11 +546,12 @@ final class PackageDeletionRequestBackend {
   ) async {
     final now = clock.now().toUtc();
     final rows = await primaryDatabase.withRetry(
-      (db) => db.packageDeletionRequests
+      (db) => db.supportRequests
           .where(
             (r) =>
-                r.package.equalsValue(packageName) &
-                r.status.equalsValue(PackageDeletionRequestStatus.pending) &
+                r.subject.equalsValue(_packageSubject(packageName)) &
+                r.kind.equalsValue(SupportRequestKind.packageDeletion) &
+                r.status.equalsValue(SupportRequestStatus.pending) &
                 (r.expiresAt > now.asExpr),
           )
           .orderBy((r) => [(r.createdAt, Order.descending)])
@@ -473,11 +560,13 @@ final class PackageDeletionRequestBackend {
     );
     if (rows.isEmpty) return null;
     final req = rows.single;
+    final data = _decodeDeletionData(req);
     final requester = await accountBackend.lookupUserById(
       req.requestedByUserId,
     );
     return PendingPackageDeletionRequestView(
       request: req,
+      data: data,
       requestedByEmail: requester == null || requester.isDeleted
           ? null
           : requester.email,
@@ -535,17 +624,21 @@ final class PackageDeletionRequestBackend {
       InvalidInputException.checkAnyOf(
         status,
         'status',
-        PackageDeletionRequestStatus.values,
+        SupportRequestStatus.values,
       );
     }
     final now = clock.now().toUtc();
     final rows = await primaryDatabase.withRetry((db) {
-      var query = db.packageDeletionRequests.where((r) => true.asExpr);
+      var query = db.supportRequests.where(
+        (r) => r.kind.equalsValue(SupportRequestKind.packageDeletion),
+      );
       if (status != null) {
         query = query.where((r) => r.status.equalsValue(status));
       }
       if (package != null) {
-        query = query.where((r) => r.package.equalsValue(package));
+        query = query.where(
+          (r) => r.subject.equalsValue(_packageSubject(package)),
+        );
       }
       if (!includeExpired) {
         query = query.where((r) => r.expiresAt > now.asExpr);
@@ -565,6 +658,8 @@ final class PackageDeletionRequestBackend {
       for (final r in rows)
         _toDebugMap(
           r,
+          packageName: _packageNameOf(r),
+          data: _decodeDeletionData(r),
           now: now,
           requestedByEmail: emailByUserId[r.requestedByUserId],
         ),
@@ -578,18 +673,20 @@ final class PackageDeletionRequestBackend {
   Future<Map<String, Object?>> getRequestInfo(String requestId) async {
     final now = clock.now().toUtc();
     final req = await primaryDatabase.withRetry(
-      (db) => db.packageDeletionRequests.byKey(requestId).fetch(),
+      (db) => db.supportRequests.byKey(requestId).fetch(),
     );
-    if (req == null) {
+    if (req == null || req.kind != SupportRequestKind.packageDeletion) {
       throw NotFoundException.resource('deletion request "$requestId"');
     }
+    final packageName = _packageNameOf(req);
+    final data = _decodeDeletionData(req);
 
     final requester = await accountBackend.lookupUserById(
       req.requestedByUserId,
     );
     final requesterIsActive =
         requester != null && !requester.isDeleted && !requester.isModerated;
-    final pkg = await packageBackend.lookupPackageRow(req.package);
+    final pkg = await packageBackend.lookupPackageRow(packageName);
     final requesterIsAdmin =
         requesterIsActive &&
         pkg != null &&
@@ -597,20 +694,20 @@ final class PackageDeletionRequestBackend {
 
     final allVersions = pkg == null
         ? const <PackageVersionRow>[]
-        : await packageBackend.versionsOfPackage(req.package);
+        : await packageBackend.versionsOfPackage(packageName);
     final versionByName = {for (final v in allVersions) v.version: v};
     final visibleSet = {
       for (final v in allVersions)
         if (v.isVisible) v.version,
     };
-    final snapshotSet = req.snapshotVersions.toSet();
+    final snapshotSet = data.snapshotVersions.toSet();
     final addedVersions = visibleSet.difference(snapshotSet).toList()
       ..sort(_compareVersions);
     final removedVersions = snapshotSet.difference(visibleSet).toList()
       ..sort(_compareVersions);
 
     final blockingReasons = <String>[];
-    if (req.status != PackageDeletionRequestStatus.pending) {
+    if (req.status != SupportRequestStatus.pending) {
       blockingReasons.add('Request status is "${req.status}", not "pending".');
     }
     if (req.isExpiredAt(now)) {
@@ -622,16 +719,16 @@ final class PackageDeletionRequestBackend {
       );
     }
     if (pkg == null) {
-      blockingReasons.add('Package "${req.package}" does not exist.');
+      blockingReasons.add('Package "$packageName" does not exist.');
     } else if (pkg.isNotVisible) {
-      blockingReasons.add('Package "${req.package}" is not visible.');
+      blockingReasons.add('Package "$packageName" is not visible.');
     } else if (!requesterIsAdmin) {
       blockingReasons.add(
-        'Requester is no longer an administrator of "${req.package}".',
+        'Requester is no longer an administrator of "$packageName".',
       );
     }
 
-    final requestedVersions = req.versions;
+    final requestedVersions = data.versions;
     if (pkg != null && pkg.isVisible) {
       if (requestedVersions == null) {
         if (addedVersions.isNotEmpty) {
@@ -661,6 +758,8 @@ final class PackageDeletionRequestBackend {
     return {
       'request': _toDebugMap(
         req,
+        packageName: packageName,
+        data: data,
         now: now,
         requestedByEmail: requester == null || requester.isDeleted
             ? null
@@ -731,13 +830,15 @@ final class PackageDeletionRequestBackend {
       db,
     ) async {
       final now = clock.now().toUtc();
-      final req = await db.packageDeletionRequests.byKey(requestId).fetch();
-      if (req == null) {
+      final req = await db.supportRequests.byKey(requestId).fetch();
+      if (req == null || req.kind != SupportRequestKind.packageDeletion) {
         throw NotFoundException.resource('deletion request "$requestId"');
       }
-      final requestedVersions = req.versions;
+      final packageName = _packageNameOf(req);
+      final data = _decodeDeletionData(req);
+      final requestedVersions = data.versions;
 
-      if (req.status != PackageDeletionRequestStatus.pending) {
+      if (req.status != SupportRequestStatus.pending) {
         throw ConflictException.deletionRequestConflict(
           'Deletion request "$requestId" is not pending '
           '(status: ${req.status}).',
@@ -757,13 +858,13 @@ final class PackageDeletionRequestBackend {
         );
       }
 
-      final pkg = await db.packages.byKey(req.package).fetch();
+      final pkg = await db.packages.byKey(packageName).fetch();
       if (pkg == null) {
-        throw NotFoundException.resource('package "${req.package}"');
+        throw NotFoundException.resource('package "$packageName"');
       }
       if (pkg.isNotVisible) {
         throw ConflictException.deletionRequestConflict(
-          'Package "${req.package}" is already hidden (moderated or deleted).',
+          'Package "$packageName" is already hidden (moderated or deleted).',
         );
       }
       if (!await packageBackend.isPackageRowAdmin(
@@ -772,7 +873,7 @@ final class PackageDeletionRequestBackend {
         db: db,
       )) {
         throw ConflictException.deletionRequestConflict(
-          'Requester is no longer an administrator of package "${req.package}".',
+          'Requester is no longer an administrator of package "$packageName".',
         );
       }
 
@@ -780,7 +881,7 @@ final class PackageDeletionRequestBackend {
           (await db.packageVersions
                   .where(
                     (v) =>
-                        v.package.equalsValue(req.package) &
+                        v.package.equalsValue(packageName) &
                         v.isModerated.not() &
                         v.isAdminDeleted.not(),
                   )
@@ -791,12 +892,12 @@ final class PackageDeletionRequestBackend {
       if (requestedVersions == null) {
         final added =
             visibleVersionNames
-                .difference(req.snapshotVersions.toSet())
+                .difference(data.snapshotVersions.toSet())
                 .toList()
               ..sort(_compareVersions);
         if (added.isNotEmpty) {
           throw ConflictException.deletionRequestConflict(
-            'New visible versions were added to "${req.package}" after '
+            'New visible versions were added to "$packageName" after '
             'request "$requestId" was submitted: ${added.join(', ')}. '
             'Ask the administrator to submit a new request, or use '
             '`package-delete` directly if deleting them is intentional.',
@@ -809,19 +910,19 @@ final class PackageDeletionRequestBackend {
             .toList();
         if (unavailable.isNotEmpty) {
           throw ConflictException.deletionRequestConflict(
-            'Requested versions of "${req.package}" are missing or already '
+            'Requested versions of "$packageName" are missing or already '
             'hidden: ${unavailable.join(', ')}.',
           );
         }
         if (visibleVersionNames.difference(requestedVersions.toSet()).isEmpty) {
           throw ConflictException.deletionRequestConflict(
-            'Deleting the requested versions of "${req.package}" would leave '
+            'Deleting the requested versions of "$packageName" would leave '
             'no visible versions. Delete the entire package instead.',
           );
         }
         for (final version in requestedVersions) {
           await db.packageVersions
-              .byKey(req.package, version)
+              .byKey(packageName, version)
               .update(
                 (_, set) => set(
                   isAdminDeleted: true.asExpr,
@@ -832,18 +933,18 @@ final class PackageDeletionRequestBackend {
         }
         await packageBackend.refreshLatestVersions(
           db,
-          req.package,
+          packageName,
           dartSdkVersion: currentDartSdk.semanticVersion,
           flutterSdkVersion: currentFlutterSdk.semanticVersion,
           force: true,
         );
       }
 
-      await db.packageDeletionRequests
+      await db.supportRequests
           .byKey(requestId)
           .update(
             (_, set) => set(
-              status: PackageDeletionRequestStatus.fulfilled.asExpr,
+              status: SupportRequestStatus.fulfilled.asExpr,
               resolvedAt: now.asExpr,
               resolvedBy: admin.agentId.asExpr,
             ),
@@ -855,18 +956,18 @@ final class PackageDeletionRequestBackend {
         await AuditLogEntry.packageDeletionRequestFulfilled(
           agent: admin,
           requestedByUserId: req.requestedByUserId,
-          package: req.package,
+          package: packageName,
           publisherId: pkg.publisherId,
           requestId: requestId,
           versions: requestedVersions,
         ),
       );
 
-      final updatedReq = (await db.packageDeletionRequests
-          .byKey(requestId)
-          .fetch())!;
+      final updatedReq = (await db.supportRequests.byKey(requestId).fetch())!;
       return (
         request: updatedReq,
+        packageName: packageName,
+        data: data,
         previousLatestVersion: pkg.latestVersion,
         requesterEmail: requester.email,
         now: now,
@@ -874,32 +975,36 @@ final class PackageDeletionRequestBackend {
     });
 
     final req = outcome.request;
+    final packageName = outcome.packageName;
+    final data = outcome.data;
     await triggerPackagePostUpdates(
-      req.package,
+      packageName,
       exportForceDelete: true,
     ).future;
-    final deletedVersions = req.versions;
+    final deletedVersions = data.versions;
     if (deletedVersions == null) {
       await purgeScorecardData(
-        req.package,
+        packageName,
         outcome.previousLatestVersion,
         isLatest: true,
       );
     } else {
       for (final version in deletedVersions) {
-        await purgeScorecardData(req.package, version, isLatest: true);
+        await purgeScorecardData(packageName, version, isLatest: true);
       }
     }
 
     return {
       'request': _toDebugMap(
         req,
+        packageName: packageName,
+        data: data,
         now: outcome.now,
         requestedByEmail: outcome.requesterEmail,
       ),
       'deleted': {
-        'package': req.package,
-        'scope': req.isWholePackage
+        'package': packageName,
+        'scope': data.isWholePackage
             ? api.PackageDeletionScope.package
             : api.PackageDeletionScope.versions,
         if (deletedVersions != null) 'versions': deletedVersions,
@@ -922,25 +1027,27 @@ final class PackageDeletionRequestBackend {
       serializable: true,
       (db) async {
         final now = clock.now().toUtc();
-        final req = await db.packageDeletionRequests.byKey(requestId).fetch();
-        if (req == null) {
+        final req = await db.supportRequests.byKey(requestId).fetch();
+        if (req == null || req.kind != SupportRequestKind.packageDeletion) {
           throw NotFoundException.resource('deletion request "$requestId"');
         }
-        if (req.status != PackageDeletionRequestStatus.pending) {
+        final packageName = _packageNameOf(req);
+        final data = _decodeDeletionData(req);
+        if (req.status != SupportRequestStatus.pending) {
           throw ConflictException.deletionRequestConflict(
             'Deletion request "$requestId" is not pending '
             '(status: ${req.status}).',
           );
         }
 
-        final pkg = await db.packages.byKey(req.package).fetch();
+        final pkg = await db.packages.byKey(packageName).fetch();
         final requester = await db.users.byKey(req.requestedByUserId).fetch();
 
-        await db.packageDeletionRequests
+        await db.supportRequests
             .byKey(requestId)
             .update(
               (_, set) => set(
-                status: PackageDeletionRequestStatus.rejected.asExpr,
+                status: SupportRequestStatus.rejected.asExpr,
                 resolvedAt: now.asExpr,
                 resolvedBy: admin.agentId.asExpr,
               ),
@@ -952,18 +1059,18 @@ final class PackageDeletionRequestBackend {
           await AuditLogEntry.packageDeletionRequestRejected(
             agent: admin,
             requestedByUserId: req.requestedByUserId,
-            package: req.package,
+            package: packageName,
             publisherId: pkg?.publisherId,
             requestId: requestId,
-            versions: req.versions,
+            versions: data.versions,
           ),
         );
 
-        final updatedReq = (await db.packageDeletionRequests
-            .byKey(requestId)
-            .fetch())!;
+        final updatedReq = (await db.supportRequests.byKey(requestId).fetch())!;
         return (
           request: updatedReq,
+          packageName: packageName,
+          data: data,
           requesterEmail: requester == null || requester.isDeleted
               ? null
               : requester.email,
@@ -975,18 +1082,20 @@ final class PackageDeletionRequestBackend {
     return {
       'request': _toDebugMap(
         outcome.request,
+        packageName: outcome.packageName,
+        data: outcome.data,
         now: outcome.now,
         requestedByEmail: outcome.requesterEmail,
       ),
     };
   }
 
-  /// Deletes expired [PackageDeletionRequest] rows and returns the count
-  /// deleted.
+  /// Deletes expired [SupportRequest] rows across all kinds and returns the
+  /// count deleted.
   Future<int> deleteExpiredRequests() async {
     final now = clock.now().toUtc();
     final deleted = await primaryDatabase.withRetry(
-      (db) => db.packageDeletionRequests
+      (db) => db.supportRequests
           .where((r) => r.expiresAt <= now.asExpr)
           .delete()
           .returnDeleted()
@@ -995,29 +1104,30 @@ final class PackageDeletionRequestBackend {
     return deleted.length;
   }
 
-  /// Replaces references to [fromUserId] with [toUserId] during user merging.
+  /// Replaces references to [fromUserId] with [toUserId] across all
+  /// [SupportRequest] kinds during user merging.
   Future<void> replaceUserId(String fromUserId, String toUserId) async {
     await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-      await db.packageDeletionRequests
+      await db.supportRequests
           .where((r) => r.requestedByUserId.equalsValue(fromUserId))
           .update((_, set) => set(requestedByUserId: toUserId.asExpr))
           .execute();
-      await db.packageDeletionRequests
+      await db.supportRequests
           .where((r) => r.resolvedBy.equalsValue(fromUserId))
           .update((_, set) => set(resolvedBy: toUserId.asExpr))
           .execute();
     });
   }
 
-  /// Removes deletion requests submitted by [userId] and clears [userId] from
-  /// `resolvedBy` on other requests during user deletion.
+  /// Removes [SupportRequest] rows submitted by [userId] and clears [userId]
+  /// from `resolvedBy` on other rows across all kinds during user deletion.
   Future<void> removeUser(String userId) async {
     await primaryDatabase.transactWithRetry(serializable: true, (db) async {
-      await db.packageDeletionRequests
+      await db.supportRequests
           .where((r) => r.requestedByUserId.equalsValue(userId))
           .delete()
           .execute();
-      await db.packageDeletionRequests
+      await db.supportRequests
           .where((r) => r.resolvedBy.equalsValue(userId))
           .update((_, set) => set(resolvedBy: (null as String?).asExpr))
           .execute();
@@ -1030,11 +1140,12 @@ final class PackageDeletionRequestBackend {
   ) async {
     try {
       await primaryDatabase.transactWithRetry((db) async {
-        final deleted = await db.packageDeletionRequests
+        final deleted = await db.supportRequests
             .where(
               (r) =>
                   r.id.equalsValue(requestId) &
-                  r.status.equalsValue(PackageDeletionRequestStatus.pending),
+                  r.kind.equalsValue(SupportRequestKind.packageDeletion) &
+                  r.status.equalsValue(SupportRequestStatus.pending),
             )
             .delete()
             .returnDeleted()
@@ -1050,6 +1161,32 @@ final class PackageDeletionRequestBackend {
         st,
       );
     }
+  }
+}
+
+String _packageSubject(String packageName) =>
+    '$_packageSubjectPrefix$packageName';
+
+String _packageNameOf(SupportRequest row) {
+  if (!row.subject.startsWith(_packageSubjectPrefix) ||
+      row.subject.length == _packageSubjectPrefix.length) {
+    throw StateError(
+      'Expected package subject for deletion request "${row.id}", '
+      'got "${row.subject}".',
+    );
+  }
+  return row.subject.substring(_packageSubjectPrefix.length);
+}
+
+PackageDeletionRequestData _decodeDeletionData(SupportRequest row) {
+  try {
+    return PackageDeletionRequestData.fromJson(row.dataJson.value);
+  } on FormatException catch (e) {
+    // Throw StateError so transactWithRetry unwraps the broken-row invariant
+    // immediately instead of retrying a TransactionAbortedException.
+    throw StateError(
+      'Invalid payload for deletion request "${row.id}": ${e.message}',
+    );
   }
 }
 
@@ -1083,7 +1220,8 @@ Future<List<String>> _listOtherAdminEmails(
 }
 
 String _buildSupportEmailBody({
-  required PackageDeletionRequest request,
+  required SupportRequest request,
+  required PackageDeletionRequestData data,
   required PackageRow package,
   required String requesterEmail,
   required String categoryLabel,
@@ -1096,7 +1234,7 @@ String _buildSupportEmailBody({
   final pkgUrl = urls.pkgPageUrl(package.name, includeHost: true);
   final adminUrl =
       '${urls.pkgAdminUrl(package.name, includeHost: true)}#request-deletion';
-  final versions = request.versions;
+  final versions = data.versions;
   final scopeLines = <String>[
     if (versions == null)
       'Scope: entire package (${visibleByVersion.length} visible '
@@ -1127,7 +1265,7 @@ String _buildSupportEmailBody({
       'Other administrators copied: $otherAdminsCount',
       'Likes: ${package.likesCount}',
       'Downloads (30 days): ${downloads30Days ?? 'unavailable'}',
-      'Category: $categoryLabel (${request.reasonCategory})',
+      'Category: $categoryLabel (${data.reasonCategory})',
     ].join('\n'),
     'Reason:\n---\n$reason\n---',
     'This request will be reviewed by the pub.dev support team in accordance '
@@ -1138,16 +1276,20 @@ String _buildSupportEmailBody({
   ].join('\n\n');
 }
 
-api.PackageDeletionRequestInfo _toApiInfo(PackageDeletionRequest row) {
-  final versions = row.versions;
+api.PackageDeletionRequestInfo _toApiInfo(
+  SupportRequest row,
+  String packageName,
+  PackageDeletionRequestData data,
+) {
+  final versions = data.versions;
   return api.PackageDeletionRequestInfo(
     id: row.id,
-    package: row.package,
+    package: packageName,
     scope: versions == null
         ? api.PackageDeletionScope.package
         : api.PackageDeletionScope.versions,
     versions: versions,
-    reasonCategory: row.reasonCategory,
+    reasonCategory: data.reasonCategory,
     status: row.status,
     createdAt: row.createdAt,
     expiresAt: row.expiresAt,
@@ -1156,20 +1298,22 @@ api.PackageDeletionRequestInfo _toApiInfo(PackageDeletionRequest row) {
 }
 
 Map<String, Object?> _toDebugMap(
-  PackageDeletionRequest row, {
+  SupportRequest row, {
+  required String packageName,
+  required PackageDeletionRequestData data,
   required DateTime now,
   required String? requestedByEmail,
 }) {
-  final versions = row.versions;
+  final versions = data.versions;
   return {
     'id': row.id,
-    'package': row.package,
+    'package': packageName,
     'scope': versions == null
         ? api.PackageDeletionScope.package
         : api.PackageDeletionScope.versions,
     if (versions != null) 'versions': versions,
-    'snapshotVersionsCount': row.snapshotVersions.length,
-    'reasonCategory': row.reasonCategory,
+    'snapshotVersionsCount': data.snapshotVersions.length,
+    'reasonCategory': data.reasonCategory,
     'status': row.status,
     'requestedByUserId': row.requestedByUserId,
     'requestedByEmail': requestedByEmail,

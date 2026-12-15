@@ -420,13 +420,14 @@ d.Node _requestDeletion({
 
 d.Node _pendingDeletionRequestNode(PendingPackageDeletionRequestView view) {
   final req = view.request;
-  final versions = req.versions;
+  final data = view.data;
+  final versions = data.versions;
   final scopeText = versions == null
       ? 'Entire package'
       : 'Specific versions: ${versions.join(', ')}';
   final categoryLabel =
-      PackageDeletionReasonCategory.labels[req.reasonCategory] ??
-      req.reasonCategory;
+      PackageDeletionReasonCategory.labels[data.reasonCategory] ??
+      data.reasonCategory;
   final rows = <({String label, d.Node value})>[
     (label: 'Request ID', value: d.code(text: req.id)),
     (label: 'Scope', value: d.text(scopeText)),

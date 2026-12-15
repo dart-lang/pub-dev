@@ -98,7 +98,7 @@ class UserMerger {
     // PackageTombstone
     await packageBackend.replaceUploaderInTombstones(fromUserId, toUserId);
 
-    // PackageDeletionRequest
+    // SupportRequest
     await packageDeletionRequestBackend.replaceUserId(fromUserId, toUserId);
 
     // PackageVersion

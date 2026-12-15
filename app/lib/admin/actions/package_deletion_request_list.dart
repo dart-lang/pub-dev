@@ -2,6 +2,7 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import '../../database/schema.dart';
 import '../../package/deletion_request_backend.dart';
 import 'actions.dart';
 
@@ -20,7 +21,7 @@ running `package-deletion-request-fulfill` or
   options: {
     'status':
         'Optional status filter: '
-        '${PackageDeletionRequestStatus.values.map((v) => '`$v`').join(' | ')}.',
+        '${SupportRequestStatus.values.map((v) => '`$v`').join(' | ')}.',
     'package': 'Optional exact package name filter.',
     'include-expired':
         'Include expired requests not yet purged (`true` or `false`, default `false`).',

@@ -2,7 +2,7 @@ Important changes to data models, configuration, and migrations between each
 AppEngine version, listed here to ease deployment and troubleshooting.
 
 ## Next Release (replace with git tag when deployed)
- * Added `package_deletion_requests` SQL table (`000029_package_deletion_request.sql`) and `package-deletion-requested` rate limits for authenticated deletion requests from the package admin page.
+ * Added `support_requests` SQL table (`000029_support_request.sql`) and `package-deletion-requested` rate limits for authenticated deletion requests from the package admin page.
 
 ## `20261214t141600-all`
  * Bump runtimeVersion to `2026.12.14`.

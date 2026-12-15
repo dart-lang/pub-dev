@@ -179,7 +179,7 @@ class AdminBackend {
     // Like
     await _removeAndDecrementLikes(user);
 
-    // PackageDeletionRequest
+    // SupportRequest
     await packageDeletionRequestBackend.removeUser(user.userId);
 
     // User

@@ -9,6 +9,7 @@ import 'package:_pub_shared/data/admin_api.dart';
 import 'package:_pub_shared/data/package_api.dart';
 import 'package:clock/clock.dart';
 import 'package:gcloud/service_scope.dart';
+import 'package:pub_dev/account/agent.dart';
 import 'package:pub_dev/account/backend.dart';
 import 'package:pub_dev/admin/tools/user_merger.dart';
 import 'package:pub_dev/audit/backend.dart';
@@ -306,14 +307,20 @@ void main() {
         expect(created.package, 'shared_pkg');
         expect(created.scope, PackageDeletionScope.package);
         expect(created.versions, isNull);
-        expect(created.status, PackageDeletionRequestStatus.pending);
+        expect(created.status, SupportRequestStatus.pending);
 
         // Free-text reason is not stored in SQL or in the audit log.
         final row = await primaryDatabase.withRetry(
-          (db) => db.packageDeletionRequests.byKey(created.id).fetch(),
+          (db) => db.supportRequests.byKey(created.id).fetch(),
         );
         expect(row, isNotNull);
-        expect(row!.snapshotVersions, ['1.0.0', '1.1.0']);
+        expect(row!.kind, SupportRequestKind.packageDeletion);
+        expect(row.subject, 'package:shared_pkg');
+        expect(row.dataJson.value, {
+          'scope': PackageDeletionScope.package,
+          'snapshotVersions': ['1.0.0', '1.1.0'],
+          'reasonCategory': PackageDeletionReasonCategory.accidentalPublish,
+        });
         expect(row.toString(), isNot(contains('secret-marker')));
 
         final auditPage = await auditBackend.listRecordsForPackage(
@@ -388,7 +395,7 @@ void main() {
           'shared_pkg',
           created.id,
         );
-        expect(withdrawn.status, PackageDeletionRequestStatus.withdrawn);
+        expect(withdrawn.status, SupportRequestStatus.withdrawn);
         expect(withdrawn.resolvedAt, isNotNull);
 
         expect(fakeEmailSender.sentMessages, hasLength(1));
@@ -421,7 +428,7 @@ void main() {
           'shared_pkg',
           _versionsRequest(['1.1.0']),
         );
-        expect(second.status, PackageDeletionRequestStatus.pending);
+        expect(second.status, SupportRequestStatus.pending);
         expect(second.versions, ['1.1.0']);
       },
     );
@@ -463,7 +470,7 @@ void main() {
           'oxygen',
           _wholePackageRequest(),
         );
-        expect(created.status, PackageDeletionRequestStatus.pending);
+        expect(created.status, SupportRequestStatus.pending);
 
         // Withdrawal stays committed even if the notification email fails.
         fakeEmailSender.failNextMessageCount = 1;
@@ -471,7 +478,7 @@ void main() {
           'oxygen',
           created.id,
         );
-        expect(withdrawn.status, PackageDeletionRequestStatus.withdrawn);
+        expect(withdrawn.status, SupportRequestStatus.withdrawn);
         expect(
           await packageDeletionRequestBackend.lookupPendingRequestView(
             'oxygen',
@@ -1052,7 +1059,7 @@ void main() {
         await asyncQueue.ongoingProcessing;
         expect(
           (fulfilled.output['request'] as Map)['status'],
-          PackageDeletionRequestStatus.fulfilled,
+          SupportRequestStatus.fulfilled,
         );
         final pkg = await packageBackend.lookupPackageRow('oxygen');
         expect(pkg!.isAdminDeleted, isTrue);
@@ -1617,7 +1624,7 @@ void main() {
         );
         expect(
           (rejected.output['request'] as Map)['status'],
-          PackageDeletionRequestStatus.rejected,
+          SupportRequestStatus.rejected,
         );
         expect(
           (await packageBackend.lookupPackageRow('oxygen'))!.isAdminDeleted,
@@ -1664,7 +1671,7 @@ void main() {
           const Duration(hours: 1),
         );
         await primaryDatabase.transactWithRetry((db) async {
-          await db.packageDeletionRequests
+          await db.supportRequests
               .byKey(created.id)
               .update(
                 (_, set) => set(
@@ -1770,7 +1777,7 @@ void main() {
         );
         expect(
           (rejectedExpired.output['request'] as Map)['status'],
-          PackageDeletionRequestStatus.rejected,
+          SupportRequestStatus.rejected,
         );
 
         expect(await packageDeletionRequestBackend.deleteExpiredRequests(), 1);
@@ -1807,14 +1814,14 @@ void main() {
         ).mergeUser(adminUser.userId, targetUser.userId);
 
         final merged = await primaryDatabase.withRetry(
-          (db) => db.packageDeletionRequests.byKey(created.id).fetch(),
+          (db) => db.supportRequests.byKey(created.id).fetch(),
         );
         expect(merged!.requestedByUserId, targetUser.userId);
         expect(merged.resolvedBy, targetUser.userId);
 
         await packageDeletionRequestBackend.removeUser(targetUser.userId);
         final afterDelete = await primaryDatabase.withRetry(
-          (db) => db.packageDeletionRequests.byKey(created.id).fetch(),
+          (db) => db.supportRequests.byKey(created.id).fetch(),
         );
         expect(afterDelete, isNull);
       },
@@ -1858,18 +1865,348 @@ void main() {
         await siteAdmin.adminRemoveUser(coAdminUser.userId);
 
         final ownAfter = await primaryDatabase.withRetry(
-          (db) => db.packageDeletionRequests.byKey(ownRequest.id).fetch(),
+          (db) => db.supportRequests.byKey(ownRequest.id).fetch(),
         );
         expect(ownAfter, isNull);
 
         final otherAfter = await primaryDatabase.withRetry(
-          (db) =>
-              db.packageDeletionRequests.byKey(otherUsersRequest.id).fetch(),
+          (db) => db.supportRequests.byKey(otherUsersRequest.id).fetch(),
         );
         expect(otherAfter, isNotNull);
         expect(otherAfter!.requestedByUserId, adminUser.userId);
-        expect(otherAfter.status, PackageDeletionRequestStatus.withdrawn);
+        expect(otherAfter.status, SupportRequestStatus.withdrawn);
         expect(otherAfter.resolvedBy, isNull);
+      },
+    );
+
+    test('PackageDeletionRequestData validates payload shape and scope', () {
+      final whole = PackageDeletionRequestData(
+        versions: null,
+        snapshotVersions: ['1.0.0', '1.1.0'],
+        reasonCategory: PackageDeletionReasonCategory.accidentalPublish,
+      );
+      expect(whole.isWholePackage, isTrue);
+      final wholeJson = whole.toJson();
+      expect(wholeJson, {
+        'scope': PackageDeletionScope.package,
+        'snapshotVersions': ['1.0.0', '1.1.0'],
+        'reasonCategory': PackageDeletionReasonCategory.accidentalPublish,
+      });
+      final wholeDecoded = PackageDeletionRequestData.fromJson(wholeJson);
+      expect(wholeDecoded.versions, isNull);
+      expect(wholeDecoded.snapshotVersions, ['1.0.0', '1.1.0']);
+      expect(
+        wholeDecoded.reasonCategory,
+        PackageDeletionReasonCategory.accidentalPublish,
+      );
+
+      final scoped = PackageDeletionRequestData(
+        versions: ['1.0.0'],
+        snapshotVersions: ['1.0.0', '1.1.0'],
+        reasonCategory: PackageDeletionReasonCategory.leakedSecret,
+      );
+      expect(scoped.isWholePackage, isFalse);
+      final scopedDecoded = PackageDeletionRequestData.fromJson(
+        scoped.toJson(),
+      );
+      expect(scopedDecoded.versions, ['1.0.0']);
+      expect(
+        () => scopedDecoded.versions!.add('2.0.0'),
+        throwsUnsupportedError,
+      );
+      expect(
+        () => scopedDecoded.snapshotVersions.add('2.0.0'),
+        throwsUnsupportedError,
+      );
+
+      final invalidPayloads = <Object?>[
+        null,
+        ['not', 'a', 'map'],
+        // Missing scope must fail closed rather than implying whole-package.
+        {
+          'snapshotVersions': ['1.0.0'],
+          'reasonCategory': 'other',
+        },
+        {
+          'scope': 'unknown',
+          'snapshotVersions': ['1.0.0'],
+          'reasonCategory': 'other',
+        },
+        {
+          'scope': 'package',
+          'versions': ['1.0.0'],
+          'snapshotVersions': ['1.0.0', '1.1.0'],
+          'reasonCategory': 'other',
+        },
+        {
+          'scope': 'versions',
+          'snapshotVersions': ['1.0.0', '1.1.0'],
+          'reasonCategory': 'other',
+        },
+        {
+          'scope': 'versions',
+          'versions': <String>[],
+          'snapshotVersions': ['1.0.0', '1.1.0'],
+          'reasonCategory': 'other',
+        },
+        {
+          'scope': 'versions',
+          'versions': [1],
+          'snapshotVersions': ['1.0.0', '1.1.0'],
+          'reasonCategory': 'other',
+        },
+        {
+          'scope': 'package',
+          'snapshotVersions': [1],
+          'reasonCategory': 'other',
+        },
+        {
+          'scope': 'package',
+          'snapshotVersions': ['1.0.0'],
+          'reasonCategory': 42,
+        },
+      ];
+      for (final payload in invalidPayloads) {
+        expect(
+          () => PackageDeletionRequestData.fromJson(payload),
+          throwsFormatException,
+          reason: 'Expected FormatException for $payload',
+        );
+      }
+    });
+
+    testWithProfile(
+      'isolates other support request kinds while sharing lifecycle cleanup',
+      fn: () async {
+        final adminUser = await accountBackend.lookupUserByEmail(
+          adminAtPubDevEmail,
+        );
+        final otherUser = await accountBackend.lookupUserByEmail(
+          userAtPubDevEmail,
+        );
+        final now = clock.now().toUtc();
+        const otherKind = 'package-version-retraction';
+
+        await primaryDatabase.transactWithRetry((db) async {
+          await db.supportRequests
+              .insertValue(
+                id: 'retraction-pending',
+                kind: otherKind,
+                subject: 'package:oxygen',
+                requestedByUserId: adminUser.userId,
+                dataJson: JsonValue({
+                  'versions': ['1.0.0'],
+                }),
+                status: SupportRequestStatus.pending,
+                createdAt: now,
+                resolvedAt: null,
+                resolvedBy: null,
+                expiresAt: now.add(packageDeletionRequestTtl),
+              )
+              .execute();
+          await db.supportRequests
+              .insertValue(
+                id: 'retraction-withdrawn',
+                kind: otherKind,
+                subject: 'package:oxygen',
+                requestedByUserId: otherUser.userId,
+                dataJson: JsonValue({
+                  'versions': ['1.0.0'],
+                }),
+                status: SupportRequestStatus.withdrawn,
+                createdAt: now,
+                resolvedAt: now,
+                resolvedBy: adminUser.userId,
+                expiresAt: now.add(packageDeletionRequestTtl),
+              )
+              .execute();
+          await db.supportRequests
+              .insertValue(
+                id: 'retraction-expired',
+                kind: otherKind,
+                subject: 'package:oxygen',
+                requestedByUserId: adminUser.userId,
+                dataJson: JsonValue({
+                  'versions': ['1.0.0'],
+                }),
+                status: SupportRequestStatus.pending,
+                createdAt: now.subtract(packageDeletionRequestTtl),
+                resolvedAt: null,
+                resolvedBy: null,
+                expiresAt: now.subtract(const Duration(hours: 1)),
+              )
+              .execute();
+        });
+
+        expect(
+          await packageDeletionRequestBackend.lookupPendingRequestView(
+            'oxygen',
+          ),
+          isNull,
+        );
+        expect(
+          await packageDeletionRequestBackend.listRequests(
+            includeExpired: true,
+          ),
+          isEmpty,
+        );
+
+        final adminClient = await createFakeAuthPubApiClient(
+          email: adminAtPubDevEmail,
+        );
+        final siteAdmin = createPubApiClient(authToken: siteAdminToken);
+        await expectApiException(
+          adminClient.withdrawPackageDeletionRequest(
+            'oxygen',
+            'retraction-pending',
+          ),
+          status: 404,
+          code: 'NotFound',
+        );
+        for (final action in [
+          'package-deletion-request-info',
+          'package-deletion-request-fulfill',
+          'package-deletion-request-reject',
+        ]) {
+          await expectApiException(
+            siteAdmin.adminInvokeAction(
+              action,
+              AdminInvokeActionArguments(
+                arguments: {'request': 'retraction-pending'},
+              ),
+            ),
+            status: 404,
+            code: 'NotFound',
+          );
+        }
+
+        final untouched = await primaryDatabase.withRetry(
+          (db) => db.supportRequests.byKey('retraction-pending').fetch(),
+        );
+        expect(untouched!.status, SupportRequestStatus.pending);
+        expect(
+          (await packageBackend.lookupPackageRow('oxygen'))!.isVisible,
+          isTrue,
+        );
+
+        // A pending request of another kind does not block a deletion request.
+        final deletion = await adminClient.createPackageDeletionRequest(
+          'oxygen',
+          _wholePackageRequest(),
+        );
+        final listed = await packageDeletionRequestBackend.listRequests(
+          includeExpired: true,
+        );
+        expect(listed.map((r) => r['id']), [deletion.id]);
+
+        // Expiry cleanup, user merge, and user removal apply across all kinds.
+        expect(await packageDeletionRequestBackend.deleteExpiredRequests(), 1);
+        expect(
+          await primaryDatabase.withRetry(
+            (db) => db.supportRequests.byKey('retraction-expired').fetch(),
+          ),
+          isNull,
+        );
+
+        const mergedUserId = '00000000-0000-4000-8000-000000000099';
+        await packageDeletionRequestBackend.replaceUserId(
+          adminUser.userId,
+          mergedUserId,
+        );
+        final mergedPending = await primaryDatabase.withRetry(
+          (db) => db.supportRequests.byKey('retraction-pending').fetch(),
+        );
+        final mergedWithdrawn = await primaryDatabase.withRetry(
+          (db) => db.supportRequests.byKey('retraction-withdrawn').fetch(),
+        );
+        expect(mergedPending!.requestedByUserId, mergedUserId);
+        expect(mergedWithdrawn!.requestedByUserId, otherUser.userId);
+        expect(mergedWithdrawn.resolvedBy, mergedUserId);
+
+        await packageDeletionRequestBackend.removeUser(mergedUserId);
+        expect(
+          await primaryDatabase.withRetry(
+            (db) => db.supportRequests.byKey('retraction-pending').fetch(),
+          ),
+          isNull,
+        );
+        expect(
+          await primaryDatabase.withRetry(
+            (db) => db.supportRequests.byKey(deletion.id).fetch(),
+          ),
+          isNull,
+        );
+        final scrubbedWithdrawn = await primaryDatabase.withRetry(
+          (db) => db.supportRequests.byKey('retraction-withdrawn').fetch(),
+        );
+        expect(scrubbedWithdrawn!.requestedByUserId, otherUser.userId);
+        expect(scrubbedWithdrawn.resolvedBy, isNull);
+
+        // Malformed package-deletion rows fail closed without mutating packages.
+        await primaryDatabase.transactWithRetry((db) async {
+          for (final (id, subject, data) in [
+            (
+              'bad-subject',
+              'publisher:example.com',
+              {
+                'scope': 'package',
+                'snapshotVersions': ['1.0.0'],
+                'reasonCategory': 'other',
+              },
+            ),
+            (
+              'empty-subject',
+              'package:',
+              {
+                'scope': 'package',
+                'snapshotVersions': ['1.0.0'],
+                'reasonCategory': 'other',
+              },
+            ),
+            (
+              'missing-scope',
+              'package:oxygen',
+              {
+                'snapshotVersions': ['1.0.0'],
+                'reasonCategory': 'other',
+              },
+            ),
+          ]) {
+            await db.supportRequests
+                .insertValue(
+                  id: id,
+                  kind: SupportRequestKind.packageDeletion,
+                  subject: subject,
+                  requestedByUserId: adminUser.userId,
+                  dataJson: JsonValue(data),
+                  status: SupportRequestStatus.pending,
+                  createdAt: now,
+                  resolvedAt: null,
+                  resolvedBy: null,
+                  expiresAt: now.add(packageDeletionRequestTtl),
+                )
+                .execute();
+          }
+        });
+        await expectLater(
+          packageDeletionRequestBackend.getRequestInfo('bad-subject'),
+          throwsStateError,
+        );
+        await expectLater(
+          packageDeletionRequestBackend.getRequestInfo('empty-subject'),
+          throwsStateError,
+        );
+        await expectLater(
+          packageDeletionRequestBackend.fulfillRequest(
+            requestId: 'missing-scope',
+            admin: SupportAgent(),
+          ),
+          throwsStateError,
+        );
+        expect(
+          (await packageBackend.lookupPackageRow('oxygen'))!.isVisible,
+          isTrue,
+        );
       },
     );
   });

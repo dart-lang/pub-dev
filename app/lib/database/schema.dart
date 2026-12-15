@@ -31,6 +31,7 @@ part 'schema.neat_task.dart';
 part 'schema.package.dart';
 part 'schema.publisher.dart';
 part 'schema.security_advisory.dart';
+part 'schema.support.dart';
 part 'schema.task.dart';
 
 @SqlOverride.schema(naming: .snake_case)
@@ -83,8 +84,6 @@ abstract final class PrimarySchema extends Schema {
 
   Table<PackageTombstone> get packageTombstones;
 
-  Table<PackageDeletionRequest> get packageDeletionRequests;
-
   Table<ReservedPackage> get reservedPackages;
 
   Table<DownloadCount> get downloadCounts;
@@ -100,6 +99,10 @@ abstract final class PrimarySchema extends Schema {
   Table<SecurityAdvisoryRow> get securityAdvisories;
 
   Table<SecurityAdvisoryPackage> get securityAdvisoryPackages;
+
+  // support tables
+
+  Table<SupportRequest> get supportRequests;
 
   // task tables
 

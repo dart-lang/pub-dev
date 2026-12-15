@@ -18,8 +18,6 @@ final _tableCounters = <String, Future<int?> Function(Database<PrimarySchema>)>{
   'moderation_cases': (db) => db.moderationCases.count().fetch(),
   'neat_task_statuses': (db) => db.neatTaskStatuses.count().fetch(),
   'outgoing_emails': (db) => db.outgoingEmails.count().fetch(),
-  'package_deletion_requests': (db) =>
-      db.packageDeletionRequests.count().fetch(),
   'package_likes': (db) => db.packageLikes.count().fetch(),
   'package_tombstones': (db) => db.packageTombstones.count().fetch(),
   'package_uploaders': (db) => db.packageUploaders.count().fetch(),
@@ -32,6 +30,7 @@ final _tableCounters = <String, Future<int?> Function(Database<PrimarySchema>)>{
   'security_advisories': (db) => db.securityAdvisories.count().fetch(),
   'security_advisory_packages': (db) =>
       db.securityAdvisoryPackages.count().fetch(),
+  'support_requests': (db) => db.supportRequests.count().fetch(),
   'task_aborted_tokens': (db) => db.taskAbortedTokens.count().fetch(),
   'task_dependencies': (db) => db.taskDependencies.count().fetch(),
   'task_versions': (db) => db.taskVersions.count().fetch(),
