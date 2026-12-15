@@ -129,7 +129,10 @@ Future<shelf.Response> robotsTxtHandler(shelf.Request request) async {
 
 /// Handles requests for /sitemap.txt
 Future<shelf.Response> sitemapTxtHandler(shelf.Request request) async {
-  final uri = request.requestedUri;
+  final uri = activeConfiguration.primarySiteUri.replace(path: '/sitemap.txt');
+  if (request.requestedUri.hasQuery) {
+    return shelf.Response.movedPermanently(uri.toString());
+  }
   final content = await cache.sitemap(uri.toString()).get(() async {
     // Google wants the return page to have < 50,000 entries and be less than
     // 50MB -  https://support.google.com/webmasters/answer/183668?hl=en
@@ -170,7 +173,12 @@ Future<shelf.Response> sitemapTxtHandler(shelf.Request request) async {
 Future<shelf.Response> sitemapPublishersTxtHandler(
   shelf.Request request,
 ) async {
-  final uri = request.requestedUri;
+  final uri = activeConfiguration.primarySiteUri.replace(
+    path: '/sitemap-2.txt',
+  );
+  if (request.requestedUri.hasQuery) {
+    return shelf.Response.movedPermanently(uri.toString());
+  }
   final content = await cache.sitemap(uri.toString()).get(() async {
     final page = await publisherBackend.listPublishers();
 

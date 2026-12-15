@@ -2,6 +2,8 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'package:pub_dev/shared/configuration.dart';
+import 'package:pub_dev/shared/redis_cache.dart';
 import 'package:pub_dev/tool/test_profile/models.dart';
 import 'package:test/test.dart';
 
@@ -207,6 +209,91 @@ void main() {
         final hugeBody = 'x' * 70000;
         final rs = await issueHttp('POST', '/api/csp-report', body: hugeBody);
         expect(rs.statusCode, 413);
+      },
+    );
+  });
+
+  group('sitemaps', () {
+    testWithProfile(
+      'sitemap.txt uses canonical URL and cache key and redirects queries',
+      fn: () async {
+        final origin = activeConfiguration.primarySiteUri.origin;
+        final canonicalUrl = '$origin/sitemap.txt';
+
+        final queryResponse = await issueGet('/sitemap.txt?foo=bar');
+        expect(queryResponse.statusCode, 301);
+        expect(queryResponse.headers['location'], canonicalUrl);
+        expect(
+          await cache.sitemap('https://pub.dev/sitemap.txt?foo=bar').get(),
+          isNull,
+        );
+        expect(await cache.sitemap('$canonicalUrl?foo=bar').get(), isNull);
+
+        final emptyQueryResponse = await issueGet('/sitemap.txt?');
+        expect(emptyQueryResponse.statusCode, 301);
+        expect(emptyQueryResponse.headers['location'], canonicalUrl);
+
+        final otherHostResponse = await issueGet(
+          '/sitemap.txt',
+          host: 'other.example.com',
+        );
+        expect(otherHostResponse.statusCode, 200);
+        final body = await otherHostResponse.readAsString();
+        final lines = body.split('\n');
+        expect(
+          lines,
+          containsAll(['$origin/', '$origin/help', '$origin/publishers']),
+        );
+        expect(lines, everyElement(startsWith('$origin/')));
+        expect(body, isNot(contains('?')));
+        expect(body, isNot(contains('other.example.com')));
+        expect(
+          await cache.sitemap('https://other.example.com/sitemap.txt').get(),
+          isNull,
+        );
+        expect(await cache.sitemap(canonicalUrl).get(), body);
+
+        final defaultHostResponse = await issueGet('/sitemap.txt');
+        expect(defaultHostResponse.statusCode, 200);
+        expect(await defaultHostResponse.readAsString(), body);
+        expect(
+          await cache.sitemap('https://pub.dev/sitemap.txt').get(),
+          isNull,
+        );
+      },
+    );
+
+    testWithProfile(
+      'sitemap-2.txt uses canonical URL and cache key and redirects queries',
+      fn: () async {
+        final origin = activeConfiguration.primarySiteUri.origin;
+        final canonicalUrl = '$origin/sitemap-2.txt';
+
+        final queryResponse = await issueGet('/sitemap-2.txt?foo=bar');
+        expect(queryResponse.statusCode, 301);
+        expect(queryResponse.headers['location'], canonicalUrl);
+        expect(
+          await cache.sitemap('https://pub.dev/sitemap-2.txt?foo=bar').get(),
+          isNull,
+        );
+        expect(await cache.sitemap('$canonicalUrl?foo=bar').get(), isNull);
+
+        final otherHostResponse = await issueGet(
+          '/sitemap-2.txt',
+          host: 'other.example.com',
+        );
+        expect(otherHostResponse.statusCode, 200);
+        final body = await otherHostResponse.readAsString();
+        final lines = body.split('\n');
+        expect(lines, contains('$origin/publishers/example.com'));
+        expect(lines, everyElement(startsWith('$origin/')));
+        expect(body, isNot(contains('?')));
+        expect(body, isNot(contains('other.example.com')));
+        expect(
+          await cache.sitemap('https://other.example.com/sitemap-2.txt').get(),
+          isNull,
+        );
+        expect(await cache.sitemap(canonicalUrl).get(), body);
       },
     );
   });
