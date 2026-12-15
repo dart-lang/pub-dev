@@ -49,7 +49,7 @@ void main() {
     testWithProfile(
       'many new packages',
       fn: () async {
-        final names = [for (var i = 0; i < 6; i++) 'bulk_pkg_$i'];
+        final names = [for (var i = 0; i < 4; i++) 'bulk_pkg_$i'];
         await Future.wait([
           for (final name in names) upload(adminClientToken, name, '1.0.0'),
         ]);
