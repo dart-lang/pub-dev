@@ -21,6 +21,7 @@ import '../../account/like_backend.dart';
 import '../../audit/backend.dart';
 import '../../database/schema.dart';
 import '../../package/backend.dart';
+import '../../package/deletion_request_backend.dart';
 import '../../package/models.dart';
 import '../../package/overrides.dart';
 import '../../publisher/backend.dart';
@@ -414,12 +415,19 @@ Future<shelf.Response> packageAdminHandler(
       );
       final retractedVersions = await packageBackend
           .listRecentlyRetractedVersions(packageName);
+      final pendingDeletionRequest = await packageDeletionRequestBackend
+          .lookupPendingRequestView(packageName);
+      final deletionVersions = await packageDeletionRequestBackend
+          .loadAdminPageVersions(packageName);
       return renderPkgAdminPage(
         data,
         page.publishers!.map((p) => p.publisherId).toList(),
         uploaderEmails.map((e) => e!).toList(),
         retractableVersions.map((v) => v.version).toList(),
         retractedVersions.map((v) => v.version).toList(),
+        deletionVersions: deletionVersions.recentVersions,
+        totalVisibleVersions: deletionVersions.totalVisibleCount,
+        pendingDeletionRequest: pendingDeletionRequest,
       );
     },
   );

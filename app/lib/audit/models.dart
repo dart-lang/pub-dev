@@ -269,6 +269,156 @@ class AuditLogEntry {
     );
   }
 
+  /// Returns [AuditLogEntry] for a package deletion request being submitted.
+  ///
+  /// Throws [RateLimitException] when the configured rate limit is reached.
+  static Future<AuditLogEntry> packageDeletionRequested({
+    required String userId,
+    required String? userEmail,
+    required String package,
+    required String? publisherId,
+    required String requestId,
+    required List<String>? versions,
+    required String reasonCategory,
+  }) {
+    final target = _formatDeletionTarget(package, versions);
+    return _checkRateLimit(
+      AuditLogEntry._init()
+        ..kind = AuditLogRecordKind.packageDeletionRequested
+        ..agent = userId
+        ..summary =
+            '`$userEmail` requested deletion of $target (request `$requestId`).'
+        ..data = {
+          'package': package,
+          'requestId': requestId,
+          'scope': versions == null ? 'package' : 'versions',
+          if (versions != null) 'versions': List<String>.of(versions),
+          'reasonCategory': reasonCategory,
+          if (userEmail != null) 'email': userEmail,
+          if (publisherId != null) 'publisherId': publisherId,
+        }
+        ..users = [userId]
+        ..packages = [package]
+        ..packageVersions = [
+          for (final v in versions ?? const <String>[]) '$package/$v',
+        ]
+        ..publishers = [if (publisherId != null) publisherId],
+    );
+  }
+
+  /// Returns [AuditLogEntry] for a package deletion request being withdrawn.
+  ///
+  /// Throws [RateLimitException] when the configured rate limit is reached.
+  static Future<AuditLogEntry> packageDeletionRequestWithdrawn({
+    required String userId,
+    required String? userEmail,
+    required String requestedByUserId,
+    required String package,
+    required String? publisherId,
+    required String requestId,
+    required List<String>? versions,
+  }) {
+    final target = _formatDeletionTarget(package, versions);
+    return _checkRateLimit(
+      AuditLogEntry._init()
+        ..kind = AuditLogRecordKind.packageDeletionRequestWithdrawn
+        ..agent = userId
+        ..summary =
+            '`$userEmail` withdrew deletion request `$requestId` for $target.'
+        ..data = {
+          'package': package,
+          'requestId': requestId,
+          'scope': versions == null ? 'package' : 'versions',
+          if (versions != null) 'versions': List<String>.of(versions),
+          if (userEmail != null) 'email': userEmail,
+          if (publisherId != null) 'publisherId': publisherId,
+        }
+        ..users = {userId, requestedByUserId}.toList()
+        ..packages = [package]
+        ..packageVersions = [
+          for (final v in versions ?? const <String>[]) '$package/$v',
+        ]
+        ..publishers = [if (publisherId != null) publisherId],
+    );
+  }
+
+  /// Returns [AuditLogEntry] for a package deletion request being fulfilled.
+  ///
+  /// Throws [RateLimitException] when the configured rate limit is reached.
+  static Future<AuditLogEntry> packageDeletionRequestFulfilled({
+    required AuthenticatedAgent agent,
+    required String requestedByUserId,
+    required String package,
+    required String? publisherId,
+    required String requestId,
+    required List<String>? versions,
+  }) {
+    final target = _formatDeletionTarget(package, versions);
+    return _checkRateLimit(
+      AuditLogEntry._init()
+        ..kind = AuditLogRecordKind.packageDeletionRequestFulfilled
+        ..agent = agent.agentId
+        ..summary =
+            '`${agent.displayId}` fulfilled deletion request `$requestId` for $target.'
+        ..data = {
+          'package': package,
+          'requestId': requestId,
+          'scope': versions == null ? 'package' : 'versions',
+          if (versions != null) 'versions': List<String>.of(versions),
+          if (publisherId != null) 'publisherId': publisherId,
+        }
+        ..users = [requestedByUserId]
+        ..packages = [package]
+        ..packageVersions = [
+          for (final v in versions ?? const <String>[]) '$package/$v',
+        ]
+        ..publishers = [if (publisherId != null) publisherId],
+    );
+  }
+
+  /// Returns [AuditLogEntry] for a package deletion request being rejected.
+  ///
+  /// Throws [RateLimitException] when the configured rate limit is reached.
+  static Future<AuditLogEntry> packageDeletionRequestRejected({
+    required AuthenticatedAgent agent,
+    required String requestedByUserId,
+    required String package,
+    required String? publisherId,
+    required String requestId,
+    required List<String>? versions,
+  }) {
+    final target = _formatDeletionTarget(package, versions);
+    return _checkRateLimit(
+      AuditLogEntry._init()
+        ..kind = AuditLogRecordKind.packageDeletionRequestRejected
+        ..agent = agent.agentId
+        ..summary =
+            '`${agent.displayId}` rejected deletion request `$requestId` for $target.'
+        ..data = {
+          'package': package,
+          'requestId': requestId,
+          'scope': versions == null ? 'package' : 'versions',
+          if (versions != null) 'versions': List<String>.of(versions),
+          if (publisherId != null) 'publisherId': publisherId,
+        }
+        ..users = [requestedByUserId]
+        ..packages = [package]
+        ..packageVersions = [
+          for (final v in versions ?? const <String>[]) '$package/$v',
+        ]
+        ..publishers = [if (publisherId != null) publisherId],
+    );
+  }
+
+  static String _formatDeletionTarget(String package, List<String>? versions) {
+    if (versions == null) {
+      return 'package `$package`';
+    }
+    final label = versions.length == 1 ? 'version' : 'versions';
+    final list = versions.map((v) => '`$v`').join(', ');
+    return 'package `$package` $label $list';
+  }
+
   static Map<String, dynamic> _dataForPublishing({
     required AuthenticatedAgent uploader,
   }) {
@@ -974,6 +1124,22 @@ abstract class AuditLogRecordKind {
 
   /// Event that a package has been removed from a publisher.
   static const packageRemovedFromPublisher = 'package-removed-from-publisher';
+
+  /// Event that a package administrator requested deletion of a package or
+  /// specific versions.
+  static const packageDeletionRequested = 'package-deletion-requested';
+
+  /// Event that a package administrator withdrew a pending deletion request.
+  static const packageDeletionRequestWithdrawn =
+      'package-deletion-request-withdrawn';
+
+  /// Event that a package deletion request was fulfilled by support.
+  static const packageDeletionRequestFulfilled =
+      'package-deletion-request-fulfilled';
+
+  /// Event that a package deletion request was rejected by support.
+  static const packageDeletionRequestRejected =
+      'package-deletion-request-rejected';
 
   /// Event that an e-mail was invited to be a publisher contact.
   static const publisherContactInvited = 'publisher-contact-invited';

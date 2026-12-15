@@ -28,6 +28,7 @@ import '../database/database.dart';
 import '../database/schema.dart';
 import '../package/backend.dart'
     show checkPackageVersionParams, packageBackend, triggerPackagePostUpdates;
+import '../package/deletion_request_backend.dart';
 import '../package/models.dart';
 import '../publisher/backend.dart';
 import '../scorecard/backend.dart';
@@ -177,6 +178,9 @@ class AdminBackend {
 
     // Like
     await _removeAndDecrementLikes(user);
+
+    // SupportRequest
+    await packageDeletionRequestBackend.removeUser(user.userId);
 
     // User
     // OAuthUserID

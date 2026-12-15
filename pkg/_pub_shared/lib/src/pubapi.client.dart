@@ -482,6 +482,32 @@ class PubApiClient {
     );
   }
 
+  Future<_i3.PackageDeletionRequestInfo> createPackageDeletionRequest(
+    String package,
+    _i3.CreatePackageDeletionRequest payload,
+  ) async {
+    return _i3.PackageDeletionRequestInfo.fromJson(
+      await _client.requestJson(
+        verb: 'post',
+        path: '/api/packages/$package/deletion-requests',
+
+        body: payload.toJson(),
+      ),
+    );
+  }
+
+  Future<_i3.PackageDeletionRequestInfo> withdrawPackageDeletionRequest(
+    String package,
+    String requestId,
+  ) async {
+    return _i3.PackageDeletionRequestInfo.fromJson(
+      await _client.requestJson(
+        verb: 'post',
+        path: '/api/packages/$package/deletion-requests/$requestId/withdraw',
+      ),
+    );
+  }
+
   Future<_i3.VersionScore> packageScore(String package) async {
     return _i3.VersionScore.fromJson(
       await _client.requestJson(

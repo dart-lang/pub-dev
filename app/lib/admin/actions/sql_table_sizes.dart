@@ -30,6 +30,7 @@ final _tableCounters = <String, Future<int?> Function(Database<PrimarySchema>)>{
   'security_advisories': (db) => db.securityAdvisories.count().fetch(),
   'security_advisory_packages': (db) =>
       db.securityAdvisoryPackages.count().fetch(),
+  'support_requests': (db) => db.supportRequests.count().fetch(),
   'task_aborted_tokens': (db) => db.taskAbortedTokens.count().fetch(),
   'task_dependencies': (db) => db.taskDependencies.count().fetch(),
   'task_versions': (db) => db.taskVersions.count().fetch(),

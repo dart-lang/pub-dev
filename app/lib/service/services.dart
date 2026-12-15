@@ -37,6 +37,7 @@ import '../fake/backend/fake_upload_signer_service.dart';
 import '../fake/server/fake_storage_server.dart';
 import '../frontend/handlers.dart';
 import '../package/backend.dart';
+import '../package/deletion_request_backend.dart';
 import '../package/name_tracker.dart';
 import '../package/search_adapter.dart';
 import '../package/upload_signer_service.dart';
@@ -327,6 +328,7 @@ Future<R> _withPubServices<R>(FutureOr<R> Function() fn) async {
             storageService.bucket(activeConfiguration.exportedApiBucketName!),
           ),
         );
+        registerPackageDeletionRequestBackend(PackageDeletionRequestBackend());
         registerTaskBackend(
           TaskBackend(
             primaryDatabase,

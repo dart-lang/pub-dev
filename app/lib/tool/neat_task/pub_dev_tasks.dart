@@ -17,6 +17,7 @@ import '../../admin/backend.dart';
 import '../../audit/backend.dart';
 import '../../package/api_export/api_exporter.dart';
 import '../../package/backend.dart';
+import '../../package/deletion_request_backend.dart';
 import '../../search/backend.dart';
 import '../../service/download_counts/sync_download_counts.dart';
 import '../../service/email/backend.dart';
@@ -98,6 +99,14 @@ List<NeatPeriodicTaskScheduler> createPeriodicTaskSchedulers({
       name: 'delete-expired-consents',
       isRuntimeVersioned: false,
       task: () async => await consentBackend.deleteObsoleteConsents(),
+    ),
+
+    // Deletes expired support requests.
+    _daily(
+      name: 'delete-expired-support-requests',
+      isRuntimeVersioned: false,
+      task: () async =>
+          await packageDeletionRequestBackend.deleteExpiredRequests(),
     ),
 
     // Deletes expired sessions.

@@ -31,6 +31,7 @@ extension PrimarySchemaSchema on Database<PrimarySchema> {
     _$PublisherMemberRow._$table,
     _$SecurityAdvisoryRow._$table,
     _$SecurityAdvisoryPackage._$table,
+    _$SupportRequest._$table,
     _$Task._$table,
     _$TaskDependency._$table,
     _$TaskVersion._$table,
@@ -102,6 +103,9 @@ extension PrimarySchemaSchema on Database<PrimarySchema> {
 
   Table<SecurityAdvisoryPackage> get securityAdvisoryPackages =>
       $ForGeneratedCode.declareTable(this, _$SecurityAdvisoryPackage._$table);
+
+  Table<SupportRequest> get supportRequests =>
+      $ForGeneratedCode.declareTable(this, _$SupportRequest._$table);
 
   Table<Task> get tasks => $ForGeneratedCode.declareTable(this, _$Task._$table);
 
@@ -19094,6 +19098,976 @@ extension InsertOnConflictSingleSecurityAdvisoryPackageExt
       excluded,
       ({Expr<String>? advisoryId, Expr<String>? package}) => $ForGeneratedCode
           .buildUpdate<SecurityAdvisoryPackage>([advisoryId, package]),
+    ),
+  );
+}
+
+final class _$SupportRequest extends SupportRequest {
+  _$SupportRequest._(
+    this.id,
+    this.kind,
+    this.subject,
+    this.requestedByUserId,
+    this.dataJson,
+    this.status,
+    this.createdAt,
+    this.resolvedAt,
+    this.resolvedBy,
+    this.expiresAt,
+  );
+
+  @override
+  final String id;
+
+  @override
+  final String kind;
+
+  @override
+  final String subject;
+
+  @override
+  final String requestedByUserId;
+
+  @override
+  final JsonValue dataJson;
+
+  @override
+  final String status;
+
+  @override
+  final DateTime createdAt;
+
+  @override
+  final DateTime? resolvedAt;
+
+  @override
+  final String? resolvedBy;
+
+  @override
+  final DateTime expiresAt;
+
+  static final _$table = $ForGeneratedCode.tableDefinition(
+    tableName: 'support_requests',
+    columns: <String>[
+      'id',
+      'kind',
+      'subject',
+      'requested_by_user_id',
+      'data_json',
+      'status',
+      'created_at',
+      'resolved_at',
+      'resolved_by',
+      'expires_at',
+    ],
+    columnInfo: [
+      $ForGeneratedCode.columnDefinition(
+        type: $ForGeneratedCode.text,
+        isNotNull: true,
+        defaultValue: null,
+        autoIncrement: false,
+        overrides: [],
+      ),
+      $ForGeneratedCode.columnDefinition(
+        type: $ForGeneratedCode.text,
+        isNotNull: true,
+        defaultValue: null,
+        autoIncrement: false,
+        overrides: [],
+      ),
+      $ForGeneratedCode.columnDefinition(
+        type: $ForGeneratedCode.text,
+        isNotNull: true,
+        defaultValue: null,
+        autoIncrement: false,
+        overrides: [],
+      ),
+      $ForGeneratedCode.columnDefinition(
+        type: $ForGeneratedCode.text,
+        isNotNull: true,
+        defaultValue: null,
+        autoIncrement: false,
+        overrides: [],
+      ),
+      $ForGeneratedCode.columnDefinition(
+        type: $ForGeneratedCode.jsonValue,
+        isNotNull: true,
+        defaultValue: null,
+        autoIncrement: false,
+        overrides: [],
+      ),
+      $ForGeneratedCode.columnDefinition(
+        type: $ForGeneratedCode.text,
+        isNotNull: true,
+        defaultValue: null,
+        autoIncrement: false,
+        overrides: [],
+      ),
+      $ForGeneratedCode.columnDefinition(
+        type: $ForGeneratedCode.dateTime,
+        isNotNull: true,
+        defaultValue: null,
+        autoIncrement: false,
+        overrides: [],
+      ),
+      $ForGeneratedCode.columnDefinition(
+        type: $ForGeneratedCode.dateTime,
+        isNotNull: false,
+        defaultValue: null,
+        autoIncrement: false,
+        overrides: [],
+      ),
+      $ForGeneratedCode.columnDefinition(
+        type: $ForGeneratedCode.text,
+        isNotNull: false,
+        defaultValue: null,
+        autoIncrement: false,
+        overrides: [],
+      ),
+      $ForGeneratedCode.columnDefinition(
+        type: $ForGeneratedCode.dateTime,
+        isNotNull: true,
+        defaultValue: null,
+        autoIncrement: false,
+        overrides: [],
+      ),
+    ],
+    primaryKey: <String>['id'],
+    unique: <List<String>>[],
+    foreignKeys: [],
+    indexes: [
+      $ForGeneratedCode.indexDefinition(
+        name: null,
+        sqlName: null,
+        columns: ['requested_by_user_id'],
+      ),
+      $ForGeneratedCode.indexDefinition(
+        name: null,
+        sqlName: null,
+        columns: ['expires_at'],
+      ),
+      $ForGeneratedCode.indexDefinition(
+        name: 'kindStatus',
+        sqlName: 'kind_status',
+        columns: ['kind', 'status'],
+      ),
+      $ForGeneratedCode.indexDefinition(
+        name: 'subjectKindStatus',
+        sqlName: 'subject_kind_status',
+        columns: ['subject', 'kind', 'status'],
+      ),
+    ],
+    readRow: _$SupportRequest._$fromDatabase,
+  );
+
+  static SupportRequest? _$fromDatabase(RowReader row) {
+    final id = row.readString();
+    final kind = row.readString();
+    final subject = row.readString();
+    final requestedByUserId = row.readString();
+    final dataJson = row.readJsonValue();
+    final status = row.readString();
+    final createdAt = row.readDateTime();
+    final resolvedAt = row.readDateTime();
+    final resolvedBy = row.readString();
+    final expiresAt = row.readDateTime();
+    if (id == null &&
+        kind == null &&
+        subject == null &&
+        requestedByUserId == null &&
+        dataJson == null &&
+        status == null &&
+        createdAt == null &&
+        resolvedAt == null &&
+        resolvedBy == null &&
+        expiresAt == null) {
+      return null;
+    }
+    return _$SupportRequest._(
+      id!,
+      kind!,
+      subject!,
+      requestedByUserId!,
+      dataJson!,
+      status!,
+      createdAt!,
+      resolvedAt,
+      resolvedBy,
+      expiresAt!,
+    );
+  }
+
+  @override
+  String toString() =>
+      'SupportRequest(id: "$id", kind: "$kind", subject: "$subject", requestedByUserId: "$requestedByUserId", dataJson: "$dataJson", status: "$status", createdAt: "$createdAt", resolvedAt: "$resolvedAt", resolvedBy: "$resolvedBy", expiresAt: "$expiresAt")';
+}
+
+/// Extension methods for table defined in [SupportRequest].
+extension TableSupportRequestExt on Table<SupportRequest> {
+  /// Insert row into the `supportRequests` table.
+  ///
+  /// Returns a [InsertSingle] statement on which `.execute` must be
+  /// called for the row to be inserted.
+  InsertSingle<SupportRequest> insert({
+    required Expr<String> id,
+    required Expr<String> kind,
+    required Expr<String> subject,
+    required Expr<String> requestedByUserId,
+    required Expr<JsonValue> dataJson,
+    required Expr<String> status,
+    required Expr<DateTime> createdAt,
+    Expr<DateTime?>? resolvedAt,
+    Expr<String?>? resolvedBy,
+    required Expr<DateTime> expiresAt,
+  }) => $ForGeneratedCode.insertInto(
+    table: this,
+    values: [
+      id,
+      kind,
+      subject,
+      requestedByUserId,
+      dataJson,
+      status,
+      createdAt,
+      resolvedAt,
+      resolvedBy,
+      expiresAt,
+    ],
+  );
+
+  /// Insert row into the `supportRequests` table, or update the
+  /// existing row if it conflicts with the _primary key_.
+  ///
+  /// This is a shorthand for calling `.insert(...)` followed by
+  /// `.onConflict(.primaryKey)` and `.update(...)` to overwrite
+  /// the fields `kind`, `subject`, `requestedByUserId`, `dataJson`, `status`, `createdAt`, `resolvedAt`, `resolvedBy`, `expiresAt`,
+  /// with the values given, leaving the _primary key_ untouched.
+  ///
+  /// Returns an [UpsertSingle] statement on which `.execute()` must be
+  /// called for the row to be inserted or updated.
+  UpsertSingle<SupportRequest> upsert({
+    required Expr<String> id,
+    required Expr<String> kind,
+    required Expr<String> subject,
+    required Expr<String> requestedByUserId,
+    required Expr<JsonValue> dataJson,
+    required Expr<String> status,
+    required Expr<DateTime> createdAt,
+    Expr<DateTime?>? resolvedAt,
+    Expr<String?>? resolvedBy,
+    required Expr<DateTime> expiresAt,
+  }) =>
+      insert(
+            id: id,
+            kind: kind,
+            subject: subject,
+            requestedByUserId: requestedByUserId,
+            dataJson: dataJson,
+            status: status,
+            createdAt: createdAt,
+            resolvedAt: resolvedAt,
+            resolvedBy: resolvedBy,
+            expiresAt: expiresAt,
+          )
+          .onConflict(.primaryKey)
+          .update(
+            (_, excluded, set) => set(
+              kind: excluded.kind,
+              subject: excluded.subject,
+              requestedByUserId: excluded.requestedByUserId,
+              dataJson: excluded.dataJson,
+              status: excluded.status,
+              createdAt: excluded.createdAt,
+              resolvedAt: excluded.resolvedAt,
+              resolvedBy: excluded.resolvedBy,
+              expiresAt: excluded.expiresAt,
+            ),
+          );
+
+  /// Insert row into the `supportRequests` table.
+  ///
+  /// Returns a [InsertSingle] statement on which `.execute` must be
+  /// called for the row to be inserted.
+  InsertSingle<SupportRequest> insertValue({
+    required String id,
+    required String kind,
+    required String subject,
+    required String requestedByUserId,
+    required JsonValue dataJson,
+    required String status,
+    required DateTime createdAt,
+    DateTime? resolvedAt,
+    String? resolvedBy,
+    required DateTime expiresAt,
+  }) => $ForGeneratedCode.insertInto(
+    table: this,
+    values: [
+      id.asExpr,
+      kind.asExpr,
+      subject.asExpr,
+      requestedByUserId.asExpr,
+      dataJson.asExpr,
+      status.asExpr,
+      createdAt.asExpr,
+      resolvedAt.asExpr,
+      resolvedBy.asExpr,
+      expiresAt.asExpr,
+    ],
+  );
+
+  /// Insert row into the `supportRequests` table, or update the
+  /// existing row if it conflicts with the _primary key_.
+  ///
+  /// This is a shorthand for calling `.insertValue(...)` followed by
+  /// `.onConflict(.primaryKey)` and `.update(...)` to overwrite
+  /// the fields `kind`, `subject`, `requestedByUserId`, `dataJson`, `status`, `createdAt`, `resolvedAt`, `resolvedBy`, `expiresAt`,
+  /// with the values given, leaving the _primary key_ untouched.
+  ///
+  /// Returns an [UpsertSingle] statement on which `.execute()` must be
+  /// called for the row to be inserted or updated.
+  UpsertSingle<SupportRequest> upsertValue({
+    required String id,
+    required String kind,
+    required String subject,
+    required String requestedByUserId,
+    required JsonValue dataJson,
+    required String status,
+    required DateTime createdAt,
+    DateTime? resolvedAt,
+    String? resolvedBy,
+    required DateTime expiresAt,
+  }) =>
+      insertValue(
+            id: id,
+            kind: kind,
+            subject: subject,
+            requestedByUserId: requestedByUserId,
+            dataJson: dataJson,
+            status: status,
+            createdAt: createdAt,
+            resolvedAt: resolvedAt,
+            resolvedBy: resolvedBy,
+            expiresAt: expiresAt,
+          )
+          .onConflict(.primaryKey)
+          .update(
+            (_, excluded, set) => set(
+              kind: excluded.kind,
+              subject: excluded.subject,
+              requestedByUserId: excluded.requestedByUserId,
+              dataJson: excluded.dataJson,
+              status: excluded.status,
+              createdAt: excluded.createdAt,
+              resolvedAt: excluded.resolvedAt,
+              resolvedBy: excluded.resolvedBy,
+              expiresAt: excluded.expiresAt,
+            ),
+          );
+
+  /// Bulk insert rows into the `supportRequests` table.
+  ///
+  /// This method takes an `Iterable<T>` and requires that you provide
+  /// a _mapping function_ from `T` to each column to be inserted.
+  ///
+  /// If a mapping function is omitted, the _default value_ will be
+  /// inserted, or `NULL` if column is nullable and as no default value.
+  /// To explicitely insert `NULL`, use a _mapping function_ that maps
+  /// `T` to `null`.
+  ///
+  /// > [!NOTE]
+  /// > This method aims utilize database specific bulk insertion logic
+  /// > to ensure good performance. Database adapters may pipeline bulk
+  /// > insertions through multiple statements inside a transaction.
+  ///
+  /// Returns a [Insert] statement on which `.execute` must be
+  /// called for the rows to be inserted.
+  Insert<SupportRequest> insertValuesMapped<T>(
+    Iterable<T> rows, {
+    required String Function(T row) id,
+    required String Function(T row) kind,
+    required String Function(T row) subject,
+    required String Function(T row) requestedByUserId,
+    required JsonValue Function(T row) dataJson,
+    required String Function(T row) status,
+    required DateTime Function(T row) createdAt,
+    DateTime? Function(T row)? resolvedAt,
+    String? Function(T row)? resolvedBy,
+    required DateTime Function(T row) expiresAt,
+  }) => $ForGeneratedCode.insertValuesMapped(
+    table: this,
+    rows: rows,
+    mappings: [
+      id,
+      kind,
+      subject,
+      requestedByUserId,
+      dataJson,
+      status,
+      createdAt,
+      resolvedAt,
+      resolvedBy,
+      expiresAt,
+    ],
+  );
+
+  /// Delete a single row from the `supportRequests` table, specified by
+  /// _primary key_.
+  ///
+  /// Returns a [DeleteSingle] statement on which `.execute()` must be
+  /// called for the row to be deleted.
+  ///
+  /// To delete multiple rows, using `.where()` to filter which rows
+  /// should be deleted. If you wish to delete all rows, use
+  /// `.where((_) => toExpr(true)).delete()`.
+  DeleteSingle<SupportRequest> delete(String id) =>
+      $ForGeneratedCode.deleteSingle(byKey(id), _$SupportRequest._$table);
+}
+
+/// Extension methods for building queries against the `supportRequests` table.
+extension QuerySupportRequestExt on Query<(Expr<SupportRequest>,)> {
+  /// Lookup a single row in `supportRequests` table using the _primary key_.
+  ///
+  /// Returns a [QuerySingle] object, which returns at-most one row,
+  /// when `.fetch()` is called.
+  QuerySingle<(Expr<SupportRequest>,)> byKey(String id) =>
+      where((supportRequest) => supportRequest.id.equalsValue(id)).first;
+
+  /// Update all rows in the `supportRequests` table matching this [Query].
+  ///
+  /// The changes to be applied to each row matching this [Query] are
+  /// defined using the [updateBuilder], which is given an [Expr]
+  /// representation of the row being updated and a `set` function to
+  /// specify which fields should be updated. The result of the `set`
+  /// function should always be returned from the `updateBuilder`.
+  ///
+  /// Returns an [Update] statement on which `.execute()` must be called
+  /// for the rows to be updated.
+  ///
+  /// **Example:** decrementing `1` from the `value` field for each row
+  /// where `value > 0`.
+  /// ```dart
+  /// await db.mytable
+  ///   .where((row) => row.value > toExpr(0))
+  ///   .update((row, set) => set(
+  ///     value: row.value - toExpr(1),
+  ///   ))
+  ///   .execute();
+  /// ```
+  ///
+  /// > [!WARNING]
+  /// > The `updateBuilder` callback does not make the update, it builds
+  /// > the expressions for updating the rows. You should **never** invoke
+  /// > the `set` function more than once, and the result should always
+  /// > be returned immediately.
+  Update<SupportRequest> update(
+    UpdateSet<SupportRequest> Function(
+      Expr<SupportRequest> supportRequest,
+      UpdateSet<SupportRequest> Function({
+        Expr<String> id,
+        Expr<String> kind,
+        Expr<String> subject,
+        Expr<String> requestedByUserId,
+        Expr<JsonValue> dataJson,
+        Expr<String> status,
+        Expr<DateTime> createdAt,
+        Expr<DateTime?> resolvedAt,
+        Expr<String?> resolvedBy,
+        Expr<DateTime> expiresAt,
+      })
+      set,
+    )
+    updateBuilder,
+  ) => $ForGeneratedCode.update<SupportRequest>(
+    this,
+    _$SupportRequest._$table,
+    (supportRequest) => updateBuilder(
+      supportRequest,
+      ({
+        Expr<String>? id,
+        Expr<String>? kind,
+        Expr<String>? subject,
+        Expr<String>? requestedByUserId,
+        Expr<JsonValue>? dataJson,
+        Expr<String>? status,
+        Expr<DateTime>? createdAt,
+        Expr<DateTime?>? resolvedAt,
+        Expr<String?>? resolvedBy,
+        Expr<DateTime>? expiresAt,
+      }) => $ForGeneratedCode.buildUpdate<SupportRequest>([
+        id,
+        kind,
+        subject,
+        requestedByUserId,
+        dataJson,
+        status,
+        createdAt,
+        resolvedAt,
+        resolvedBy,
+        expiresAt,
+      ]),
+    ),
+  );
+
+  /// Delete all rows in the `supportRequests` table matching this [Query].
+  ///
+  /// Returns a [Delete] statement on which `.execute()` must be called
+  /// for the rows to be deleted.
+  Delete<SupportRequest> delete() =>
+      $ForGeneratedCode.delete(this, _$SupportRequest._$table);
+}
+
+/// Extension methods for building point queries against the `supportRequests` table.
+extension QuerySingleSupportRequestExt on QuerySingle<(Expr<SupportRequest>,)> {
+  /// Update the row (if any) in the `supportRequests` table matching this
+  /// [QuerySingle].
+  ///
+  /// The changes to be applied to the row matching this [QuerySingle] are
+  /// defined using the [updateBuilder], which is given an [Expr]
+  /// representation of the row being updated and a `set` function to
+  /// specify which fields should be updated. The result of the `set`
+  /// function should always be returned from the `updateBuilder`.
+  ///
+  /// Returns an [UpdateSingle] statement on which `.execute()` must be
+  /// called for the row to be updated. The resulting statement will
+  /// **not** fail, if there are no rows matching this query exists.
+  ///
+  /// **Example:** decrementing `1` from the `value` field the row with
+  /// `id = 1`.
+  /// ```dart
+  /// await db.mytable
+  ///   .byKey(1)
+  ///   .update((row, set) => set(
+  ///     value: row.value - toExpr(1),
+  ///   ))
+  ///   .execute();
+  /// ```
+  ///
+  /// > [!WARNING]
+  /// > The `updateBuilder` callback does not make the update, it builds
+  /// > the expressions for updating the rows. You should **never** invoke
+  /// > the `set` function more than once, and the result should always
+  /// > be returned immediately.
+  UpdateSingle<SupportRequest> update(
+    UpdateSet<SupportRequest> Function(
+      Expr<SupportRequest> supportRequest,
+      UpdateSet<SupportRequest> Function({
+        Expr<String> id,
+        Expr<String> kind,
+        Expr<String> subject,
+        Expr<String> requestedByUserId,
+        Expr<JsonValue> dataJson,
+        Expr<String> status,
+        Expr<DateTime> createdAt,
+        Expr<DateTime?> resolvedAt,
+        Expr<String?> resolvedBy,
+        Expr<DateTime> expiresAt,
+      })
+      set,
+    )
+    updateBuilder,
+  ) => $ForGeneratedCode.updateSingle<SupportRequest>(
+    this,
+    _$SupportRequest._$table,
+    (supportRequest) => updateBuilder(
+      supportRequest,
+      ({
+        Expr<String>? id,
+        Expr<String>? kind,
+        Expr<String>? subject,
+        Expr<String>? requestedByUserId,
+        Expr<JsonValue>? dataJson,
+        Expr<String>? status,
+        Expr<DateTime>? createdAt,
+        Expr<DateTime?>? resolvedAt,
+        Expr<String?>? resolvedBy,
+        Expr<DateTime>? expiresAt,
+      }) => $ForGeneratedCode.buildUpdate<SupportRequest>([
+        id,
+        kind,
+        subject,
+        requestedByUserId,
+        dataJson,
+        status,
+        createdAt,
+        resolvedAt,
+        resolvedBy,
+        expiresAt,
+      ]),
+    ),
+  );
+
+  /// Delete the row (if any) in the `supportRequests` table matching this [QuerySingle].
+  ///
+  /// Returns a [DeleteSingle] statement on which `.execute()` must be called
+  /// for the row to be deleted. The resulting statement will **not**
+  /// fail, if there are no rows matching this query exists.
+  DeleteSingle<SupportRequest> delete() =>
+      $ForGeneratedCode.deleteSingle(this, _$SupportRequest._$table);
+}
+
+/// Extension methods for expressions on a row in the `supportRequests` table.
+extension ExpressionSupportRequestExt on Expr<SupportRequest> {
+  /// UUIDv4 identifier, also used as the local part of the `Message-ID` header
+  /// on the email sent to `support@pub.dev`.
+  Expr<String> get id =>
+      $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
+
+  /// One of the [SupportRequestKind] values.
+  Expr<String> get kind =>
+      $ForGeneratedCode.field(this, 1, $ForGeneratedCode.text);
+
+  /// Fully qualified target of the request (for example, `package:<package>` or
+  /// `publisher:<publisherId>`), matching the `ModerationCaseRow.subject`
+  /// convention.
+  ///
+  /// Intentionally not a foreign key so records survive target removal until
+  /// [expiresAt]. Must not store email addresses; if a user-scoped kind is
+  /// added, use `User.userId` and update user merge and deletion handling.
+  Expr<String> get subject =>
+      $ForGeneratedCode.field(this, 2, $ForGeneratedCode.text);
+
+  /// The `User.userId` of the authenticated user who submitted the request.
+  Expr<String> get requestedByUserId =>
+      $ForGeneratedCode.field(this, 3, $ForGeneratedCode.text);
+
+  /// Kind-specific structured payload as a JSON object.
+  ///
+  /// Must not store free-text reasons, user email addresses, or other
+  /// unindexed personal data.
+  Expr<JsonValue> get dataJson =>
+      $ForGeneratedCode.field(this, 4, $ForGeneratedCode.jsonValue);
+
+  /// One of the [SupportRequestStatus] values.
+  Expr<String> get status =>
+      $ForGeneratedCode.field(this, 5, $ForGeneratedCode.text);
+
+  /// When the request was submitted (UTC).
+  Expr<DateTime> get createdAt =>
+      $ForGeneratedCode.field(this, 6, $ForGeneratedCode.dateTime);
+
+  /// When the request was fulfilled, rejected, or withdrawn (UTC).
+  Expr<DateTime?> get resolvedAt =>
+      $ForGeneratedCode.field(this, 7, $ForGeneratedCode.dateTime);
+
+  /// The `User.userId` (on withdrawal) or service agent ID (on fulfillment or
+  /// rejection) that resolved the request.
+  Expr<String?> get resolvedBy =>
+      $ForGeneratedCode.field(this, 8, $ForGeneratedCode.text);
+
+  /// When the request expires and becomes eligible for cleanup (UTC).
+  Expr<DateTime> get expiresAt =>
+      $ForGeneratedCode.field(this, 9, $ForGeneratedCode.dateTime);
+}
+
+extension ExpressionNullableSupportRequestExt on Expr<SupportRequest?> {
+  /// UUIDv4 identifier, also used as the local part of the `Message-ID` header
+  /// on the email sent to `support@pub.dev`.
+  Expr<String?> get id =>
+      $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
+
+  /// One of the [SupportRequestKind] values.
+  Expr<String?> get kind =>
+      $ForGeneratedCode.field(this, 1, $ForGeneratedCode.text);
+
+  /// Fully qualified target of the request (for example, `package:<package>` or
+  /// `publisher:<publisherId>`), matching the `ModerationCaseRow.subject`
+  /// convention.
+  ///
+  /// Intentionally not a foreign key so records survive target removal until
+  /// [expiresAt]. Must not store email addresses; if a user-scoped kind is
+  /// added, use `User.userId` and update user merge and deletion handling.
+  Expr<String?> get subject =>
+      $ForGeneratedCode.field(this, 2, $ForGeneratedCode.text);
+
+  /// The `User.userId` of the authenticated user who submitted the request.
+  Expr<String?> get requestedByUserId =>
+      $ForGeneratedCode.field(this, 3, $ForGeneratedCode.text);
+
+  /// Kind-specific structured payload as a JSON object.
+  ///
+  /// Must not store free-text reasons, user email addresses, or other
+  /// unindexed personal data.
+  Expr<JsonValue?> get dataJson =>
+      $ForGeneratedCode.field(this, 4, $ForGeneratedCode.jsonValue);
+
+  /// One of the [SupportRequestStatus] values.
+  Expr<String?> get status =>
+      $ForGeneratedCode.field(this, 5, $ForGeneratedCode.text);
+
+  /// When the request was submitted (UTC).
+  Expr<DateTime?> get createdAt =>
+      $ForGeneratedCode.field(this, 6, $ForGeneratedCode.dateTime);
+
+  /// When the request was fulfilled, rejected, or withdrawn (UTC).
+  Expr<DateTime?> get resolvedAt =>
+      $ForGeneratedCode.field(this, 7, $ForGeneratedCode.dateTime);
+
+  /// The `User.userId` (on withdrawal) or service agent ID (on fulfillment or
+  /// rejection) that resolved the request.
+  Expr<String?> get resolvedBy =>
+      $ForGeneratedCode.field(this, 8, $ForGeneratedCode.text);
+
+  /// When the request expires and becomes eligible for cleanup (UTC).
+  Expr<DateTime?> get expiresAt =>
+      $ForGeneratedCode.field(this, 9, $ForGeneratedCode.dateTime);
+
+  /// Check if the row is not `NULL`.
+  ///
+  /// This will check if _primary key_ fields in this row are `NULL`.
+  ///
+  /// If this is a reference lookup by subquery it might be more efficient
+  /// to check if the referencing field is `NULL`.
+  Expr<bool> isNotNull() => id.isNotNull();
+
+  /// Check if the row is `NULL`.
+  ///
+  /// This will check if _primary key_ fields in this row are `NULL`.
+  ///
+  /// If this is a reference lookup by subquery it might be more efficient
+  /// to check if the referencing field is `NULL`.
+  Expr<bool> isNull() => isNotNull().not();
+}
+
+/// `Table<SupportRequest>` conflict targets for use with `.onConflict`.
+enum SupportRequestConflict {
+  /// Conflict with an existing row that has a matching primary key.
+  ///
+  /// Thus, the other row has matching values for:
+  /// `id`.
+  primaryKey(['id']);
+
+  const SupportRequestConflict(this._fields);
+
+  final List<String> _fields;
+}
+
+extension InsertSupportRequestExt on Insert<SupportRequest> {
+  /// Build an `INSERT` statement with an `ON CONFLICT` clause.
+  ///
+  /// The [target] argument specifies the _conflict target_ to be
+  /// handled. The _conflict target_ is always a `UNIQUE` constraint or
+  /// `PRIMARY KEY` constraint.
+  ///
+  /// If a row to be inserted violates the _conflict target_ constraint,
+  /// then the conflict action is triggered:
+  /// * `.doNothing()` to skip insertion of the new row, and,
+  /// * `.update((supportRequest, excluded, set) => set(...))` to
+  ///   update the conflicting row.
+  ///
+  /// If a row to be inserted violates a constraint other than the one
+  /// specified in _conflict target_ then the entire `INSERT` statement
+  /// will fail.
+  ///
+  /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
+  InsertOnConflict<SupportRequest> onConflict(SupportRequestConflict target) =>
+      $ForGeneratedCode.insertOnConflict(this, target._fields);
+}
+
+extension InsertOnConflictSupportRequestExt
+    on InsertOnConflict<SupportRequest> {
+  /// Build an `INSERT` statement an [upsert-clause][1].
+  ///
+  /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
+  /// constraint previously specified as _conflict target_, the existing
+  /// row is updated using the expressions defined with the
+  /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
+  ///   * `supportRequest` an [Expr] representing the existing row in
+  ///     the database,
+  ///   * `excluded` an [Expr] representing the row to be inserted in the
+  ///     database, and,
+  ///   * `set` a function to specify which fields should be updated and
+  ///     build the [UpdateSet].
+  ///
+  /// The result of the `set` function should always be immediately
+  /// returned from the [updateBuilder].
+  ///
+  /// **Example:** Insert a counter with `count = 2` or increment the
+  /// existing row, if a `PRIMARY KEY` conflict occurs.
+  /// ```dart
+  /// await db.counters.insertValue(
+  ///     name: 'my-counter', // primary key
+  ///     count: 2,
+  ///   )
+  ///   .onConflict(.primaryKey)
+  ///   .update((counter, excluded, set) => set(
+  ///     count: counter.count + excluded.count,
+  ///   ))
+  ///   .execute();
+  /// ```
+  ///
+  /// This is equivalent to
+  /// `INSERT ... ON CONFLICT (...) UPDATE SET ...` in SQL.
+  ///
+  /// > [!WARNING]
+  /// > The `updateBuilder` callback does not make the update, it builds
+  /// > the expressions for updating the rows. You should **never** invoke
+  /// > the `set` function more than once, and the result should always
+  /// > be returned immediately.
+  ///
+  /// [1]: https://www.sqlite.org/lang_upsert.html
+  Upsert<SupportRequest> update(
+    UpdateSet<SupportRequest> Function(
+      Expr<SupportRequest> supportRequest,
+      Expr<SupportRequest> excluded,
+      UpdateSet<SupportRequest> Function({
+        Expr<String> id,
+        Expr<String> kind,
+        Expr<String> subject,
+        Expr<String> requestedByUserId,
+        Expr<JsonValue> dataJson,
+        Expr<String> status,
+        Expr<DateTime> createdAt,
+        Expr<DateTime?> resolvedAt,
+        Expr<String?> resolvedBy,
+        Expr<DateTime> expiresAt,
+      })
+      set,
+    )
+    updateBuilder,
+  ) => $ForGeneratedCode.updateOnConflict<SupportRequest>(
+    this,
+    (supportRequest, excluded) => updateBuilder(
+      supportRequest,
+      excluded,
+      ({
+        Expr<String>? id,
+        Expr<String>? kind,
+        Expr<String>? subject,
+        Expr<String>? requestedByUserId,
+        Expr<JsonValue>? dataJson,
+        Expr<String>? status,
+        Expr<DateTime>? createdAt,
+        Expr<DateTime?>? resolvedAt,
+        Expr<String?>? resolvedBy,
+        Expr<DateTime>? expiresAt,
+      }) => $ForGeneratedCode.buildUpdate<SupportRequest>([
+        id,
+        kind,
+        subject,
+        requestedByUserId,
+        dataJson,
+        status,
+        createdAt,
+        resolvedAt,
+        resolvedBy,
+        expiresAt,
+      ]),
+    ),
+  );
+}
+
+extension InsertSingleSupportRequestExt on InsertSingle<SupportRequest> {
+  /// Build an `INSERT` statement with an `ON CONFLICT` clause.
+  ///
+  /// The [target] argument specifies the _conflict target_ to be
+  /// handled. The _conflict target_ is always a `UNIQUE` constraint or
+  /// `PRIMARY KEY` constraint.
+  ///
+  /// If a row to be inserted violates the _conflict target_ constraint,
+  /// then the conflict action is triggered:
+  /// * `.doNothing()` to skip insertion of the new row, and,
+  /// * `.update((supportRequest, excluded, set) => set(...))` to
+  ///   update the conflicting row.
+  ///
+  /// If a row to be inserted violates a constraint other than the one
+  /// specified in _conflict target_ then the entire `INSERT` statement
+  /// will fail.
+  ///
+  /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
+  InsertOnConflictSingle<SupportRequest> onConflict(
+    SupportRequestConflict target,
+  ) => $ForGeneratedCode.insertOnConflictSingle(this, target._fields);
+}
+
+extension InsertOnConflictSingleSupportRequestExt
+    on InsertOnConflictSingle<SupportRequest> {
+  /// Build an `INSERT` statement an [upsert-clause][1].
+  ///
+  /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
+  /// constraint previously specified as _conflict target_, the existing
+  /// row is updated using the expressions defined with the
+  /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
+  ///   * `supportRequest` an [Expr] representing the existing row in
+  ///     the database,
+  ///   * `excluded` an [Expr] representing the row to be inserted in the
+  ///     database, and,
+  ///   * `set` a function to specify which fields should be updated and
+  ///     build the [UpdateSet].
+  ///
+  /// The result of the `set` function should always be immediately
+  /// returned from the [updateBuilder].
+  ///
+  /// **Example:** Insert a counter with `count = 2` or increment the
+  /// existing row, if a `PRIMARY KEY` conflict occurs.
+  /// ```dart
+  /// await db.counters.insertValue(
+  ///     name: 'my-counter', // primary key
+  ///     count: 2,
+  ///   )
+  ///   .onConflict(.primaryKey)
+  ///   .update((counter, excluded, set) => set(
+  ///     count: counter.count + excluded.count,
+  ///   ))
+  ///   .execute();
+  /// ```
+  ///
+  /// This is equivalent to
+  /// `INSERT ... ON CONFLICT (...) UPDATE SET ...` in SQL.
+  ///
+  /// > [!WARNING]
+  /// > The `updateBuilder` callback does not make the update, it builds
+  /// > the expressions for updating the rows. You should **never** invoke
+  /// > the `set` function more than once, and the result should always
+  /// > be returned immediately.
+  ///
+  /// [1]: https://www.sqlite.org/lang_upsert.html
+  UpsertSingle<SupportRequest> update(
+    UpdateSet<SupportRequest> Function(
+      Expr<SupportRequest> supportRequest,
+      Expr<SupportRequest> excluded,
+      UpdateSet<SupportRequest> Function({
+        Expr<String> id,
+        Expr<String> kind,
+        Expr<String> subject,
+        Expr<String> requestedByUserId,
+        Expr<JsonValue> dataJson,
+        Expr<String> status,
+        Expr<DateTime> createdAt,
+        Expr<DateTime?> resolvedAt,
+        Expr<String?> resolvedBy,
+        Expr<DateTime> expiresAt,
+      })
+      set,
+    )
+    updateBuilder,
+  ) => $ForGeneratedCode.updateOnConflictSingle<SupportRequest>(
+    this,
+    (supportRequest, excluded) => updateBuilder(
+      supportRequest,
+      excluded,
+      ({
+        Expr<String>? id,
+        Expr<String>? kind,
+        Expr<String>? subject,
+        Expr<String>? requestedByUserId,
+        Expr<JsonValue>? dataJson,
+        Expr<String>? status,
+        Expr<DateTime>? createdAt,
+        Expr<DateTime?>? resolvedAt,
+        Expr<String?>? resolvedBy,
+        Expr<DateTime>? expiresAt,
+      }) => $ForGeneratedCode.buildUpdate<SupportRequest>([
+        id,
+        kind,
+        subject,
+        requestedByUserId,
+        dataJson,
+        status,
+        createdAt,
+        resolvedAt,
+        resolvedBy,
+        expiresAt,
+      ]),
     ),
   );
 }

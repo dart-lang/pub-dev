@@ -3,9 +3,12 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:_pub_shared/data/package_api.dart';
+import 'package:clock/clock.dart';
 
 import '../../../../database/schema.dart';
+import '../../../../package/deletion_request_backend.dart';
 import '../../../../shared/urls.dart' as urls;
+import '../../../../shared/utils.dart' show shortDateFormat;
 import '../../../dom/dom.dart' as d;
 import '../../../dom/material.dart' as material;
 import '../shared/toc.dart';
@@ -17,6 +20,9 @@ d.Node packageAdminPageNode({
   required List<String> uploaderEmails,
   required List<String> retractableVersions,
   required List<String> retractedVersions,
+  required List<PackageDeletionVersionOption> deletionVersions,
+  required int totalVisibleVersions,
+  PendingPackageDeletionRequestView? pendingDeletionRequest,
 }) {
   final pkgHasPublisher = package.publisherId != null;
   return d.fragment([
@@ -49,6 +55,7 @@ d.Node packageAdminPageNode({
           TocNode('Version retraction', href: '#version-retraction'),
         ],
       ),
+      TocNode('Request deletion', href: '#request-deletion'),
     ]),
     d.a(name: 'ownership'),
     d.h2(text: 'Package ownership'),
@@ -316,7 +323,322 @@ d.Node packageAdminPageNode({
           ),
       ],
     ),
+    _requestDeletion(
+      package: package,
+      deletionVersions: deletionVersions,
+      totalVisibleVersions: totalVisibleVersions,
+      pendingDeletionRequest: pendingDeletionRequest,
+    ),
   ]);
+}
+
+d.Node _requestDeletion({
+  required PackageRow package,
+  required List<PackageDeletionVersionOption> deletionVersions,
+  required int totalVisibleVersions,
+  required PendingPackageDeletionRequestView? pendingDeletionRequest,
+}) {
+  final now = clock.now().toUtc();
+  final pkgWithinWindow = isWithinDeletionPolicyWindow(package.createdAt, now);
+  final createdDate = shortDateFormat.format(package.createdAt);
+  final unlistedItem = package.isDiscontinued
+      ? '**Unlist the package** to hide it from default search results while keeping it publicly available.'
+      : '[**Unlist the package**](#unlisted) to hide it from default search results while keeping it publicly available.';
+
+  return d.div(
+    id: '-pkg-admin-deletion-section',
+    classes: ['pkg-admin-deletion-section'],
+    children: [
+      d.a(name: 'request-deletion'),
+      d.h2(text: 'Request deletion'),
+      d.div(
+        classes: ['pkg-admin-deletion-alternatives'],
+        children: [
+          d.markdown(
+            'Published packages and versions normally cannot be deleted so that '
+            'existing dependents do not break (see the [pub.dev policy](/policy)). '
+            '**Consider these alternatives before requesting deletion:**',
+          ),
+          d.ul(
+            children: [
+              d.li(
+                child: d.markdown(
+                  '[**Mark as discontinued**](#discontinued) to hide an '
+                  'unmaintained package from search results and optionally '
+                  'suggest a replacement, without breaking existing users.',
+                ),
+              ),
+              d.li(child: d.markdown(unlistedItem)),
+              d.li(
+                child: d.markdown(
+                  '[**Retract a version**](#version-retraction) (within 7 days '
+                  'of publication) to warn developers and stop new dependencies '
+                  'on a broken release without breaking existing lockfiles.',
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+      d.markdown(
+        'Deletion requests are reviewed manually by the pub.dev support team. '
+        'Exceptions are typically granted for accidental publications reported '
+        'within 48 hours with no widespread usage, or for unauthorized or '
+        'sensitive content. Submitting this form notifies `support@pub.dev`.',
+      ),
+      d.p(
+        children: [
+          d.text('This package was first published on '),
+          d.strong(text: createdDate),
+          d.text(
+            pkgWithinWindow
+                ? ' (within the 48-hour window).'
+                : ' (older than 48 hours).',
+          ),
+        ],
+      ),
+      d.p(
+        classes: ['warning'],
+        text:
+            'If you accidentally published a secret or credential, revoke and '
+            'rotate it immediately. Deletion requests are reviewed manually, '
+            'mirrors and caches may hold copies, and deleted archives are '
+            'retained for about 2 months before permanent removal. Do not '
+            'paste secret values into the reason field.',
+      ),
+      if (pendingDeletionRequest != null)
+        _pendingDeletionRequestNode(pendingDeletionRequest)
+      else
+        _deletionRequestFormNode(
+          deletionVersions: deletionVersions,
+          totalVisibleVersions: totalVisibleVersions,
+          now: now,
+        ),
+    ],
+  );
+}
+
+d.Node _pendingDeletionRequestNode(PendingPackageDeletionRequestView view) {
+  final req = view.request;
+  final data = view.data;
+  final versions = data.versions;
+  final scopeText = versions == null
+      ? 'Entire package'
+      : 'Specific versions: ${versions.join(', ')}';
+  final categoryLabel =
+      PackageDeletionReasonCategory.labels[data.reasonCategory] ??
+      data.reasonCategory;
+  final rows = <({String label, d.Node value})>[
+    (label: 'Request ID', value: d.code(text: req.id)),
+    (label: 'Scope', value: d.text(scopeText)),
+    (label: 'Category', value: d.text(categoryLabel)),
+    (
+      label: 'Requested by',
+      value: d.text(view.requestedByEmail ?? '<deleted-user>'),
+    ),
+    (label: 'Submitted', value: d.text(shortDateFormat.format(req.createdAt))),
+  ];
+
+  return d.div(
+    id: '-pkg-admin-deletion-pending',
+    classes: ['pkg-admin-deletion-pending'],
+    children: [
+      d.h3(text: 'Pending deletion request'),
+      d.p(
+        text:
+            'A deletion request for this package is awaiting review by the '
+            'pub.dev support team. Only one pending request is allowed per '
+            'package at a time; withdraw it below to cancel or submit a '
+            'different request.',
+      ),
+      material.dataTable<({String label, d.Node value})>(
+        id: '-pkg-admin-deletion-pending-table',
+        ariaLabel: 'Pending deletion request details',
+        columns: [
+          material.DataTableColumn(
+            headerContent: d.text('Field'),
+            renderCell: (row) => d.strong(text: row.label),
+          ),
+          material.DataTableColumn(
+            headerContent: d.text('Value'),
+            renderCell: (row) => row.value,
+          ),
+        ],
+        entries: rows,
+      ),
+      d.p(
+        child: material.button(
+          id: '-pkg-admin-deletion-withdraw-button',
+          classes: ['pub-button-danger'],
+          raised: true,
+          attributes: {'data-request-id': req.id},
+          label: 'Withdraw deletion request',
+        ),
+      ),
+    ],
+  );
+}
+
+d.Node _deletionRequestFormNode({
+  required List<PackageDeletionVersionOption> deletionVersions,
+  required int totalVisibleVersions,
+  required DateTime now,
+}) {
+  final canSelectVersions = totalVisibleVersions > 1;
+  final hasMoreVersions = totalVisibleVersions > deletionVersions.length;
+  return d.div(
+    id: '-pkg-admin-deletion-form',
+    attributes: {'data-total-visible-versions': '$totalVisibleVersions'},
+    children: [
+      if (canSelectVersions) ...[
+        material.radioButtons(
+          name: 'deletion-scope',
+          leadingText: 'Scope',
+          classes: ['pkg-admin-deletion-scope'],
+          initialValue: PackageDeletionScope.package,
+          radios: [
+            (
+              id: '-pkg-admin-deletion-scope-package',
+              label: 'Entire package ($totalVisibleVersions visible versions)',
+              value: PackageDeletionScope.package,
+            ),
+            (
+              id: '-pkg-admin-deletion-scope-versions',
+              label: 'Specific versions',
+              value: PackageDeletionScope.versions,
+            ),
+          ],
+        ),
+        d.div(
+          id: '-pkg-admin-deletion-versions-block',
+          classes: [
+            '-pub-form-checkbox-indent',
+            '-pub-form-block-hidden',
+            'pkg-admin-deletion-versions-block',
+          ],
+          children: [
+            d.p(
+              text:
+                  'Select the versions to delete. At least one visible version '
+                  'must be kept; choose "Entire package" to delete them all.',
+            ),
+            if (hasMoreVersions)
+              d.p(
+                text:
+                    'Showing the ${deletionVersions.length} most recently '
+                    'published of $totalVisibleVersions visible versions.',
+              ),
+            d.div(
+              classes: ['pkg-admin-deletion-version-list'],
+              children: [
+                for (var i = 0; i < deletionVersions.length; i++)
+                  _deletionVersionCheckbox(i, deletionVersions[i], now),
+              ],
+            ),
+            if (hasMoreVersions)
+              d.div(
+                classes: ['-pub-form-textfield-row'],
+                child: material.textField(
+                  id: '-pkg-admin-deletion-extra-versions',
+                  label: 'Additional older versions (comma-separated)',
+                ),
+              ),
+          ],
+        ),
+      ] else
+        d.p(
+          text:
+              'This package has only one visible version, so a deletion '
+              'request applies to the entire package.',
+        ),
+      d.div(
+        classes: ['-pub-form-textfield-row'],
+        child: material.dropdown(
+          id: '-pkg-admin-deletion-category',
+          label: 'Reason category',
+          classes: ['-admin-dropdown'],
+          options: [
+            material.option(
+              value: '',
+              text: 'Select a category...',
+              disabled: true,
+              selected: true,
+            ),
+            for (final category in PackageDeletionReasonCategory.values)
+              material.option(
+                value: category,
+                text: PackageDeletionReasonCategory.labels[category]!,
+              ),
+          ],
+        ),
+      ),
+      d.div(
+        classes: ['-pub-form-textfield-row'],
+        child: material.textArea(
+          id: '-pkg-admin-deletion-reason',
+          label:
+              'Reason (required, at least $minDeletionReasonLength characters)',
+          rows: 5,
+          cols: 60,
+          maxLength: maxDeletionReasonLength,
+        ),
+      ),
+      d.div(
+        classes: ['-pub-form-checkbox-row'],
+        child: material.checkbox(
+          id: '-pkg-admin-deletion-acknowledge',
+          label:
+              'I understand that deleted package names and version numbers are '
+              'permanently blocked and cannot be reused, and that other '
+              'administrators of this package will be copied on the request '
+              'email.',
+          checked: false,
+        ),
+      ),
+      d.p(
+        child: material.button(
+          id: '-pkg-admin-deletion-submit-button',
+          classes: ['pub-button-danger'],
+          raised: true,
+          label: 'Request deletion',
+        ),
+      ),
+    ],
+  );
+}
+
+d.Node _deletionVersionCheckbox(
+  int index,
+  PackageDeletionVersionOption option,
+  DateTime now,
+) {
+  final id = '-pkg-admin-deletion-version-$index';
+  final window = isWithinDeletionPolicyWindow(option.createdAt, now)
+      ? 'within 48h'
+      : 'older than 48h';
+  final retracted = option.isRetracted ? ', retracted' : '';
+  return d.div(
+    classes: ['pub-checkbox'],
+    children: [
+      d.input(
+        type: 'checkbox',
+        id: id,
+        classes: ['pub-checkbox-input', '-pkg-admin-deletion-version-checkbox'],
+        value: option.version,
+      ),
+      d.label(
+        classes: ['pub-checkbox-label'],
+        attributes: {'for': id},
+        children: [
+          d.code(text: option.version),
+          d.text(
+            ' (published ${shortDateFormat.format(option.createdAt)}, '
+            '$window$retracted)',
+          ),
+        ],
+      ),
+    ],
+  );
 }
 
 d.Node _automatedPublishing(PackageRow package) {

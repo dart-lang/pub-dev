@@ -4,6 +4,7 @@
 
 import '../../audit/models.dart';
 import '../../database/schema.dart';
+import '../../package/deletion_request_backend.dart';
 import '../../package/models.dart';
 import '../../shared/urls.dart' as urls;
 import 'detail_page.dart';
@@ -18,8 +19,11 @@ String renderPkgAdminPage(
   List<String> userPublishers,
   List<String> uploaderEmails,
   List<String> retractableVersions,
-  List<String> retractedVersions,
-) {
+  List<String> retractedVersions, {
+  required List<PackageDeletionVersionOption> deletionVersions,
+  required int totalVisibleVersions,
+  PendingPackageDeletionRequestView? pendingDeletionRequest,
+}) {
   final tabs = buildPackageTabs(
     data: data,
     tab: .admin,
@@ -32,6 +36,9 @@ String renderPkgAdminPage(
         uploaderEmails: uploaderEmails,
         retractableVersions: retractableVersions,
         retractedVersions: retractedVersions,
+        deletionVersions: deletionVersions,
+        totalVisibleVersions: totalVisibleVersions,
+        pendingDeletionRequest: pendingDeletionRequest,
       ),
     ),
   );

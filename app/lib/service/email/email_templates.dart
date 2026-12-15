@@ -428,3 +428,55 @@ EmailMessage createReportPageAdminEmail({
     ccRecipients: [EmailAddress(userEmail)],
   );
 }
+
+/// Creates the [EmailMessage] sent to `support@pub.dev` (CCing all package
+/// administrators) when a package administrator submits a deletion request.
+EmailMessage createPackageDeletionRequestSupportEmail({
+  required String requestId,
+  required String packageName,
+  required List<EmailAddress> ccRecipients,
+  required String bodyText,
+}) {
+  return EmailMessage(
+    _notificationsFrom,
+    [EmailAddress('support@pub.dev')],
+    'pub.dev package deletion request: $packageName ($requestId)',
+    bodyText,
+    localMessageId: requestId,
+    ccRecipients: List.of(ccRecipients),
+    replyTos: const ['support@pub.dev'],
+  );
+}
+
+/// Creates the threaded reply [EmailMessage] sent to `support@pub.dev` (CCing
+/// all package administrators) when a pending package deletion request is
+/// withdrawn.
+EmailMessage createPackageDeletionRequestWithdrawnEmail({
+  required String messageId,
+  required String requestId,
+  required String packageName,
+  required List<String>? versions,
+  required String withdrawnByEmail,
+  required List<EmailAddress> ccRecipients,
+}) {
+  final target = versions == null
+      ? 'the entire package'
+      : 'version(s): ${versions.join(', ')}';
+  final bodyText =
+      '''Deletion request $requestId for package $packageName ($target) was withdrawn by $withdrawnByEmail.
+
+No deletion action should be taken for this request.
+
+[package-deletion-request]
+''';
+  return EmailMessage(
+    _notificationsFrom,
+    [EmailAddress('support@pub.dev')],
+    'Re: pub.dev package deletion request: $packageName ($requestId)',
+    bodyText,
+    localMessageId: messageId,
+    inReplyToLocalMessageId: requestId,
+    ccRecipients: List.of(ccRecipients),
+    replyTos: const ['support@pub.dev'],
+  );
+}
