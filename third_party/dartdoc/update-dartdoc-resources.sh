@@ -11,6 +11,11 @@ if [[ -z "$DARTDOC_VERSION" ]]; then
   exit 1
 fi
 
+if [[ "$DARTDOC_VERSION" == "9.0.11" ]]; then
+  echo "Refusing to overwrite docs.dart.js at dartdoc 9.0.11; see README.md (pinned to 08bff7daef9142ed6a2987f0f52608e4323fcee2)." >&2
+  exit 1
+fi
+
 TEMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TEMP_DIR"' EXIT
 
