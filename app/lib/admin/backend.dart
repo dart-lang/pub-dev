@@ -816,11 +816,16 @@ class AdminBackend {
             (mc.resolvedAt == null && newStatus == ModerationStatus.pending),
         'resolved timestamp in conflict with status',
       );
+      final newKind = kind ?? mc.kind;
+      InvalidInputException.check(
+        (newKind == ModerationKind.appeal) == (mc.appealedCaseId != null),
+        'kind in conflict with appealedCaseId',
+      );
       return await db.moderationCases
           .byKey(caseId)
           .update(
             (_, set) => set(
-              kind: (kind ?? mc.kind).asExpr,
+              kind: newKind.asExpr,
               reporterEmail: (reporterEmail ?? mc.reporterEmail).asExpr,
               source: (source ?? mc.source).asExpr,
               status: newStatus.asExpr,
