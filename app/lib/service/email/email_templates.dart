@@ -16,7 +16,7 @@ final _lenientEmailRegExp = RegExp(r'^\S+@\S+\.\S+$');
 /// Strict regular expression used in <input type="email" />
 /// https://html.spec.whatwg.org/multipage/input.html#valid-e-mail-address
 final _strictEmailRegExp = RegExp(
-  r'''[a-zA-Z0-9.!#$%&'*+\/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$''',
+  r'''^[a-zA-Z0-9.!#$%&'*+\/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$''',
 );
 
 /// Matches the local part of the email's message-id field, with relaxed rules:
@@ -96,9 +96,6 @@ bool isValidEmail(String email) {
 
   // strict pattern check
   if (!_strictEmailRegExp.hasMatch(email)) return false;
-
-  // also reject commas
-  if (email.contains(',')) return false;
 
   // checking for IPv4 or IPv6 addresses
   var isInternetAddress = false;
