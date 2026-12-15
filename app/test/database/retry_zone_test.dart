@@ -46,6 +46,38 @@ void main() {
     );
 
     testWithProfile(
+      'DatabaseConnectionTimeoutException is not retried',
+      fn: () async {
+        int count = 0;
+
+        await expectLater(
+          () async => await primaryDatabase.withRetry((db) async {
+            count++;
+            throw _FakeConnectionTimeoutException();
+          }),
+          throwsA(isA<DatabaseConnectionTimeoutException>()),
+        );
+        expect(count, 1);
+      },
+    );
+
+    testWithProfile(
+      'DatabaseConnectionBrokenException is retried 3 times',
+      fn: () async {
+        int count = 0;
+
+        await expectLater(
+          () async => await primaryDatabase.withRetry((db) async {
+            count++;
+            throw _FakeConnectionBrokenException();
+          }),
+          throwsA(isA<DatabaseConnectionBrokenException>()),
+        );
+        expect(count, 3);
+      },
+    );
+
+    testWithProfile(
       'retried 3 times',
       fn: () async {
         int count = 0;
@@ -125,6 +157,68 @@ void main() {
           throwsA(isA<NotFoundException>()),
         );
         expect(count, 1);
+      },
+    );
+
+    testWithProfile(
+      'DatabaseConnectionTimeoutException is not retried',
+      fn: () async {
+        int count = 0;
+
+        await expectLater(
+          () async => await primaryDatabase.transactWithRetry((db) async {
+            count++;
+            throw _FakeConnectionTimeoutException();
+          }),
+          throwsA(
+            isA<TransactionAbortedException>().having(
+              (e) => e.reason,
+              'reason',
+              isA<DatabaseConnectionTimeoutException>(),
+            ),
+          ),
+        );
+        expect(count, 1);
+      },
+    );
+
+    testWithProfile(
+      'nested DatabaseConnectionTimeoutException is not retried',
+      fn: () async {
+        int count = 0;
+
+        await expectLater(
+          () async => await primaryDatabase.transactWithRetry((db) async {
+            await primaryDatabase.transactWithRetry((db) async {
+              count++;
+              throw _FakeConnectionTimeoutException();
+            });
+          }),
+          throwsA(isA<TransactionAbortedException>()),
+        );
+        expect(count, 1);
+      },
+    );
+
+    testWithProfile(
+      'DatabaseConnectionBrokenException is retried 3 times',
+      fn: () async {
+        int count = 0;
+
+        await expectLater(
+          () async => await primaryDatabase.transactWithRetry((db) async {
+            count++;
+            throw _FakeConnectionBrokenException();
+          }),
+          throwsA(
+            isA<TransactionAbortedException>().having(
+              (e) => e.reason,
+              'reason',
+              isA<DatabaseConnectionBrokenException>(),
+            ),
+          ),
+        );
+        expect(count, 3);
       },
     );
 
@@ -357,6 +451,12 @@ void main() {
     );
   });
 }
+
+final class _FakeConnectionTimeoutException
+    extends DatabaseConnectionTimeoutException {}
+
+final class _FakeConnectionBrokenException
+    extends DatabaseConnectionBrokenException {}
 
 extension on Database<PrimarySchema> {
   Future<void> insertBadData() => taskDependencies

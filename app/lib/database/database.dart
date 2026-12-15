@@ -466,11 +466,15 @@ extension PrimaryDatabaseExt on PrimaryDatabase {
   /// The retry block is tracked with a [Zone], and if multiple retries are embeded
   /// (with or without transaction), only the outermost block will be retried.
   ///
-  /// The call is retried if the generic [DatabaseException] is throw, which may be a
-  /// connection issue, deadlock, timeout, constraint or any query-related problem.
+  /// The call is retried on [DatabaseException] (such as a broken connection,
+  /// deadlock, constraint, or query-related error), except for
+  /// [DatabaseConnectionTimeoutException] (including when wrapped as
+  /// [TransactionAbortedException.reason]), because a timed-out attempt has
+  /// already waited for the full connection or query timeout and retrying
+  /// amplifies pool contention.
   ///
-  /// However, if inside the transaction an [Error] is thrown, or if the wrapped exception
-  /// is [ResponseException], we don't retry [fn].
+  /// If an [Error] or [ResponseException] is thrown inside a transaction, it is
+  /// rethrown without retrying [fn].
   Future<K> withRetry<K>(
     Future<K> Function(Database<PrimarySchema> db) fn,
   ) async {
@@ -482,11 +486,15 @@ extension PrimaryDatabaseExt on PrimaryDatabase {
   /// The retry block is tracked with a [Zone], and if multiple retries are embeded
   /// (with or without transaction), only the outermost block will be retried.
   ///
-  /// The call is retried if the generic [DatabaseException] is throw, which may be a
-  /// connection issue, deadlock, timeout, constraint or any query-related problem.
+  /// The call is retried on [DatabaseException] (such as a broken connection,
+  /// deadlock, constraint, or query-related error), except for
+  /// [DatabaseConnectionTimeoutException] (including when wrapped as
+  /// [TransactionAbortedException.reason]), because a timed-out attempt has
+  /// already waited for the full connection or query timeout and retrying
+  /// amplifies pool contention.
   ///
-  /// However, if inside the transaction an [Error] is thrown, or if the wrapped exception
-  /// is [ResponseException], we don't retry [fn].
+  /// If an [Error] or [ResponseException] is thrown inside a transaction, it is
+  /// rethrown without retrying [fn].
   ///
   /// The transaction uses the default isolation level, unless [serializable] is
   /// set. Use it for transactions that create or change significant user,
@@ -564,7 +572,7 @@ extension PrimaryDatabaseExt on PrimaryDatabase {
               }
             },
             maxAttempts: 3,
-            retryIf: (e) => e is DatabaseException,
+            retryIf: _shouldRetryDatabaseException,
           );
         },
       );
@@ -572,6 +580,16 @@ extension PrimaryDatabaseExt on PrimaryDatabase {
       return await fn(_db);
     }
   }
+}
+
+/// Returns whether [PrimaryDatabaseExt._withRetryZone] should retry after [e].
+bool _shouldRetryDatabaseException(Exception e) {
+  if (e is! DatabaseException) return false;
+  Exception inner = e;
+  while (inner is TransactionAbortedException) {
+    inner = inner.reason;
+  }
+  return inner is! DatabaseConnectionTimeoutException;
 }
 
 /// Thrown to roll back the transaction in [PrimaryDatabaseExt.migrateDryRun].
