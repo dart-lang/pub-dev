@@ -112,6 +112,11 @@ Future<void> backfillNewFields() async {
     ),
   );
 
+  _logger.info('Deleting PackageVersionInfo entities from Datastore...');
+  await dbService.deleteWithQuery<PackageVersionInfo>(
+    dbService.query<PackageVersionInfo>(),
+  );
+
   await _deleteKind<SecurityAdvisory>(
     'SecurityAdvisory',
     _keys<String>(
