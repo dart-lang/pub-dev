@@ -855,7 +855,13 @@ class IntegrityChecker extends _BaseIntegrityChecker {
         yield 'ModerationCase "${mc.caseId}" is pending but has `grounds`, `violation` or `reason`.';
       }
     } else {
-      if (mc.grounds != ModerationGrounds.none &&
+      // Rows resolved before `grounds` was introduced (2026-10-20) have none.
+      final isLegacyResolved =
+          mc.grounds == null &&
+          mc.resolvedAt != null &&
+          mc.resolvedAt!.isBefore(DateTime.utc(2026, 10, 21));
+      if (!isLegacyResolved &&
+          mc.grounds != ModerationGrounds.none &&
           !ModerationGrounds.resolveValues.contains(mc.grounds)) {
         yield 'ModerationCase "${mc.caseId}" has invalid `grounds`.';
       }
