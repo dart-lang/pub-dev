@@ -1,34 +1,5 @@
 indexes:
 
-- kind: AuditLogRecord
-  properties:
-  - name: users
-  - name: created
-    direction: desc
-
-- kind: AuditLogRecord
-  properties:
-  - name: packages
-  - name: created
-    direction: desc
-
-- kind: AuditLogRecord
-  properties:
-  - name: packageVersions
-  - name: created
-    direction: desc
-
-- kind: AuditLogRecord
-  properties:
-  - name: kind
-  - name: created
-
-- kind: AuditLogRecord
-  properties:
-  - name: publishers
-  - name: created
-    direction: desc
-
 - kind: Like
   ancestor: yes
   properties:

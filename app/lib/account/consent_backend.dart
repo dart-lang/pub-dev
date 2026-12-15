@@ -10,7 +10,7 @@ import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/shared/redis_cache.dart';
 import 'package:retry/retry.dart';
-import 'package:typed_sql/typed_sql.dart' hide Query;
+import 'package:typed_sql/typed_sql.dart';
 import 'package:ulid/ulid.dart';
 
 import '../account/agent.dart';
@@ -365,21 +365,18 @@ class ConsentBackend {
     Future<AuditLogEntry?> Function(ConsentAction action) fn,
   ) async {
     final action = _actions[consent.kind];
-    AuditLogEntry? record;
-    await retry(() async {
-      if (action != null) record ??= await fn(action);
-      await primaryDatabase.transactWithRetry((db) async {
-        final deleted = await db.consents
-            .byKey(consent.id)
-            .delete()
-            .returnDeleted()
-            .executeAndFetch();
-        // Only the caller that actually removed the row stores the record.
-        if (deleted != null && record != null) {
-          await auditBackend.upsertIntoSql(db, record!);
-        }
-      });
-    }, maxAttempts: 3);
+    final record = action == null ? null : await fn(action);
+    await primaryDatabase.transactWithRetry((db) async {
+      final deleted = await db.consents
+          .byKey(consent.id)
+          .delete()
+          .returnDeleted()
+          .executeAndFetch();
+      // Only the caller that actually removed the row stores the record.
+      if (deleted != null && record != null) {
+        await auditBackend.upsertIntoSql(db, record);
+      }
+    });
   }
 
   /// Updates the `fromAgent` of the consents sent by [fromUserId] to

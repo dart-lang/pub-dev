@@ -13,7 +13,7 @@ part of 'schema.dart';
 /// kept indefinitely).
 @PrimaryKey(['id'])
 abstract final class AuditLogRecord extends Row {
-  /// Matches `AuditLogRecord.id`.
+  /// The unique id of the record.
   String get id;
 
   @Index.field()
@@ -26,14 +26,13 @@ abstract final class AuditLogRecord extends Row {
   String get agent;
   String get summary;
 
-  /// Free-form data, mirrors `AuditLogRecord.data` as a JSONB column.
+  /// Free-form data, stored as a JSONB column.
   JsonValue? get dataJson;
 }
 
-/// A single (record, kind, value) association, mirroring one entry of
-/// `AuditLogRecord.users` / `.packages` / `.packageVersions` / `.publishers`
-/// (with [kind] singularized, see [AuditLogAssociationKind]), to allow
-/// indexed lookup by kind and value.
+/// A single (record, kind, value) association of an [AuditLogRecord] to a
+/// user, package, package version or publisher (see [AuditLogAssociationKind]),
+/// to allow indexed lookup by kind and value.
 @PrimaryKey(['recordId', 'kind', 'value'])
 @ForeignKey(
   ['recordId'],
@@ -52,8 +51,7 @@ abstract final class AuditLogAssociation extends Row {
   @Index.field()
   DateTime get recordCreatedAt;
 
-  /// One of [AuditLogAssociationKind]'s values - matching the corresponding
-  /// `AuditLogRecord` field name.
+  /// One of [AuditLogAssociationKind]'s values.
   String get kind;
 
   /// The associated id: userId, package name, `package/version`, or
@@ -61,8 +59,7 @@ abstract final class AuditLogAssociation extends Row {
   String get value;
 }
 
-/// The `kind` values used in the `auditLogAssociation` SQL table, matching
-/// the corresponding (singularized) `AuditLogRecord` field names.
+/// The `kind` values used in the `auditLogAssociation` SQL table.
 abstract class AuditLogAssociationKind {
   static const user = 'user';
   static const package = 'package';

@@ -3460,7 +3460,7 @@ extension QuerySingleAuditLogRecordExt on QuerySingle<(Expr<AuditLogRecord>,)> {
 
 /// Extension methods for expressions on a row in the `auditLogRecords` table.
 extension ExpressionAuditLogRecordExt on Expr<AuditLogRecord> {
-  /// Matches `AuditLogRecord.id`.
+  /// The unique id of the record.
   Expr<String> get id =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
 
@@ -3479,7 +3479,7 @@ extension ExpressionAuditLogRecordExt on Expr<AuditLogRecord> {
   Expr<String> get summary =>
       $ForGeneratedCode.field(this, 5, $ForGeneratedCode.text);
 
-  /// Free-form data, mirrors `AuditLogRecord.data` as a JSONB column.
+  /// Free-form data, stored as a JSONB column.
   Expr<JsonValue?> get dataJson =>
       $ForGeneratedCode.field(this, 6, $ForGeneratedCode.jsonValue);
 
@@ -3496,7 +3496,7 @@ extension ExpressionAuditLogRecordExt on Expr<AuditLogRecord> {
 }
 
 extension ExpressionNullableAuditLogRecordExt on Expr<AuditLogRecord?> {
-  /// Matches `AuditLogRecord.id`.
+  /// The unique id of the record.
   Expr<String?> get id =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
 
@@ -3515,7 +3515,7 @@ extension ExpressionNullableAuditLogRecordExt on Expr<AuditLogRecord?> {
   Expr<String?> get summary =>
       $ForGeneratedCode.field(this, 5, $ForGeneratedCode.text);
 
-  /// Free-form data, mirrors `AuditLogRecord.data` as a JSONB column.
+  /// Free-form data, stored as a JSONB column.
   Expr<JsonValue?> get dataJson =>
       $ForGeneratedCode.field(this, 6, $ForGeneratedCode.jsonValue);
 
@@ -4204,8 +4204,7 @@ extension ExpressionAuditLogAssociationExt on Expr<AuditLogAssociation> {
   Expr<DateTime> get recordCreatedAt =>
       $ForGeneratedCode.field(this, 1, $ForGeneratedCode.dateTime);
 
-  /// One of [AuditLogAssociationKind]'s values - matching the corresponding
-  /// `AuditLogRecord` field name.
+  /// One of [AuditLogAssociationKind]'s values.
   Expr<String> get kind =>
       $ForGeneratedCode.field(this, 2, $ForGeneratedCode.text);
 
@@ -4237,8 +4236,7 @@ extension ExpressionNullableAuditLogAssociationExt
   Expr<DateTime?> get recordCreatedAt =>
       $ForGeneratedCode.field(this, 1, $ForGeneratedCode.dateTime);
 
-  /// One of [AuditLogAssociationKind]'s values - matching the corresponding
-  /// `AuditLogRecord` field name.
+  /// One of [AuditLogAssociationKind]'s values.
   Expr<String?> get kind =>
       $ForGeneratedCode.field(this, 2, $ForGeneratedCode.text);
 
