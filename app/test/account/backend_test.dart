@@ -2,6 +2,8 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'package:gcloud/service_scope.dart' as ss;
+import 'package:logging/logging.dart';
 import 'package:pub_dev/account/auth_provider.dart';
 import 'package:pub_dev/account/backend.dart';
 import 'package:pub_dev/database/database.dart';
@@ -402,5 +404,37 @@ void main() {
         },
       );
     });
+
+    testWithProfile(
+      'lookupValidUserSession does not log sessionId on database failure',
+      fn: () async {
+        const sessionId = 'secret-session-id-value';
+        final records = <LogRecord>[];
+        final subscription = Logger.root.onRecord.listen((record) {
+          if (record.loggerName == 'account.backend') {
+            records.add(record);
+          }
+        });
+        addTearDown(subscription.cancel);
+
+        final result = await ss.fork(() async {
+          registerPrimaryDatabase(_FailingPrimaryDatabase());
+          return await accountBackend.lookupValidUserSession(sessionId);
+        });
+
+        expect(result, isNull);
+        expect(records, hasLength(1));
+        expect(records.single.level, Level.WARNING);
+        expect(records.single.message, 'SQL user session lookup failed.');
+        expect(records.single.toString(), isNot(contains(sessionId)));
+      },
+    );
   });
+}
+
+final class _FailingPrimaryDatabase implements PrimaryDatabase {
+  @override
+  Object? noSuchMethod(Invocation invocation) {
+    throw Exception('database unavailable');
+  }
 }
