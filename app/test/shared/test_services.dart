@@ -5,7 +5,6 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
-import 'package:fake_gcloud/mem_datastore.dart';
 import 'package:fake_gcloud/mem_storage.dart';
 import 'package:gcloud/service_scope.dart';
 import 'package:meta/meta.dart';
@@ -73,11 +72,9 @@ Future<void> withRuntimeVersions(
   });
 }
 
-/// The stored and shared state of the appengine context (including datastore,
-/// storage and cloud compute).
+/// The stored and shared state of the appengine context (including storage and cloud compute).
 final class FakeAppengineEnv {
   final _storage = MemStorage();
-  final _datastore = MemDatastore();
   final _cloudCompute = FakeCloudCompute();
   final PrimaryDatabase _primaryDatabase;
 
@@ -107,7 +104,7 @@ final class FakeAppengineEnv {
   /// All services will terminate when [fn] returns.
   ///
   /// Calling [run] more than once, is allowed. Services will not survive between
-  /// invocations, but datastore, storage and cloud compute will retain state.
+  /// invocations, but storage and cloud compute will retain state.
   Future<R> run<R>(
     Future<R> Function() fn, {
     TestProfile? testProfile,
@@ -123,7 +120,6 @@ final class FakeAppengineEnv {
           return await withClockControl((clockControl) async {
             _registerClockControl(clockControl);
             return await withFakeServices(
-              datastore: _datastore,
               storage: _storage,
               cloudCompute: _cloudCompute,
               primaryDatabase: _primaryDatabase,

@@ -201,7 +201,7 @@ class AccountBackend {
   AccountBackend();
 
   /// Returns the user row for the [userId] or null if it does not exists.
-  Future<UserRow?> lookupUserById(String userId) async {
+  Future<User?> lookupUserById(String userId) async {
     checkUserIdParam(userId);
     return await primaryDatabase.withRetry(
       (db) => db.users.byKey(userId).fetch(),
@@ -211,14 +211,14 @@ class AccountBackend {
   /// Returns the list of user rows for the corresponding id in [userIds].
   ///
   /// Returns null in the positions where a user row was missing.
-  Future<List<UserRow?>> lookupUsersById(List<String> userIds) async {
+  Future<List<User?>> lookupUsersById(List<String> userIds) async {
     for (final userId in userIds) {
       checkUserIdParam(userId);
     }
     // TODO: rewrite this with an IN-expression (after typed_sql supports it)
     //       or as a chained OR filter condition.
     return await primaryDatabase.withRetry((db) async {
-      final result = <UserRow?>[];
+      final result = <User?>[];
       for (final userId in userIds) {
         result.add(await db.users.byKey(userId).fetch());
       }
@@ -258,7 +258,7 @@ class AccountBackend {
 
   /// Returns the list of user rows for the [email] or empty list if it
   /// does not exists.
-  Future<List<UserRow>> lookupUsersByEmail(String email) async {
+  Future<List<User>> lookupUsersByEmail(String email) async {
     email = email.toLowerCase();
     return await primaryDatabase.withRetry(
       (db) => db.users.where((u) => u.email.equalsValue(email)).fetch(),
@@ -267,7 +267,7 @@ class AccountBackend {
 
   /// Returns the single user row for the [email].
   @visibleForTesting
-  Future<UserRow> lookupUserByEmail(String email) async {
+  Future<User> lookupUserByEmail(String email) async {
     final users = await lookupUsersByEmail(email);
     return users.single;
   }
@@ -287,14 +287,14 @@ class AccountBackend {
     }
   }
 
-  Future<UserRow?> _lookupUserByOauthUserId(String oauthUserId) async {
+  Future<User?> _lookupUserByOauthUserId(String oauthUserId) async {
     // TODO: This should be cached.
     return await primaryDatabase.withRetry(
       (db) => db.users.byOauthUserId(oauthUserId).fetch(),
     );
   }
 
-  Future<UserRow> _updateUserEmail(UserRow user, String email) async {
+  Future<User> _updateUserEmail(User user, String email) async {
     final userId = user.userId;
     await primaryDatabase.transactWithRetry(serializable: true, (db) async {
       final row = await db.users.byKey(userId).fetch();
@@ -307,9 +307,9 @@ class AccountBackend {
     return (await lookupUserById(userId))!;
   }
 
-  /// Returns a [UserRow] for the authenticated service account.
+  /// Returns a [User] for the authenticated service account.
   /// This method should be used only by admin agents.
-  Future<UserRow> userForServiceAccount(
+  Future<User> userForServiceAccount(
     AuthenticatedGcpServiceAccount authenticatedAgent,
   ) async {
     final user = await _lookupOrCreateUserByOauthUserId(
@@ -325,14 +325,14 @@ class AccountBackend {
     return user;
   }
 
-  /// Returns a [UserRow] that matches the [auth] results:
+  /// Returns a [User] that matches the [auth] results:
   /// - If there is an entity with the OauthUserID, it will be returned.
   /// - If there is an entity with the email but not OAuthUserID (old account
   ///   that hasn't been used for a while), we will fill the User.oauthUserId
   ///   field and return the entity.
   /// Otherwise (e.g. multiple entities with the same email, or data inconsistency)
   /// the method will return `null`.
-  Future<UserRow?> _lookupOrCreateUserByOauthUserId(AuthResult auth) async {
+  Future<User?> _lookupOrCreateUserByOauthUserId(AuthResult auth) async {
     // Attempt to lookup the user, the common case is that the user exists.
     // If the user exists, it's always cheaper to lookup the user outside a
     // transaction.
@@ -776,7 +776,7 @@ class AccountBackend {
   }
 
   /// Returns the SQL row of [userId], or `null` if it does not exist.
-  Future<UserRow?> fetchUserRow(String userId) =>
+  Future<User?> fetchUserRow(String userId) =>
       primaryDatabase.withRetry((db) => db.users.byKey(userId).fetch());
 
   /// Retrieves the (created, agent) pairs of all uploader events that

@@ -6,9 +6,8 @@ part of 'schema.dart';
 
 /// A publisher: a verified domain that owns packages.
 ///
-/// TODO: rename to `Publisher` after the SQL migration.
 @PrimaryKey(['publisherId'])
-abstract final class PublisherRow extends Row {
+abstract final class Publisher extends Row {
   /// The domain name of the publisher.
   String get publisherId;
 
@@ -31,7 +30,7 @@ abstract final class PublisherRow extends Row {
   DateTime? get moderatedAt;
 }
 
-extension PublisherRowExt on PublisherRow {
+extension PublisherRowExt on Publisher {
   /// Whether the publisher has a displayable description.
   bool get hasDescription => description != null && description!.isNotEmpty;
 
@@ -56,7 +55,6 @@ extension PublisherRowExt on PublisherRow {
 
 /// A user that is a member of a publisher.
 ///
-/// TODO: rename to `PublisherMember` after the SQL migration.
 @PrimaryKey(['publisherId', 'userId'])
 @ForeignKey(
   ['publisherId'],
@@ -77,7 +75,7 @@ extension PublisherRowExt on PublisherRow {
   onUpdate: .cascade,
 )
 @Index(name: 'userPublisher', fields: ['userId', 'publisherId'])
-abstract final class PublisherMemberRow extends Row {
+abstract final class PublisherMember extends Row {
   String get publisherId;
 
   String get userId;

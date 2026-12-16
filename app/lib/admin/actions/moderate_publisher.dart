@@ -57,7 +57,7 @@ can't be updated, administrators must not be able to update publisher options.
     final refCase = await adminBackend
         .loadAndVerifyModerationCaseForAdminAction(caseId);
 
-    PublisherRow? publisher2;
+    Publisher? publisher2;
     if (valueToSet != null) {
       publisher2 = await publisherBackend.setPublisherModerated(
         publisherId,

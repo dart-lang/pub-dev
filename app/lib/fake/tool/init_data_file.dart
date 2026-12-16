@@ -32,7 +32,6 @@ Future<void> initDataFile({
   final state = LocalServerState(database: database);
 
   await withFakeServices(
-    datastore: state.datastore,
     storage: state.storage,
     primaryDatabase: database,
     fn: () async {

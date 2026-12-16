@@ -4,9 +4,8 @@
 
 part of 'schema.dart';
 
-// Rename to `SecurityAdvisory` after the SQL migration.
 @PrimaryKey(['advisoryId'])
-abstract final class SecurityAdvisoryRow extends Row {
+abstract final class SecurityAdvisory extends Row {
   /// The OSV advisory id.
   String get advisoryId;
 

@@ -19,7 +19,6 @@ import 'package:retry/retry.dart';
 import 'package:typed_sql/typed_sql.dart';
 
 import '../account/agent.dart';
-import '../account/models.dart';
 import '../admin/backend.dart';
 import '../admin/models.dart';
 import '../package/backend.dart';
@@ -145,7 +144,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     _logger.info('Scanning Users...');
     final gmailComEmails = <String>{};
     yield* _streamWithPool(
-      () => fetchAllPaginated<UserRow, String>(
+      () => fetchAllPaginated<User, String>(
         initialCursor: '',
         batchSize: 1000,
         fetchPage: (db, after, batchSize) => db.users
@@ -319,7 +318,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     }
   }
 
-  Stream<String> _checkPackage(PackageRow p) async* {
+  Stream<String> _checkPackage(Package p) async* {
     _packages.add(p.name);
     if (p.replacedBy != null) {
       _packageReplacedBys[p.name] = p.replacedBy!;
@@ -487,7 +486,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     }
   }
 
-  Stream<String> _checkPackageVersion(PackageVersionRow pv) async* {
+  Stream<String> _checkPackageVersion(PackageVersion pv) async* {
     _packagesWithVersion.add(pv.package);
     final key = pv.qualifiedVersionKey;
 
@@ -811,7 +810,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
   }
 
   Stream<String> _checkModerationCase(
-    ModerationCaseRow mc,
+    ModerationCase mc,
     List<ModerationActionLog> actionLogs,
   ) async* {
     if (!isValidEmail(mc.reporterEmail)) {
@@ -972,7 +971,7 @@ class TarballIntegrityChecker extends _BaseIntegrityChecker {
   }
 
   Stream<String> _checkTarballInBuckets(
-    PackageVersionRow pv,
+    PackageVersion pv,
     http.Client httpClient,
   ) async* {
     final isPackageVisible = await packageBackend.isPackageVisible(pv.package);

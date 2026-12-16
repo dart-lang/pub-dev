@@ -62,7 +62,7 @@ Returns the fields on the newly created moderation case.
     final url = options['url'];
 
     final mc = await adminBackend.createModerationCase(
-      caseId: ModerationCase.generateCaseId(),
+      caseId: generateModerationCaseId(),
       reporterEmail: reporterEmail,
       source: source,
       kind: kind,

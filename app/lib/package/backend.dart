@@ -45,7 +45,6 @@ import '../service/email/backend.dart';
 import '../service/email/email_templates.dart';
 import '../service/secret/backend.dart';
 import '../shared/configuration.dart';
-import '../shared/datastore.dart';
 import '../shared/env_config.dart';
 import '../shared/exceptions.dart';
 import '../shared/redis_cache.dart' show cache, EntryPurgeExt;
@@ -93,8 +92,6 @@ PackageBackend get packageBackend =>
 
 /// Represents the backend for the pub site.
 class PackageBackend {
-  final DatastoreDB db;
-
   final Storage _storage;
 
   /// The Cloud Storage bucket to use for incoming package archives.
@@ -112,7 +109,6 @@ class PackageBackend {
   int maxVersionsPerPackage = _defaultMaxVersionsPerPackage;
 
   PackageBackend(
-    this.db,
     this._storage,
     this._incomingBucket,
     this._canonicalBucket,
@@ -127,8 +123,8 @@ class PackageBackend {
     }))!;
   }
 
-  Stream<PackageRow> allPackages({int batchSize = 100}) {
-    return fetchAllPaginated<PackageRow, String>(
+  Stream<Package> allPackages({int batchSize = 100}) {
+    return fetchAllPaginated<Package, String>(
       initialCursor: '',
       batchSize: batchSize,
       fetchPage: (db, after, batchSize) => db.packages
@@ -140,8 +136,8 @@ class PackageBackend {
     );
   }
 
-  Stream<PackageVersionRow> allPackageVersions({int batchSize = 1000}) {
-    return fetchAllPaginated<PackageVersionRow, (String, String)>(
+  Stream<PackageVersion> allPackageVersions({int batchSize = 1000}) {
+    return fetchAllPaginated<PackageVersion, (String, String)>(
       initialCursor: ('', ''),
       batchSize: batchSize,
       fetchPage: (db, after, batchSize) => db.packageVersions
@@ -242,7 +238,7 @@ class PackageBackend {
   }
 
   /// Retrieves the packages that need to be included in sitemap.txt.
-  Stream<PackageRow> sitemapPackageNames() async* {
+  Stream<Package> sitemapPackageNames() async* {
     final rows = await primaryDatabase.withRetry(
       (db) => db.packages
           .where(
@@ -260,7 +256,7 @@ class PackageBackend {
   }
 
   /// Retrieves package versions ordered by their published date descending.
-  Future<List<PackageVersionRow>> latestPackageVersions({
+  Future<List<PackageVersion>> latestPackageVersions({
     int offset = 0,
     required int limit,
   }) async {
@@ -277,7 +273,7 @@ class PackageBackend {
           .offset(offset)
           .fetch(),
     );
-    final results = <PackageVersionRow>[];
+    final results = <PackageVersion>[];
     for (final v in versions) {
       if (isSdkPackage(v.package)) continue;
       if (!(await isPackageVisible(v.package))) continue;
@@ -311,7 +307,7 @@ class PackageBackend {
   /// Looks up a package by name from SQL.
   ///
   /// Returns `null` if the package doesn't exist.
-  Future<PackageRow?> lookupPackageRow(String packageName) async {
+  Future<Package?> lookupPackageRow(String packageName) async {
     return await primaryDatabase.withRetry(
       (db) => db.packages.byKey(packageName).fetch(),
     );
@@ -551,7 +547,7 @@ class PackageBackend {
 
   /// Returns the `updatedAt` value to be used when [row] is updated: the
   /// current time, but never earlier than the current value of the row.
-  DateTime nextPackageUpdatedAt(PackageRow row) {
+  DateTime nextPackageUpdatedAt(Package row) {
     final now = clock.now().toUtc();
     return now.isAfter(row.updatedAt)
         ? now
@@ -565,7 +561,7 @@ class PackageBackend {
   /// the matching flags.
   Future<void> updatePackageInTx(
     Database<PrimarySchema> db,
-    PackageRow row, {
+    Package row, {
     String? publisherId,
     bool clearPublisherId = false,
     bool? isDiscontinued,
@@ -833,7 +829,7 @@ class PackageBackend {
   /// Looks up a specific package version.
   ///
   /// Returns null if the version is invalid or does not exist.
-  Future<PackageVersionRow?> lookupPackageVersion(
+  Future<PackageVersion?> lookupPackageVersion(
     String package,
     String version,
   ) async {
@@ -878,7 +874,7 @@ class PackageBackend {
   /// Looks up a package version's asset in SQL.
   ///
   /// Returns null if the [version] is not semantic or the asset does not exist.
-  Future<PackageVersionAssetRow?> lookupPackageVersionAsset(
+  Future<PackageVersionAsset?> lookupPackageVersionAsset(
     String package,
     String version,
     String assetKind,
@@ -896,13 +892,13 @@ class PackageBackend {
   ///
   /// The returned list has the same length and order as [versions] (including
   /// duplicates), and missing versions are returned as null.
-  Future<List<PackageVersionRow?>> lookupVersions(
+  Future<List<PackageVersion?>> lookupVersions(
     Iterable<QualifiedVersionKey> versions,
   ) async {
     final keys = versions.map((k) => (k.package!, k.version!)).toList();
     if (keys.isEmpty) return [];
     final uniqueKeys = keys.toSet();
-    final byKey = <(String, String), PackageVersionRow>{};
+    final byKey = <(String, String), PackageVersion>{};
     // Chunking keeps the generated SQL expression shallow.
     for (final chunk in uniqueKeys.slices(100)) {
       final rows = await primaryDatabase.withRetry(
@@ -926,7 +922,7 @@ class PackageBackend {
   }
 
   /// Looks up all versions of a package.
-  Future<List<PackageVersionRow>> versionsOfPackage(String packageName) async {
+  Future<List<PackageVersion>> versionsOfPackage(String packageName) async {
     return await primaryDatabase.withRetry(
       (db) => db.packageVersions
           .where((v) => v.package.equalsValue(packageName))
@@ -936,7 +932,7 @@ class PackageBackend {
   }
 
   /// Looks up the most recently published [limit] versions of a package.
-  Future<List<PackageVersionRow>> latestVersionsOfPackage(
+  Future<List<PackageVersion>> latestVersionsOfPackage(
     String packageName, {
     required int limit,
   }) async {
@@ -955,9 +951,7 @@ class PackageBackend {
   }
 
   /// List retractable versions.
-  Future<List<PackageVersionRow>> listRetractableVersions(
-    String package,
-  ) async {
+  Future<List<PackageVersion>> listRetractableVersions(String package) async {
     final threshold = clock.now().toUtc().subtract(const Duration(days: 7));
     return await primaryDatabase.withRetry(
       (db) => db.packageVersions
@@ -970,7 +964,7 @@ class PackageBackend {
   }
 
   /// List versions that are retracted and the retraction is recent, it can be undone.
-  Future<List<PackageVersionRow>> listRecentlyRetractedVersions(
+  Future<List<PackageVersion>> listRecentlyRetractedVersions(
     String package,
   ) async {
     final threshold = clock.now().toUtc().subtract(const Duration(days: 7));
@@ -1369,8 +1363,8 @@ class PackageBackend {
   Future<void> doUpdateRetractedStatus(
     Database<PrimarySchema> db,
     AuthenticatedAgent agent,
-    PackageRow p,
-    PackageVersionRow pv,
+    Package p,
+    PackageVersion pv,
     bool isRetracted,
   ) async {
     await db.packageVersions
@@ -1424,7 +1418,7 @@ class PackageBackend {
   ///
   /// When [db] is provided, the uploaders are read inside that transaction.
   Future<bool> isPackageRowAdmin(
-    PackageRow p,
+    Package p,
     String userId, {
     Database<PrimarySchema>? db,
   }) async {
@@ -2283,7 +2277,7 @@ class PackageBackend {
   /// If [package] is not null, this is an attempt to publish [newVersion] of existing package.
   Future<void> _requireUploadAuthorization(
     AuthenticatedAgent agent,
-    PackageRow? package,
+    Package? package,
     String newVersion,
   ) async {
     // new package
@@ -2328,7 +2322,7 @@ class PackageBackend {
 
   Future<void> _checkGitHubActionAllowed(
     AuthenticatedGitHubAction agent,
-    PackageRow package,
+    Package package,
     String newVersion,
   ) async {
     final githubConfig = package.publishingConfig?.githubConfig;
@@ -2433,7 +2427,7 @@ class PackageBackend {
 
   Future<void> _checkServiceAccountAllowed(
     AuthenticatedGcpServiceAccount agent,
-    PackageRow package,
+    Package package,
     String newVersion,
   ) async {
     final gcpConfig = package.publishingConfig?.gcpConfig;
@@ -2613,7 +2607,7 @@ class PackageBackend {
   Future<void> _validatePackageUploader(
     Database<PrimarySchema> db,
     String packageName,
-    PackageRow? package,
+    Package? package,
     String userId,
   ) async {
     // Fail if package doesn't exist.
@@ -2890,7 +2884,7 @@ class PackageBackend {
   }
 }
 
-extension PackageVersionRowApiExt on PackageVersionRow {
+extension PackageVersionRowApiExt on PackageVersion {
   api.VersionInfo toApiVersionInfo() {
     final sha256 = this.sha256;
     final hasSha256 = sha256 != null && sha256.isNotEmpty;
@@ -2924,11 +2918,11 @@ enum UploadRestrictionStatus {
   noUploads,
 }
 
-/// Loads [package], returns its [PackageRow] instance, and also checks if
+/// Loads [package], returns its [Package] instance, and also checks if
 /// [userId] is an admin of the package.
 ///
 /// Throws [AuthorizationException] if the user is not an admin for the package.
-Future<PackageRow> _requirePackageAdmin(String package, String userId) async {
+Future<Package> _requirePackageAdmin(String package, String userId) async {
   final p = await packageBackend.lookupPackageRow(package);
   if (p == null) {
     throw NotFoundException.resource('package "$package"');

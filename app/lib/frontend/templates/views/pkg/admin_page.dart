@@ -12,7 +12,7 @@ import '../shared/toc.dart';
 
 /// Creates the package admin page content.
 d.Node packageAdminPageNode({
-  required PackageRow package,
+  required Package package,
   required List<String> userPublishers,
   required List<String> uploaderEmails,
   required List<String> retractableVersions,
@@ -319,7 +319,7 @@ d.Node packageAdminPageNode({
   ]);
 }
 
-d.Node _automatedPublishing(PackageRow package) {
+d.Node _automatedPublishing(Package package) {
   final github = package.publishingConfig?.githubConfig;
   final gcp = package.publishingConfig?.gcpConfig;
   final isGitHubEnabled = github?.isEnabled ?? false;
@@ -474,7 +474,7 @@ d.Node _automatedPublishing(PackageRow package) {
   ]);
 }
 
-d.Node _manualPublishing(PackageRow package) {
+d.Node _manualPublishing(Package package) {
   final manual = package.publishingConfig?.manualConfig;
   return d.fragment([
     d.a(name: 'manual-publishing'),
