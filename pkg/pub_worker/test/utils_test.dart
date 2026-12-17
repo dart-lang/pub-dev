@@ -172,9 +172,22 @@ void main() {
       await File(p.join(root.path, 'pubspec.yaml')).writeAsString('name: x\n');
       await File(p.join(nested.path, 'file.dart')).writeAsString('');
       await ensureOnlyRegularFilesAndDirectories(root);
+      await ensureOnlyRegularFilesAndDirectories(Directory('${root.path}/'));
+      await ensureOnlyRegularFilesAndDirectories(Directory('${root.path}/.'));
+
+      if (!Platform.isWindows) {
+        final trailingDot = Directory(p.join(tempDir.path, 'root.'));
+        await trailingDot.create();
+        await ensureOnlyRegularFilesAndDirectories(trailingDot);
+      }
     });
 
     test('rejects missing, file, and symlink root paths', () async {
+      await expectLater(
+        ensureOnlyRegularFilesAndDirectories(Directory('')),
+        throwsA(isA<FileSystemException>()),
+      );
+
       final missing = Directory(p.join(tempDir.path, 'missing'));
       await expectLater(
         ensureOnlyRegularFilesAndDirectories(missing),
@@ -192,9 +205,37 @@ void main() {
       await target.create();
       final link = Link(p.join(tempDir.path, 'link'));
       await link.create(target.path);
+      for (final path in [
+        link.path,
+        '${link.path}/',
+        '${link.path}//',
+        '${link.path}/.',
+        '${link.path}/./',
+      ]) {
+        await expectLater(
+          ensureOnlyRegularFilesAndDirectories(Directory(path)),
+          throwsA(
+            isA<FileSystemException>().having(
+              (e) => e.message,
+              'message',
+              contains('found link'),
+            ),
+          ),
+          reason: path,
+        );
+      }
+
+      final dangling = Link(p.join(tempDir.path, 'dangling'));
+      await dangling.create(p.join(tempDir.path, 'does-not-exist'));
       await expectLater(
-        ensureOnlyRegularFilesAndDirectories(Directory(link.path)),
-        throwsA(isA<FileSystemException>()),
+        ensureOnlyRegularFilesAndDirectories(Directory('${dangling.path}/')),
+        throwsA(
+          isA<FileSystemException>().having(
+            (e) => e.message,
+            'message',
+            contains('found link'),
+          ),
+        ),
       );
     });
 

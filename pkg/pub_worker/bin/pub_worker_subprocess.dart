@@ -127,7 +127,8 @@ Future<void> main(List<String> args) async {
       environment: {
         'PUB_CACHE': unpackPubCacheDir.path,
         'PUB_HOSTED_URL': pubHostedUrl,
-        'SANDBOX_OUTPUT': unpackOutputDirs.join(':'),
+        if (unpackOutputDirs.every((d) => !d.contains(':')))
+          'SANDBOX_OUTPUT': unpackOutputDirs.join(':'),
         'SANDBOX_OUTPUT_JSON': json.encode(unpackOutputDirs),
         'SANDBOX_NETWORK_ENABLED': 'true',
       },
@@ -202,6 +203,8 @@ Future<void> main(List<String> args) async {
       logger: Logger('pana'),
     );
 
+    await ensureOnlyRegularFilesAndDirectories(rawDartdocOutputFolder);
+
     // sanity check on pana report size
     final reportSize = gzip
         .encode(utf8.encode(json.encode(summary.toJson())))
@@ -244,7 +247,6 @@ Future<void> main(List<String> args) async {
       );
       return;
     }
-    await ensureOnlyRegularFilesAndDirectories(rawDartdocOutputFolder);
     await postProcessDartdoc(
       outputFolder: outputFolder,
       package: package,

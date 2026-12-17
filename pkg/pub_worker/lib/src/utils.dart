@@ -3,6 +3,7 @@ import 'dart:io'
     show Directory, FileSystemEntity, FileSystemEntityType, FileSystemException;
 import 'dart:typed_data' show Uint8List, BytesBuilder;
 
+import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart';
 
 /// Parses writable directory paths from the `SANDBOX_OUTPUT` or
@@ -86,20 +87,20 @@ bool sdkMatchesConstraint({
 /// Throws a [FileSystemException] if [directory] is not a directory or if any
 /// visited entry is a symlink or non-regular file.
 Future<void> ensureOnlyRegularFilesAndDirectories(Directory directory) async {
-  final rootType = await FileSystemEntity.type(
-    directory.path,
-    followLinks: false,
-  );
+  // Strip trailing separators and `.` segments so POSIX `lstat`/`fstatat` does
+  // not dereference a symlinked root directory (such as `link/` or `link/.`),
+  // while preserving the root prefix and avoiding lexical `..` collapsing.
+  final rootPath = _stripTrailingSeparatorsAndDots(directory.path);
+  final rootType = await FileSystemEntity.type(rootPath, followLinks: false);
   if (rootType != FileSystemEntityType.directory) {
     throw FileSystemException(
       'Expected a directory, found $rootType.',
       directory.path,
     );
   }
-  await for (final entity in directory.list(
-    recursive: true,
-    followLinks: false,
-  )) {
+  await for (final entity in Directory(
+    rootPath,
+  ).list(recursive: true, followLinks: false)) {
     final type = await FileSystemEntity.type(entity.path, followLinks: false);
     if (type != FileSystemEntityType.file &&
         type != FileSystemEntityType.directory) {
@@ -109,4 +110,24 @@ Future<void> ensureOnlyRegularFilesAndDirectories(Directory directory) async {
       );
     }
   }
+}
+
+String _stripTrailingSeparatorsAndDots(String path) {
+  final rootLength = p.rootPrefix(path).length;
+  var end = path.length;
+  bool isSeparator(int index) {
+    final char = path[index];
+    return char == '/' || char == p.separator;
+  }
+
+  while (end > rootLength) {
+    if (isSeparator(end - 1)) {
+      end--;
+    } else if (path[end - 1] == '.' && end >= 2 && isSeparator(end - 2)) {
+      end--;
+    } else {
+      break;
+    }
+  }
+  return path.substring(0, end);
 }

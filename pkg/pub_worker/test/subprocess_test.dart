@@ -43,7 +43,10 @@ void main() {
         return script;
       }
 
-      Future<ProcessResult> runSubprocess(File sandboxRunner) {
+      Future<ProcessResult> runSubprocess(
+        File sandboxRunner, {
+        Directory? tmpDir,
+      }) {
         return Process.run(
           Platform.resolvedExecutable,
           [
@@ -53,7 +56,7 @@ void main() {
             '1.0.0',
           ],
           environment: {
-            'TMPDIR': isolatedTmp.path,
+            'TMPDIR': (tmpDir ?? isolatedTmp).path,
             'PUB_CACHE': pubCacheDir.path,
             'PUB_HOSTED_URL': 'http://127.0.0.1:0',
             'SANDBOX_RUNNER': sandboxRunner.path,
@@ -124,6 +127,47 @@ ln -s '${outsideDir.path}' sample-1.0.0/dir_link
           expect(await outsideNested.readAsString(), 'keep');
         },
       );
+
+      test('omits SANDBOX_OUTPUT when output paths contain a colon', () async {
+        final colonTmp = await Directory(
+          p.join(tempDir.path, 'tmp:colon'),
+        ).create();
+        final outsideFile = File(p.join(tempDir.path, 'outside.txt'));
+        await outsideFile.writeAsString('untouched');
+
+        final runner = await writeFakeSandboxRunner('''
+{
+  printf 'PWD=%s\\n' "\$(pwd -P)"
+  printf 'SANDBOX_OUTPUT_SET=%s\\n' "\${SANDBOX_OUTPUT+yes}"
+  printf 'SANDBOX_OUTPUT_JSON=%s\\n' "\${SANDBOX_OUTPUT_JSON:-}"
+} > "\$RECORD_FILE"
+mkdir -p sample-1.0.0
+ln -s '${outsideFile.path}' sample-1.0.0/file_link
+''');
+
+        final result = await runSubprocess(runner, tmpDir: colonTmp);
+        expect(result.exitCode, isNot(0));
+        expect(
+          '${result.stdout}\n${result.stderr}',
+          contains('Symlinks and special files are not allowed'),
+        );
+
+        final recorded = <String, String>{};
+        for (final line in await recordFile.readAsLines()) {
+          final index = line.indexOf('=');
+          recorded[line.substring(0, index)] = line.substring(index + 1);
+        }
+        final cwd = recorded['PWD']!;
+        final workTempDir = p.dirname(cwd);
+        final expectedCache = p.join(workTempDir, 'unpack-pub-cache');
+        expect(cwd, contains(':'));
+        expect(recorded['SANDBOX_OUTPUT_SET'], isEmpty);
+        expect(json.decode(recorded['SANDBOX_OUTPUT_JSON']!), [
+          cwd,
+          expectedCache,
+        ]);
+        expect(await Directory(workTempDir).exists(), isFalse);
+      });
 
       test('rejects symlinked pubspec.yaml and cleans up temp dir', () async {
         final outsidePubspec = File(p.join(tempDir.path, 'outside.yaml'));
