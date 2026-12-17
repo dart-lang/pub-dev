@@ -160,28 +160,44 @@ void main() {
     );
 
     testWithProfile(
-      'GitHub Actions: non-existing repository',
+      'GitHub Actions: non-existing or private repository',
       fn: () async {
         final client = await createFakeAuthPubApiClient(
           email: adminAtPubDevEmail,
         );
-        await expectApiException(
-          client.setAutomatedPublishing(
-            'oxygen',
-            PkgPublishingConfig(
-              github: GitHubPublishingConfig(
-                isEnabled: true,
-                repository: 'non-existing/repo',
-                tagPattern: '{{version}}',
+        Future<PkgPublishingConfig> update({bool? isPrivateConfirmed}) =>
+            client.setAutomatedPublishing(
+              'oxygen',
+              PkgPublishingConfig(
+                github: GitHubPublishingConfig(
+                  isEnabled: true,
+                  repository: 'non-existing/repo',
+                  tagPattern: '{{version}}',
+                ),
+                isPrivateRepositoryConfirmed: isPrivateConfirmed,
               ),
-            ),
-          ),
+            );
+
+        await expectApiException(
+          update(),
           status: 400,
-          code: 'InvalidInput',
-          message: 'does not exist',
+          code: 'GitHubRepositoryNotFound',
+          message: '`non-existing/repo` was not found',
         );
-        final p = await packageBackend.lookupPackageRow('oxygen');
-        expect(p!.publishingConfig?.githubConfig, isNull);
+        final p1 = await packageBackend.lookupPackageRow('oxygen');
+        expect(p1!.publishingConfig?.githubConfig, isNull);
+
+        // accepted after the user confirmed that the repository is private
+        final rs = await update(isPrivateConfirmed: true);
+        expect(rs.isPrivateRepositoryConfirmed, isNull);
+        final p2 = await packageBackend.lookupPackageRow('oxygen');
+        expect(
+          p2!.publishingConfig!.githubConfig!.repository,
+          'non-existing/repo',
+        );
+
+        // no need to confirm again while the repository is unchanged
+        await update();
       },
     );
 

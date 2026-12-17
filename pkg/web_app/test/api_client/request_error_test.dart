@@ -41,6 +41,16 @@ void main() {
     expect(requestExceptionMessage(e), 'Bad `repository`.');
   });
 
+  test('error code', () {
+    expect(
+      requestExceptionCode(exception(400, '{"error": {"code": "X"}}')),
+      'X',
+    );
+    for (final body in ['<html></html>', '{}', '{"error": "text"}']) {
+      expect(requestExceptionCode(exception(400, body)), isNull);
+    }
+  });
+
   test('bodies that are not JSON objects', () {
     final expected =
         'Unexpected error (status code 502). Please try again later.';

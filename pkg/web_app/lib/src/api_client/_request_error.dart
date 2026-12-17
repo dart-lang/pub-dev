@@ -20,6 +20,13 @@ Map<String, Object?> requestExceptionJson(RequestException e) {
   }
 }
 
+/// Returns the error code of the application, or `null` if there isn't any.
+String? requestExceptionCode(RequestException e) =>
+    switch (requestExceptionJson(e)) {
+      {'error': {'code': final String code}} => code,
+      _ => null,
+    };
+
 /// Returns the message to display to the user about the failed request.
 ///
 /// The message of the application is used when the response has any, otherwise

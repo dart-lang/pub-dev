@@ -1233,10 +1233,12 @@ class PackageBackend {
     final authenticatedUser = await requireAuthenticatedWebUser();
     final user = authenticatedUser.user;
     final preTxPackage = await _requirePackageAdmin(package, user.userId);
-    await _checkGitHubRepositoryExists(
-      updated: body.github,
-      current: preTxPackage.publishingConfig?.githubConfig,
-    );
+    if (body.isPrivateRepositoryConfirmed != true) {
+      await _checkGitHubRepositoryExists(
+        updated: body.github,
+        current: preTxPackage.publishingConfig?.githubConfig,
+      );
+    }
     final result = await primaryDatabase.transactWithRetry(serializable: true, (
       db,
     ) async {
@@ -1370,6 +1372,9 @@ class PackageBackend {
   /// Checks that the repository exists on GitHub when publishing from it gets
   /// enabled, or when the repository of the enabled publishing is changed.
   ///
+  /// Private repositories can't be told apart from the non-existing ones, the
+  /// user needs to confirm these with `isPrivateRepositoryConfirmed`.
+  ///
   /// Malformed values are not checked here, they are rejected by the input
   /// validation of [setAutomatedPublishing].
   Future<void> _checkGitHubRepositoryExists({
@@ -1388,11 +1393,9 @@ class PackageBackend {
         !parts.every(_validGitHubUserOrRepoRegExp.hasMatch)) {
       return;
     }
-    InvalidInputException.check(
-      await gitHubRepositoryVerifier.mayExist(repository),
-      'The GitHub repository `$repository` does not exist or it is not public. '
-      'Please check the `repository` field for typos.',
-    );
+    if (!await gitHubRepositoryVerifier.mayExist(repository)) {
+      throw GitHubRepositoryNotFoundException(repository);
+    }
   }
 
   /// Updates the retracted status inside the transaction.
