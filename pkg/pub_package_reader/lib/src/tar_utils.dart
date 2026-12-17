@@ -114,85 +114,88 @@ final class TarArchive {
     );
     int fileCount = 0;
     int totalLengthBytes = 0;
-    while (await reader.moveNext()) {
-      final entry = reader.current;
-      if (entry.type == TypeFlag.dir) {
-        final maskBits = entry.header.mode & _executableMask;
-        if (maskBits != _executableMask) {
-          throw TarException(
-            'Directory "${entry.name}" has no executable mode bit.',
-          );
-        }
-      }
-
-      if (entry.type == TypeFlag.dir || entry.header.hasContent) {
-        final maskBits = entry.header.mode & _defaultMode;
-        if (maskBits != _defaultMode) {
-          throw TarException(
-            'Entry "${entry.name}" has no default mode bits (644).',
-          );
-        }
-      }
-
-      fileCount++;
-      if (maxFileCount != null && fileCount > maxFileCount) {
-        throw TarException('Maximum file count reached: $maxFileCount.');
-      }
-
-      totalLengthBytes += entry.size;
-      if (maxTotalLengthBytes != null &&
-          totalLengthBytes > maxTotalLengthBytes) {
-        throw TarException(
-          'Maximum total length reached: $maxTotalLengthBytes.',
-        );
-      }
-
-      final normalizedName = _normalize(entry.name);
-      if (p.posix.isAbsolute(normalizedName)) {
-        throw TarException('Tar entry has absolute name: `${entry.name}`.');
-      }
-      if (p.posix.split(normalizedName).contains('..')) {
-        throw TarException(
-          'Tar entry points outside of the archive: `${entry.name}`.',
-        );
-      }
-
-      // In POSIX tar archives, directory entries conventionally end with a
-      // trailing slash, which `p.posix.normalize` strips. We accept directory
-      // entries both with and without a trailing slash, while `normalizedNames`
-      // prevents collisions between the two.
-      final expectedName =
-          entry.type == TypeFlag.dir && entry.name.endsWith('/')
-          ? '$normalizedName/'
-          : normalizedName;
-      if (normalizedName == '.' || entry.name != expectedName) {
-        throw TarException(
-          'Tar entry name is not normalized: `${entry.name}`.',
-        );
-      }
-
-      if (!normalizedNames.add(normalizedName)) {
-        throw TarException('Duplicate tar entry: `${entry.name}`.');
-      }
-      switch (entry.type) {
-        case TypeFlag.reg:
-        case TypeFlag.regA:
-        case TypeFlag.dir:
-          if (entry.header.linkName != null) {
-            throw TarException('Symlinks not allowed: `${entry.name}`.');
+    try {
+      while (await reader.moveNext()) {
+        final entry = reader.current;
+        if (entry.type == TypeFlag.dir) {
+          final maskBits = entry.header.mode & _executableMask;
+          if (maskBits != _executableMask) {
+            throw TarException(
+              'Directory "${entry.name}" has no executable mode bit.',
+            );
           }
-        case TypeFlag.symlink:
-          throw TarException('Symlinks not allowed: `${entry.name}`.');
-        case TypeFlag.link:
-          throw TarException('Hard links not allowed: `${entry.name}`.');
-        default:
+        }
+
+        if (entry.type == TypeFlag.dir || entry.header.hasContent) {
+          final maskBits = entry.header.mode & _defaultMode;
+          if (maskBits != _defaultMode) {
+            throw TarException(
+              'Entry "${entry.name}" has no default mode bits (644).',
+            );
+          }
+        }
+
+        fileCount++;
+        if (maxFileCount != null && fileCount > maxFileCount) {
+          throw TarException('Maximum file count reached: $maxFileCount.');
+        }
+
+        totalLengthBytes += entry.size;
+        if (maxTotalLengthBytes != null &&
+            totalLengthBytes > maxTotalLengthBytes) {
           throw TarException(
-            'Unsupported tar entry type (${entry.type.name}): `${entry.name}`.',
+            'Maximum total length reached: $maxTotalLengthBytes.',
           );
+        }
+
+        final normalizedName = _normalize(entry.name);
+        if (p.posix.isAbsolute(normalizedName)) {
+          throw TarException('Tar entry has absolute name: `${entry.name}`.');
+        }
+        if (p.posix.split(normalizedName).contains('..')) {
+          throw TarException(
+            'Tar entry points outside of the archive: `${entry.name}`.',
+          );
+        }
+
+        // In POSIX tar archives, directory entries conventionally end with a
+        // trailing slash, which `p.posix.normalize` strips. We accept directory
+        // entries both with and without a trailing slash, while `normalizedNames`
+        // prevents collisions between the two.
+        final expectedName =
+            entry.type == TypeFlag.dir && entry.name.endsWith('/')
+            ? '$normalizedName/'
+            : normalizedName;
+        if (normalizedName == '.' || entry.name != expectedName) {
+          throw TarException(
+            'Tar entry name is not normalized: `${entry.name}`.',
+          );
+        }
+
+        if (!normalizedNames.add(normalizedName)) {
+          throw TarException('Duplicate tar entry: `${entry.name}`.');
+        }
+        switch (entry.type) {
+          case TypeFlag.reg:
+          case TypeFlag.regA:
+          case TypeFlag.dir:
+            if (entry.header.linkName != null) {
+              throw TarException('Symlinks not allowed: `${entry.name}`.');
+            }
+          case TypeFlag.symlink:
+            throw TarException('Symlinks not allowed: `${entry.name}`.');
+          case TypeFlag.link:
+            throw TarException('Hard links not allowed: `${entry.name}`.');
+          default:
+            throw TarException(
+              'Unsupported tar entry type (${entry.type.name}): `${entry.name}`.',
+            );
+        }
+        names.add(entry.name);
       }
-      names.add(entry.name);
+    } finally {
+      await reader.cancel();
     }
-    await reader.cancel();
     return TarArchive._normalize(path, names.toList());
   }
 }
