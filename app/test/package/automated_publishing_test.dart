@@ -7,8 +7,10 @@ import 'package:pub_dev/audit/backend.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/package/backend.dart';
+import 'package:pub_dev/package/models.dart';
 import 'package:test/test.dart';
 
+import '../database/package_sql_utils.dart';
 import '../shared/handlers_test_utils.dart';
 import '../shared/test_models.dart';
 import '../shared/test_services.dart';
@@ -92,6 +94,122 @@ void main() {
           contains(
             '`admin@pub.dev` updated the publication automation config of package `oxygen`.',
           ),
+        );
+      },
+    );
+
+    testWithProfile(
+      'partial update keeps the lock of the omitted section',
+      fn: () async {
+        final client = await createFakeAuthPubApiClient(
+          email: adminAtPubDevEmail,
+        );
+        await client.setAutomatedPublishing(
+          'oxygen',
+          PkgPublishingConfig(
+            github: GitHubPublishingConfig(
+              isEnabled: true,
+              repository: 'dart-lang/pub-dev',
+              tagPattern: '{{version}}',
+            ),
+          ),
+        );
+        final lock = GitHubPublishingLock(
+          repositoryOwnerId: 'owner-id',
+          repositoryId: 'repo-id',
+        );
+        await updatePackageInSql(
+          'oxygen',
+          publishingConfig: (c) => c.githubLock = lock,
+        );
+
+        await client.setAutomatedPublishing(
+          'oxygen',
+          PkgPublishingConfig(manual: ManualPublishingConfig(isEnabled: false)),
+        );
+        final updated = await packageBackend.lookupPackageRow('oxygen');
+        expect(updated!.publishingConfig!.githubLock!.toJson(), lock.toJson());
+        expect(updated.publishingConfig!.githubConfig!.isEnabled, isTrue);
+        expect(updated.publishingConfig!.manualConfig!.isEnabled, isFalse);
+      },
+    );
+
+    testWithProfile(
+      'update clears the disabled info of the changed section',
+      fn: () async {
+        final client = await createFakeAuthPubApiClient(
+          email: adminAtPubDevEmail,
+        );
+        await client.setAutomatedPublishing(
+          'oxygen',
+          PkgPublishingConfig(
+            github: GitHubPublishingConfig(
+              isEnabled: true,
+              repository: 'dart-lang/pub-dev',
+              tagPattern: '{{version}}',
+            ),
+            gcp: GcpPublishingConfig(
+              isEnabled: true,
+              serviceAccountEmail: 'project@x.gserviceaccount.com',
+            ),
+          ),
+        );
+        final info = AutomatedPublishingDisabledInfo(
+          disabled: DateTime.utc(2026, 9, 1),
+          reason: 'the identifiers changed',
+        );
+        await updatePackageInSql(
+          'oxygen',
+          publishingConfig: (c) {
+            c.githubDisabledInfo = info;
+            c.gcpDisabledInfo = info;
+          },
+        );
+
+        await client.setAutomatedPublishing(
+          'oxygen',
+          PkgPublishingConfig(
+            github: GitHubPublishingConfig(
+              isEnabled: true,
+              repository: 'dart-lang/pub-dev',
+              tagPattern: '{{version}}',
+              isWorkflowDispatchEventEnabled: true,
+            ),
+            gcp: GcpPublishingConfig(
+              isEnabled: true,
+              serviceAccountEmail: 'project@x.gserviceaccount.com',
+            ),
+          ),
+        );
+        final unchanged = await packageBackend.lookupPackageRow('oxygen');
+        expect(
+          unchanged!.publishingConfig!.githubDisabledInfo!.toJson(),
+          info.toJson(),
+        );
+        expect(
+          unchanged.publishingConfig!.gcpDisabledInfo!.toJson(),
+          info.toJson(),
+        );
+
+        await client.setAutomatedPublishing(
+          'oxygen',
+          PkgPublishingConfig(
+            github: GitHubPublishingConfig(
+              isEnabled: false,
+              repository: 'dart-lang/pub-dev',
+              tagPattern: '{{version}}',
+            ),
+            gcp: GcpPublishingConfig(
+              isEnabled: true,
+              serviceAccountEmail: 'project@x.gserviceaccount.com',
+            ),
+          ),
+        );
+        final updated = await packageBackend.lookupPackageRow('oxygen');
+        expect(updated!.publishingConfig!.githubDisabledInfo, isNull);
+        expect(
+          updated.publishingConfig!.gcpDisabledInfo!.toJson(),
+          info.toJson(),
         );
       },
     );
