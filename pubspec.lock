@@ -25,14 +25,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "13.3.0"
-  appengine:
-    dependency: transitive
-    description:
-      name: appengine
-      sha256: "52d587b424d0af7505d7994d4ee48c2502dff455f40aaecaea2fdaf238396700"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.13.13"
   archive:
     dependency: transitive
     description:
@@ -393,14 +385,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.10.2"
-  grpc:
-    dependency: transitive
-    description:
-      name: grpc
-      sha256: "2dde469ddd8bbd7a33a0765da417abe1ad2142813efce3a86c512041294e2b26"
-      url: "https://pub.dev"
-    source: hosted
-    version: "4.1.0"
   hooks:
     dependency: transitive
     description:
@@ -425,14 +409,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.7.0"
-  http2:
-    dependency: transitive
-    description:
-      name: http2
-      sha256: "382d3aefc5bd6dc68c6b892d7664f29b5beb3251611ae946a98d35158a82bbfa"
-      url: "https://pub.dev"
-    source: hosted
-    version: "2.3.1"
   http_methods:
     dependency: transitive
     description:

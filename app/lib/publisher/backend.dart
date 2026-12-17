@@ -47,7 +47,7 @@ PublisherBackend get publisherBackend =>
 
 /// Represents the backend for the publisher handling and related utilities.
 class PublisherBackend {
-  Future<PublisherRow?> _fetchPublisher(String publisherId) async {
+  Future<Publisher?> _fetchPublisher(String publisherId) async {
     return await primaryDatabase.withRetry(
       (db) => db.publishers.byKey(publisherId).fetch(),
     );
@@ -62,15 +62,15 @@ class PublisherBackend {
     return status!;
   }
 
-  /// Loads a [PublisherRow] or `null` if there is no such publisher.
-  Future<PublisherRow?> lookupPublisher(String publisherId) async {
+  /// Loads a [Publisher] or `null` if there is no such publisher.
+  Future<Publisher?> lookupPublisher(String publisherId) async {
     checkPublisherIdParam(publisherId);
     return await _fetchPublisher(publisherId);
   }
 
-  /// Loads a [PublisherRow] or `null` if there is no such publisher,
+  /// Loads a [Publisher] or `null` if there is no such publisher,
   /// or if the publisher is not listed / visible.
-  Future<PublisherRow?> getListedPublisher(String publisherId) async {
+  Future<Publisher?> getListedPublisher(String publisherId) async {
     final p = await lookupPublisher(publisherId);
     return p == null || p.isUnlisted ? null : p;
   }
@@ -138,9 +138,9 @@ class PublisherBackend {
     }))!;
   }
 
-  /// Loads the [PublisherMemberRow] for [userId] (or returns null if it does
+  /// Loads the [PublisherMember] for [userId] (or returns null if it does
   /// not exists).
-  Future<PublisherMemberRow?> getPublisherMember(
+  Future<PublisherMember?> getPublisherMember(
     String publisherId,
     String userId,
   ) async {
@@ -151,7 +151,7 @@ class PublisherBackend {
   }
 
   /// Whether the User [userId] has admin permissions on the publisher.
-  Future<bool> isMemberAdmin(PublisherRow publisher, String? userId) async {
+  Future<bool> isMemberAdmin(Publisher publisher, String? userId) async {
     if (publisher.isModerated) return false;
     if (userId == null) return false;
     final member = await getPublisherMember(publisher.publisherId, userId);
@@ -511,7 +511,7 @@ class PublisherBackend {
     final usersByEmail = await accountBackend.lookupUsersByEmail(invite.email);
     if (usersByEmail.isNotEmpty) {
       final members = await primaryDatabase.withRetry((db) async {
-        final rows = <PublisherMemberRow>[];
+        final rows = <PublisherMember>[];
         for (final u in usersByEmail) {
           final row = await db.publisherMembers
               .byKey(publisherId, u.userId)
@@ -558,7 +558,7 @@ class PublisherBackend {
     );
   }
 
-  Future<List<PublisherMemberRow>> _listMemberRows(String publisherId) async {
+  Future<List<PublisherMember>> _listMemberRows(String publisherId) async {
     return await primaryDatabase.withRetry(
       (db) => db.publisherMembers
           .where((m) => m.publisherId.equalsValue(publisherId))
@@ -725,7 +725,7 @@ class PublisherBackend {
     }
   }
 
-  Future<PublisherRow> setPublisherModerated(
+  Future<Publisher> setPublisherModerated(
     String publisherId, {
     required bool isModerated,
   }) async {
@@ -813,10 +813,7 @@ class PublisherBackend {
   /// senior remaining member (admins first).
   ///
   /// Returns `true` if the publisher has been abandoned.
-  Future<bool> removeMemberOfDeletedUser(
-    String publisherId,
-    UserRow user,
-  ) async {
+  Future<bool> removeMemberOfDeletedUser(String publisherId, User user) async {
     return await primaryDatabase.transactWithRetry(serializable: true, (
       db,
     ) async {
@@ -866,7 +863,7 @@ class PublisherBackend {
     });
   }
 
-  Future<api.PublisherMember> _asPublisherMember(PublisherMemberRow pm) async {
+  Future<api.PublisherMember> _asPublisherMember(PublisherMember pm) async {
     return api.PublisherMember(
       userId: pm.userId,
       role: pm.role,
@@ -875,7 +872,7 @@ class PublisherBackend {
   }
 }
 
-api.PublisherInfo _asPublisherInfo(PublisherRow p) => api.PublisherInfo(
+api.PublisherInfo _asPublisherInfo(Publisher p) => api.PublisherInfo(
   description: p.description,
   websiteUrl: p.websiteUrl,
   contactEmail: p.contactEmail,
@@ -886,7 +883,7 @@ api.PublisherInfo _asPublisherInfo(PublisherRow p) => api.PublisherInfo(
 ///
 /// Throws AuthenticationException if the user is provided.
 /// Throws AuthorizationException if the user is not an admin for the publisher.
-Future<PublisherRow> requirePublisherAdmin(
+Future<Publisher> requirePublisherAdmin(
   String? publisherId,
   String userId,
 ) async {

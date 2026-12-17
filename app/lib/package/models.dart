@@ -11,15 +11,14 @@ import 'package:pub_semver/pub_semver.dart';
 
 import '../database/schema.dart'
     show
-        PackageRow,
+        Package,
         PackageRowExt,
-        PackageVersionAssetRow,
-        PackageVersionRow,
+        PackageVersionAsset,
+        PackageVersion,
         PackageVersionRowExt;
 import '../package/model_properties.dart';
 import '../scorecard/models.dart';
 import '../search/search_service.dart' show ApiPageRef;
-import '../shared/datastore.dart' as db;
 import '../shared/exceptions.dart';
 import '../shared/urls.dart' as urls;
 import '../shared/utils.dart';
@@ -36,15 +35,6 @@ const robotsVisibilityMaxAge = Duration(days: 365 * 2);
 /// This gives administrators time to detect and remove spam packages, reducing
 /// their attractiveness to spammers.
 const robotsVisibilityMinAge = Duration(days: 3);
-
-/// Legacy Datastore entity, no longer written or read.
-///
-/// The source of truth is the SQL `packages` table.
-///
-/// TODO: remove after the Datastore entities have been deleted by
-/// `backfill_new_fields`.
-@db.Kind(name: 'Package', idType: db.IdType.String)
-class Package extends db.ExpandoModel<String> {}
 
 /// Whether the prerelease version is newer than both the stable and the
 /// preview versions.
@@ -301,23 +291,7 @@ class GcpPublishingLock {
   Map<String, dynamic> toJson() => _$GcpPublishingLockToJson(this);
 }
 
-/// Legacy Datastore entity, no longer written or read.
-///
-/// The source of truth is the SQL `package_versions` table.
-///
-/// TODO: remove after the Datastore entities have been deleted by
-/// `backfill_new_fields`.
-@db.Kind(name: 'PackageVersion', idType: db.IdType.String)
-class PackageVersion extends db.ExpandoModel<String> {}
-
-/// Legacy Datastore entity, no longer written or read.
-///
-/// TODO: remove after the Datastore entities have been deleted by
-/// `backfill_new_fields`.
-@db.Kind(name: 'PackageVersionInfo', idType: db.IdType.String)
-class PackageVersionInfo extends db.ExpandoModel<String> {}
-
-/// The kind classifier of the extracted [PackageVersionAsset].
+/// The kind classifier of the extracted package version assets.
 abstract class AssetKind {
   static const pubspec = 'pubspec';
   static const readme = 'readme';
@@ -325,25 +299,6 @@ abstract class AssetKind {
   static const example = 'example';
   static const license = 'license';
 }
-
-/// Legacy Datastore entity, no longer written or read.
-///
-/// The source of truth is the SQL `package_version_assets` table.
-///
-/// TODO: remove after the Datastore entities have been deleted by
-/// `backfill_new_fields`.
-@db.Kind(name: 'PackageVersionAsset', idType: db.IdType.String)
-class PackageVersionAsset extends db.ExpandoModel {}
-
-/// Legacy Datastore entity, no longer written or read.
-///
-/// The source of truth is the SQL `PackageTombstone`.
-///
-/// TODO: remove after the Datastore entities have been deleted by
-/// `backfill_new_fields`.
-@db.Kind(name: 'ModeratedPackage', idType: db.IdType.String)
-@Deprecated('No longer in use.')
-class ModeratedPackage extends db.ExpandoModel<String> {}
 
 /// An identifier to point to a specific [package] and [version].
 class QualifiedVersionKey {
@@ -432,9 +387,9 @@ class PackageView {
       _$PackageViewFromJson(json);
 
   factory PackageView.fromModel({
-    required PackageRow package,
+    required Package package,
     required LatestReleases releases,
-    PackageVersionRow? version,
+    PackageVersion? version,
     required ScoreCardData scoreCard,
     required int likes,
     List<ApiPageRef>? apiPages,
@@ -547,11 +502,11 @@ class PackageLinks {
 
 /// Common data structure shared between package pages.
 class PackagePageData {
-  final PackageRow package;
+  final Package package;
   final LatestReleases latestReleases;
-  final PackageVersionRow version;
+  final PackageVersion version;
   final List<String> assets;
-  final PackageVersionAssetRow? asset;
+  final PackageVersionAsset? asset;
   final ScoreCardData scoreCard;
   final bool isAdmin;
   final bool isLiked;

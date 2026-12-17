@@ -4,7 +4,7 @@
 
 import '../../account/agent.dart';
 import '../../account/backend.dart';
-import '../../database/schema.dart' show UserRow;
+import '../../database/schema.dart' show User;
 import '../../package/backend.dart';
 import '../../publisher/backend.dart';
 
@@ -42,7 +42,7 @@ Output is on this form:
       'user must be given',
     );
 
-    final List<UserRow> users;
+    final List<User> users;
     if (looksLikeUserId(userIdOrEmail!)) {
       final user = await accountBackend.lookupUserById(userIdOrEmail);
       users = [if (user != null) user];

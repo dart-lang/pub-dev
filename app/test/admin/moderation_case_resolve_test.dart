@@ -15,7 +15,7 @@ import '../shared/test_services.dart';
 
 void main() {
   group('resolve moderation case', () {
-    Future<ModerationCaseRow> _prepare({
+    Future<ModerationCase> _prepare({
       String? appealCaseId,
       required bool? apply,
     }) async {

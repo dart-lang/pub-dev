@@ -464,8 +464,8 @@ void main() {
 Future<void> _updateVersion(
   String package,
   String version, {
-  DateTime Function(PackageVersionRow pv)? createdAt,
-  DateTime Function(PackageVersionRow pv)? retractedAt,
+  DateTime Function(PackageVersion pv)? createdAt,
+  DateTime Function(PackageVersion pv)? retractedAt,
 }) async {
   await primaryDatabase.transactWithRetry(serializable: true, (db) async {
     final pv = (await db.packageVersions.byKey(package, version).fetch())!;

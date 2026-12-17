@@ -5,13 +5,11 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:fake_gcloud/mem_datastore.dart';
 import 'package:fake_gcloud/mem_storage.dart';
 import 'package:pub_dev/database/database.dart';
 
 /// Owns server state, optionally loading / saving state to/from the specified file.
 class LocalServerState {
-  final datastore = MemDatastore();
   final storage = MemStorage();
   final PrimaryDatabase database;
 
@@ -37,7 +35,7 @@ class LocalServerState {
         }
         switch (marker) {
           case 'datastore':
-            datastore.readFrom([line]);
+            // Legacy marker: Datastore entities are no longer stored.
             continue;
           case 'storage':
             storage.readFrom([line]);
@@ -63,9 +61,6 @@ class LocalServerState {
     void writeMarker(String marker) {
       sink.writeln(json.encode({'marker': marker}));
     }
-
-    writeMarker('datastore');
-    datastore.writeTo(sink);
 
     writeMarker('storage');
     storage.writeTo(sink);

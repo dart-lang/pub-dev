@@ -36,7 +36,6 @@ import '../shared/configuration.dart';
 import '../shared/exceptions.dart';
 import '../shared/versions.dart';
 import 'actions/actions.dart' show AdminAction;
-import 'tools/delete_all_staging.dart';
 import 'tools/list_tools.dart';
 import 'tools/recent_uploaders.dart';
 import 'tools/user_merger.dart';
@@ -54,7 +53,6 @@ AdminBackend get adminBackend => ss.lookup(#_adminBackend) as AdminBackend;
 typedef Tool = Future<String> Function(List<String> args);
 
 final Map<String, Tool> availableTools = {
-  'delete-all-staging': executeDeleteAllStaging,
   'recent-uploaders': executeRecentUploaders,
   'user-merger': executeUserMergerTool,
   'list-tools': executeListTools,
@@ -151,7 +149,7 @@ class AdminBackend {
 
   /// Removes user from the Datastore and updates the packages and other
   /// entities they may have controlled.
-  Future<void> _removeUser(UserRow user) async {
+  Future<void> _removeUser(User user) async {
     // Package.uploaders
     final pool = Pool(10);
     final futures = <Future>[];
@@ -185,7 +183,7 @@ class AdminBackend {
   }
 
   // Remove like entities and decrement likes count on all packages liked by [user].
-  Future<void> _removeAndDecrementLikes(UserRow user) async {
+  Future<void> _removeAndDecrementLikes(User user) async {
     final pool = Pool(5);
     final futures = <Future>[];
     for (final like in await likeBackend.listPackageLikes(user.userId)) {
@@ -223,7 +221,7 @@ class AdminBackend {
     });
   }
 
-  Future<void> _removeMember(UserRow user, String publisherId) async {
+  Future<void> _removeMember(User user, String publisherId) async {
     final abandoned = await publisherBackend.removeMemberOfDeletedUser(
       publisherId,
       user,
@@ -246,7 +244,7 @@ class AdminBackend {
     }
   }
 
-  Future<void> _markUserDeleted(UserRow user) =>
+  Future<void> _markUserDeleted(User user) =>
       accountBackend.markUserDeleted(user.userId);
 
   /// Removes the package from the Datastore and updates other related
@@ -557,7 +555,7 @@ class AdminBackend {
     return api.PackageUploaders(uploaders: _convertUserRows(users));
   }
 
-  List<api.AdminUserEntry> _convertUserRows(Iterable<UserRow?> users) {
+  List<api.AdminUserEntry> _convertUserRows(Iterable<User?> users) {
     return users.nonNulls
         .where((u) => !u.isDeleted)
         .map(
@@ -755,14 +753,14 @@ class AdminBackend {
   /// Reads the case with [caseId].
   ///
   /// Returns `null` if the case doesn't exist.
-  Future<ModerationCaseRow?> lookupModerationCaseRow(String caseId) async {
+  Future<ModerationCase?> lookupModerationCaseRow(String caseId) async {
     return await primaryDatabase.withRetry(
       (db) => db.moderationCases.byKey(caseId).fetch(),
     );
   }
 
   /// Creates a new case.
-  Future<ModerationCaseRow> createModerationCase({
+  Future<ModerationCase> createModerationCase({
     required String caseId,
     required String reporterEmail,
     required String source,
@@ -796,7 +794,7 @@ class AdminBackend {
   }
 
   /// Updates the selected fields of the case.
-  Future<ModerationCaseRow> updateModerationCase(
+  Future<ModerationCase> updateModerationCase(
     String caseId, {
     String? kind,
     String? reporterEmail,
@@ -841,7 +839,7 @@ class AdminBackend {
   ///
   /// When [status] is `null`, it is derived from the case kind and the action
   /// logs of the case (and of the appealed case).
-  Future<ModerationCaseRow> resolveModerationCase(
+  Future<ModerationCase> resolveModerationCase(
     String caseId, {
     required String? status,
     required String grounds,
@@ -997,17 +995,15 @@ class AdminBackend {
     }
   }
 
-  /// Fetches the [ModerationCaseRow]s (optionally narrowed by [where]) together
+  /// Fetches the [ModerationCase]s (optionally narrowed by [where]) together
   /// with their action log entries. The cases are ordered by [orderBy]
   /// (if specified), then by `caseId`.
   ///
   /// The action logs of each case are sorted by `logId`.
-  Future<List<(ModerationCaseRow, List<ModerationActionLog>)>>
+  Future<List<(ModerationCase, List<ModerationActionLog>)>>
   fetchModerationCasesWithLogs({
-    Expr<bool?> Function(Expr<ModerationCaseRow> c)? where,
-    List<(Expr<Comparable<dynamic>?>, Order)> Function(
-      Expr<ModerationCaseRow> c,
-    )?
+    Expr<bool?> Function(Expr<ModerationCase> c)? where,
+    List<(Expr<Comparable<dynamic>?>, Order)> Function(Expr<ModerationCase> c)?
     orderBy,
   }) async {
     final rows = await primaryDatabase.withRetry((db) {
@@ -1026,7 +1022,7 @@ class AdminBackend {
           )
           .fetch();
     });
-    final cases = <String, ModerationCaseRow>{};
+    final cases = <String, ModerationCase>{};
     final logs = <String, List<ModerationActionLog>>{};
     for (final (c, l) in rows) {
       cases[c.caseId] = c;
@@ -1051,11 +1047,11 @@ class AdminBackend {
     );
   }
 
-  /// Returns a valid [ModerationCaseRow] if it exists.
+  /// Returns a valid [ModerationCase] if it exists.
   /// Returns `null` if [caseId] is `none`.
   ///
   /// Throws exceptions otherwise.
-  Future<ModerationCaseRow?> loadAndVerifyModerationCaseForAdminAction(
+  Future<ModerationCase?> loadAndVerifyModerationCaseForAdminAction(
     String? caseId,
   ) async {
     InvalidInputException.check(

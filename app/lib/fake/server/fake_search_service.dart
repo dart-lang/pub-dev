@@ -5,7 +5,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:fake_gcloud/mem_datastore.dart';
 import 'package:fake_gcloud/mem_storage.dart';
 import 'package:gcloud/service_scope.dart' as ss;
 import 'package:logging/logging.dart';
@@ -27,17 +26,11 @@ import 'package:shelf/shelf_io.dart';
 final _logger = Logger('fake_search_service');
 
 class FakeSearchService {
-  final MemDatastore _datastore;
   final PrimaryDatabase _database;
   final MemStorage _storage;
   final FakeCloudCompute _cloudCompute;
 
-  FakeSearchService(
-    this._datastore,
-    this._database,
-    this._storage,
-    this._cloudCompute,
-  );
+  FakeSearchService(this._database, this._storage, this._cloudCompute);
 
   Future<void> run({
     required IOServer server,
@@ -46,7 +39,6 @@ class FakeSearchService {
   }) async {
     await withFakeServices(
       configuration: configuration,
-      datastore: _datastore,
       storage: _storage,
       cloudCompute: _cloudCompute,
       primaryDatabase: _database,

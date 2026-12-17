@@ -278,8 +278,8 @@ String _renderPkgPage({
 }
 
 PageData pkgPageData(
-  PackageRow package,
-  PackageVersionRow selectedVersion, {
+  Package package,
+  PackageVersion selectedVersion, {
   bool? editable,
 }) {
   return PageData(

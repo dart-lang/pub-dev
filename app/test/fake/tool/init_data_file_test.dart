@@ -44,7 +44,6 @@ void main() {
 
           // Verify the database has package data.
           await withFakeServices(
-            datastore: state2.datastore,
             storage: state2.storage,
             primaryDatabase: db2,
             fn: () async {

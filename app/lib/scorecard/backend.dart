@@ -130,7 +130,7 @@ class ScoreCardBackend {
   Future<ScoreCardData> getScoreCardData(
     String packageName,
     String packageVersion, {
-    PackageRow? package,
+    Package? package,
   }) async {
     InvalidInputException.check(
       packageVersion != 'latest',
@@ -285,7 +285,7 @@ class PackageStatus {
     this.isPublishedByDartDev = false,
   });
 
-  factory PackageStatus.fromModels(PackageRow? p, PackageVersionRow? pv) {
+  factory PackageStatus.fromModels(Package? p, PackageVersion? pv) {
     if (p == null || pv == null || p.isNotVisible) {
       return PackageStatus._(exists: false);
     }

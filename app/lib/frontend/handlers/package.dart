@@ -452,7 +452,7 @@ Future<shelf.Response> packageActivityLogHandler(
 
 @visibleForTesting
 Future<PackagePageData> loadPackagePageData(
-  PackageRow package,
+  Package package,
   String? versionName,
   String? assetKind,
 ) async {

@@ -8,22 +8,14 @@ import 'package:pub_dev/service/email/email_templates.dart';
 import 'package:pub_dev/shared/utils.dart';
 import 'package:pub_package_reader/pub_package_reader.dart';
 
-import '../shared/datastore.dart' as db;
 import '../shared/urls.dart' as urls;
 
-/// Legacy Datastore entity, no longer written or read.
-///
-/// TODO: remove after the Datastore entities have been deleted by
-/// `backfill_new_fields`.
-@db.Kind(name: 'ModerationCase', idType: db.IdType.String)
-class ModerationCase extends db.Model<String> {
-  /// Generates a short case id like `<yyyy><mm><dd>I0123456789`.
-  static String generateCaseId({DateTime? now}) {
-    now ??= clock.now();
-    return '${now.toIso8601String().split('T').first.replaceAll('-', '')}'
-        'I'
-        '${createUuid().split('-').join('').substring(0, 10)}';
-  }
+/// Generates a short case id like `<yyyy><mm><dd>I0123456789`.
+String generateModerationCaseId({DateTime? now}) {
+  now ??= clock.now();
+  return '${now.toIso8601String().split('T').first.replaceAll('-', '')}'
+      'I'
+      '${createUuid().split('-').join('').substring(0, 10)}';
 }
 
 abstract class ModerationSource {
@@ -123,7 +115,7 @@ abstract class ModerationViolation {
   ];
 }
 
-/// Describes the parsed structure of a `ModerationCaseRow.subject`
+/// Describes the parsed structure of a `ModerationCase.subject`
 /// (or the same as URL parameter).
 class ModerationSubject {
   /// The kind of moderation as described by [ModerationSubjectKind], one of:

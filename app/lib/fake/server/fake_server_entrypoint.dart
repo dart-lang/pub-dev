@@ -105,7 +105,6 @@ class FakeServerCommand extends Command {
       }
 
       final storage = state.storage;
-      final datastore = state.datastore;
 
       storageServer = FakeStorageServer(storage);
       await storageServer.start(port: requestedStoragePort);
@@ -128,20 +127,13 @@ class FakeServerCommand extends Command {
       final boundAnalyzerPort = analyzerHttpServer.server.port;
 
       final pubServer = FakePubServer(
-        datastore,
         database,
         storage,
         cloudCompute,
         watch: watch,
       );
-      final searchService = FakeSearchService(
-        datastore,
-        database,
-        storage,
-        cloudCompute,
-      );
+      final searchService = FakeSearchService(database, storage, cloudCompute);
       final analyzerService = FakeAnalyzerService(
-        datastore,
         database,
         storage,
         cloudCompute,

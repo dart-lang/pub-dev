@@ -31,7 +31,7 @@ void registerSearchAdapter(SearchAdapter s) => ss.register(#_search, s);
 /// data.
 class SearchAdapter {
   /// Performs search using the `search` service and lookup package info and
-  /// score from DatastoreDB.
+  /// score from the database.
   ///
   /// When the `search` service fails, it falls back to use the name tracker to
   /// provide package names and perform search in that set.

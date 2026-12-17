@@ -35,7 +35,7 @@ import '../shared/test_services.dart';
 
 void main() {
   group('Moderate package', () {
-    Future<ModerationCaseRow> _report(String package) async {
+    Future<ModerationCase> _report(String package) async {
       await withRetryPubApiClient((client) async {
         await client.postReport(
           ReportForm(

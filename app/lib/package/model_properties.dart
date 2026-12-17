@@ -14,7 +14,6 @@ import 'package:pubspec_parse/pubspec_parse.dart'
 import 'package:yaml/yaml.dart';
 
 import '../../service/topics/models.dart';
-import '../shared/datastore.dart';
 import '../shared/utils.dart' show canonicalizeVersion;
 import '../shared/versions.dart' as versions;
 
@@ -248,33 +247,4 @@ class MinSdkVersion {
 
   int get major => value.major;
   int get minor => value.minor;
-}
-
-class PubspecProperty extends StringProperty {
-  const PubspecProperty({super.propertyName, super.required = false})
-    : super(indexed: false);
-
-  @override
-  bool validate(ModelDB db, Object? value) =>
-      (!required || value != null) && (value == null || value is Pubspec);
-
-  @override
-  String? encodeValue(
-    ModelDB db,
-    Object? pubspec, {
-    bool forComparison = false,
-  }) {
-    if (pubspec is Pubspec) {
-      return pubspec.jsonString;
-    }
-    return null;
-  }
-
-  @override
-  Object? decodePrimitiveValue(ModelDB db, Object? value) {
-    if (value is String) {
-      return Pubspec(value);
-    }
-    return null;
-  }
 }

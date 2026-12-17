@@ -135,7 +135,7 @@ void _verifyUrl(String? urlParam) {
   }
 }
 
-Future<ModerationCaseRow?> _loadAndVerifyCase(String? caseId) async {
+Future<ModerationCase?> _loadAndVerifyCase(String? caseId) async {
   if (caseId == null) {
     return null;
   }
@@ -152,7 +152,7 @@ Future<ModerationCaseRow?> _loadAndVerifyCase(String? caseId) async {
 }
 
 Future<void> _verifyCaseSubject(
-  ModerationCaseRow mc,
+  ModerationCase mc,
   ModerationSubject subject,
 ) async {
   final hasSubject =
@@ -172,7 +172,7 @@ Future<Message> processReportPageHandler(
   ReportForm form,
 ) async {
   final now = clock.now().toUtc();
-  final caseId = ModerationCase.generateCaseId(now: now);
+  final caseId = generateModerationCaseId(now: now);
 
   final isAuthenticated = requestContext.sessionData?.isAuthenticated ?? false;
   final user = isAuthenticated ? await requireAuthenticatedWebUser() : null;
