@@ -1,4 +1,6 @@
 import 'dart:convert' show json;
+import 'dart:io'
+    show Directory, FileSystemEntity, FileSystemEntityType, FileSystemException;
 import 'dart:typed_data' show Uint8List, BytesBuilder;
 
 import 'package:pub_semver/pub_semver.dart';
@@ -76,4 +78,35 @@ bool sdkMatchesConstraint({
   }
   // Otherwise keep the current stable SDK.
   return true;
+}
+
+/// Verifies that [directory] is a directory (not a symlink) and contains only
+/// regular files and directories.
+///
+/// Throws a [FileSystemException] if [directory] is not a directory or if any
+/// visited entry is a symlink or non-regular file.
+Future<void> ensureOnlyRegularFilesAndDirectories(Directory directory) async {
+  final rootType = await FileSystemEntity.type(
+    directory.path,
+    followLinks: false,
+  );
+  if (rootType != FileSystemEntityType.directory) {
+    throw FileSystemException(
+      'Expected a directory, found $rootType.',
+      directory.path,
+    );
+  }
+  await for (final entity in directory.list(
+    recursive: true,
+    followLinks: false,
+  )) {
+    final type = await FileSystemEntity.type(entity.path, followLinks: false);
+    if (type != FileSystemEntityType.file &&
+        type != FileSystemEntityType.directory) {
+      throw FileSystemException(
+        'Symlinks and special files are not allowed (found $type).',
+        entity.path,
+      );
+    }
+  }
 }

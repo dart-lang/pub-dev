@@ -4,7 +4,18 @@
 
 import 'dart:async';
 import 'dart:convert' show json, utf8;
-import 'dart:io' show Directory, File, Platform, exit, gzip;
+import 'dart:io'
+    show
+        Directory,
+        File,
+        FileSystemEntity,
+        FileSystemEntityType,
+        FileSystemException,
+        Platform,
+        exit,
+        exitCode,
+        gzip,
+        stderr;
 
 import 'package:_pub_shared/utils/dart_sdk_version.dart';
 import 'package:_pub_shared/utils/flutter_archive.dart';
@@ -55,161 +66,194 @@ Future<void> main(List<String> args) async {
   final tempDir = (await Directory.systemTemp.createTemp(
     'pana-$package',
   )).resolveSymbolicLinksSync();
-  final rawDartdocOutputFolder = Directory(p.join(tempDir, 'raw-dartdoc'));
-  await rawDartdocOutputFolder.create(recursive: true);
-  final pkgDownloadDir = Directory(p.join(tempDir, package));
-  await pkgDownloadDir.create(recursive: true);
-  // Temporary pub cache directory for pub unpack, allowing the move of the folder.
-  final unpackPubCacheDir = Directory(p.join(tempDir, 'unpack-pub-cache'));
-  await unpackPubCacheDir.create(recursive: true);
+  try {
+    final pkgDownloadDir = Directory(p.join(tempDir, package));
+    await pkgDownloadDir.create(recursive: true);
+    // Temporary pub cache directory for `dart pub unpack`, isolated from the
+    // shared analysis cache and removed once unpacking finishes.
+    final unpackPubCacheDir = Directory(p.join(tempDir, 'unpack-pub-cache'));
+    await unpackPubCacheDir.create(recursive: true);
 
-  // Setup logging
-  Logger.root.level = Level.INFO;
-  Logger.root.onRecord.listen((LogRecord rec) {
-    final prefix = '${rec.time} ${rec.level.name}:';
-    final printLinesWithPrefix = (String lines) {
-      for (final line in lines.split('\n')) {
-        print('$prefix $line');
-      }
-    };
+    // Setup logging
+    Logger.root.level = Level.INFO;
+    Logger.root.onRecord.listen((LogRecord rec) {
+      final prefix = '${rec.time} ${rec.level.name}:';
+      final printLinesWithPrefix = (String lines) {
+        for (final line in lines.split('\n')) {
+          print('$prefix $line');
+        }
+      };
 
-    printLinesWithPrefix(rec.message);
-    final e = rec.error;
-    if (e != null) {
-      printLinesWithPrefix(e.toString());
-      final st = rec.stackTrace;
-      if (st != null) {
-        printLinesWithPrefix(st.toString());
+      printLinesWithPrefix(rec.message);
+      final e = rec.error;
+      if (e != null) {
+        printLinesWithPrefix(e.toString());
+        final st = rec.stackTrace;
+        if (st != null) {
+          printLinesWithPrefix(st.toString());
+        }
       }
+    });
+
+    final rawSandboxRunner = Platform.environment['SANDBOX_RUNNER'];
+    final sandboxRunner =
+        (rawSandboxRunner != null && rawSandboxRunner.isNotEmpty)
+        ? rawSandboxRunner
+        : null;
+    if (_isInsideDocker && sandboxRunner == null) {
+      stderr.writeln(
+        'SANDBOX_RUNNER must be set when running inside the worker container.',
+      );
+      exitCode = 1;
+      return;
     }
-  });
 
-  final sandboxRunner = Platform.environment['SANDBOX_RUNNER'];
-
-  // Download package using the Dart SDK in the path, output will be
-  // `<output-dir>/<package>-<version>`
-  await runConstrained(
-    [
-      ?sandboxRunner,
-      'dart',
-      'pub',
-      'unpack',
-      '$package:$version',
-      '--output',
-      pkgDownloadDir.path,
-      '--no-resolve',
-    ],
-    environment: {
-      'PUB_CACHE': unpackPubCacheDir.path,
-      'PUB_HOSTED_URL': pubHostedUrl,
-      'SANDBOX_OUTPUT': tempDir,
-      'SANDBOX_OUTPUT_JSON': json.encode([tempDir]),
-      'SANDBOX_NETWORK_ENABLED': 'true',
-    },
-    throwOnError: true,
-    retryOptions: RetryOptions(
-      maxAttempts: 5,
-      delayFactor: Duration(seconds: 15),
-      maxDelay: Duration(minutes: 4),
-    ),
-    retryIf: (_) => true,
-    workingDirectory: rawDartdocOutputFolder.path,
-  );
-  await unpackPubCacheDir.delete(recursive: true);
-  final pkgDir = Directory(p.join(pkgDownloadDir.path, '$package-$version'));
-  final detected = await _detectSdks(pkgDir.path);
-
-  final dartdocBinary = Platform.environment['DARTDOC_BINARY'];
-  final dartdocResourcesDir = Platform.environment['DARTDOC_RESOURCES_DIR'];
-  final dartdocCommand = (dartdocBinary != null && dartdocResourcesDir != null)
-      ? <String>[dartdocBinary, '--resources-dir', dartdocResourcesDir]
-      : null;
-
-  final toolEnv = await ToolEnvironment.create(
-    dartSdkConfig: SdkConfig(
-      rootPath: detected.dartSdkPath,
-      configHomePath: _configHomePath('dart', detected.configKind),
-    ),
-    flutterSdkConfig: SdkConfig(
-      rootPath: detected.flutterSdkPath,
-      configHomePath: _configHomePath('flutter', detected.configKind),
-    ),
-    pubCacheDir: pubCache,
-    dartdocCommand: dartdocCommand,
-    dartdocVersion: _dartdocVersion,
-    sandboxRunner: sandboxRunner,
-  );
-
-  //final dartdocOutputDir =
-  //    await Directory(p.join(outputFolder, 'doc')).create();
-  final resourcesOutputDir = await Directory(
-    p.join(outputFolder, 'resources'),
-  ).create();
-  final pana = PackageAnalyzer(toolEnv);
-  var summary = await pana.inspectDir(
-    pkgDir.path,
-    options: InspectOptions(
-      pubHostedUrl: Platform.environment['PUB_HOSTED_URL']!,
-      dartdocTimeout: _dartdocTimeout,
-      dartdocOutputDir: rawDartdocOutputFolder.path,
-      panaCacheDir: Platform.environment['PANA_CACHE'],
-      resourcesOutputDir: resourcesOutputDir.path,
-      totalTimeout: _totalTimeout,
-      licenseDataDir: Platform.environment['PANA_LICENSE_DATA_DIR'],
-    ),
-    logger: Logger('pana'),
-  );
-
-  // sanity check on pana report size
-  final reportSize = gzip
-      .encode(utf8.encode(json.encode(summary.toJson())))
-      .length;
-
-  if (reportSize > _reportSizeDropThreshold) {
-    summary = Summary(
-      createdAt: summary.createdAt,
-      runtimeInfo: summary.runtimeInfo,
-      tags: ['has:pana-report-exceeds-size-threshold'],
-      report: Report(
-        sections: [
-          ReportSection(
-            id: 'error',
-            title: 'Report exceeded size limit.',
-            grantedPoints: summary.report?.grantedPoints ?? 0,
-            maxPoints: summary.report?.maxPoints ?? 0,
-            status: ReportStatus.partial,
-            summary:
-                'The `pana` report exceeded size limit. '
-                'Please review pana logs or contact the site admins.',
-          ),
-        ],
+    // Download package using the Dart SDK in the path, output will be
+    // `<output-dir>/<package>-<version>`.
+    // Only mount the download directory and temporary pub cache as writable so
+    // unpacking cannot write to sibling directories inside `tempDir`.
+    final unpackOutputDirs = [pkgDownloadDir.path, unpackPubCacheDir.path];
+    await runConstrained(
+      [
+        ?sandboxRunner,
+        'dart',
+        'pub',
+        'unpack',
+        '$package:$version',
+        '--output',
+        pkgDownloadDir.path,
+        '--no-resolve',
+      ],
+      environment: {
+        'PUB_CACHE': unpackPubCacheDir.path,
+        'PUB_HOSTED_URL': pubHostedUrl,
+        'SANDBOX_OUTPUT': unpackOutputDirs.join(':'),
+        'SANDBOX_OUTPUT_JSON': json.encode(unpackOutputDirs),
+        'SANDBOX_NETWORK_ENABLED': 'true',
+      },
+      throwOnError: true,
+      retryOptions: RetryOptions(
+        maxAttempts: 5,
+        delayFactor: Duration(seconds: 15),
+        maxDelay: Duration(minutes: 4),
       ),
+      retryIf: (_) => true,
+      workingDirectory: pkgDownloadDir.path,
     );
-  }
+    await unpackPubCacheDir.delete(recursive: true);
+    await ensureOnlyRegularFilesAndDirectories(pkgDownloadDir);
+    final pkgDir = Directory(p.join(pkgDownloadDir.path, '$package-$version'));
+    final detected = await _detectSdks(pkgDir.path);
 
-  _log.info('Writing summary.json');
-  await File(
-    p.join(outputFolder, 'summary.json'),
-  ).writeAsString(json.encode(summary));
+    // Create the dartdoc output directory only after unpacking finishes so it
+    // cannot be mounted into or populated by the unpack step.
+    final rawDartdocOutputFolder = Directory(p.join(tempDir, 'raw-dartdoc'));
+    if (await FileSystemEntity.type(
+          rawDartdocOutputFolder.path,
+          followLinks: false,
+        ) !=
+        FileSystemEntityType.notFound) {
+      throw FileSystemException(
+        'Dartdoc output directory already exists.',
+        rawDartdocOutputFolder.path,
+      );
+    }
+    await rawDartdocOutputFolder.create();
 
-  // Post-processing of the dartdoc-generated files seems to take at least as
-  // much time as running pana+dartdoc in the first place. If we don't seem to
-  // have enough time to complete, it is better to not start at all.
-  final cutoffTimestamp = startedTimestamp.add(_totalTimeout * 0.5);
-  if (cutoffTimestamp.isBefore(clock.now())) {
-    _log.warning(
-      'Cut-off timestamp reached, skipping dartdoc post-processing.',
+    final dartdocBinary = Platform.environment['DARTDOC_BINARY'];
+    final dartdocResourcesDir = Platform.environment['DARTDOC_RESOURCES_DIR'];
+    final dartdocCommand =
+        (dartdocBinary != null && dartdocResourcesDir != null)
+        ? <String>[dartdocBinary, '--resources-dir', dartdocResourcesDir]
+        : null;
+
+    final toolEnv = await ToolEnvironment.create(
+      dartSdkConfig: SdkConfig(
+        rootPath: detected.dartSdkPath,
+        configHomePath: _configHomePath('dart', detected.configKind),
+      ),
+      flutterSdkConfig: SdkConfig(
+        rootPath: detected.flutterSdkPath,
+        configHomePath: _configHomePath('flutter', detected.configKind),
+      ),
+      pubCacheDir: pubCache,
+      dartdocCommand: dartdocCommand,
+      dartdocVersion: _dartdocVersion,
+      sandboxRunner: sandboxRunner,
     );
-    return;
-  }
-  await postProcessDartdoc(
-    outputFolder: outputFolder,
-    package: package,
-    version: version,
-    docDir: rawDartdocOutputFolder.path,
-  );
 
-  await Directory(tempDir).delete(recursive: true);
+    //final dartdocOutputDir =
+    //    await Directory(p.join(outputFolder, 'doc')).create();
+    final resourcesOutputDir = await Directory(
+      p.join(outputFolder, 'resources'),
+    ).create();
+    final pana = PackageAnalyzer(toolEnv);
+    var summary = await pana.inspectDir(
+      pkgDir.path,
+      options: InspectOptions(
+        pubHostedUrl: Platform.environment['PUB_HOSTED_URL']!,
+        dartdocTimeout: _dartdocTimeout,
+        dartdocOutputDir: rawDartdocOutputFolder.path,
+        panaCacheDir: Platform.environment['PANA_CACHE'],
+        resourcesOutputDir: resourcesOutputDir.path,
+        totalTimeout: _totalTimeout,
+        licenseDataDir: Platform.environment['PANA_LICENSE_DATA_DIR'],
+      ),
+      logger: Logger('pana'),
+    );
+
+    // sanity check on pana report size
+    final reportSize = gzip
+        .encode(utf8.encode(json.encode(summary.toJson())))
+        .length;
+
+    if (reportSize > _reportSizeDropThreshold) {
+      summary = Summary(
+        createdAt: summary.createdAt,
+        runtimeInfo: summary.runtimeInfo,
+        tags: ['has:pana-report-exceeds-size-threshold'],
+        report: Report(
+          sections: [
+            ReportSection(
+              id: 'error',
+              title: 'Report exceeded size limit.',
+              grantedPoints: summary.report?.grantedPoints ?? 0,
+              maxPoints: summary.report?.maxPoints ?? 0,
+              status: ReportStatus.partial,
+              summary:
+                  'The `pana` report exceeded size limit. '
+                  'Please review pana logs or contact the site admins.',
+            ),
+          ],
+        ),
+      );
+    }
+
+    _log.info('Writing summary.json');
+    await File(
+      p.join(outputFolder, 'summary.json'),
+    ).writeAsString(json.encode(summary));
+
+    // Post-processing of the dartdoc-generated files seems to take at least as
+    // much time as running pana+dartdoc in the first place. If we don't seem to
+    // have enough time to complete, it is better to not start at all.
+    final cutoffTimestamp = startedTimestamp.add(_totalTimeout * 0.5);
+    if (cutoffTimestamp.isBefore(clock.now())) {
+      _log.warning(
+        'Cut-off timestamp reached, skipping dartdoc post-processing.',
+      );
+      return;
+    }
+    await ensureOnlyRegularFilesAndDirectories(rawDartdocOutputFolder);
+    await postProcessDartdoc(
+      outputFolder: outputFolder,
+      package: package,
+      version: version,
+      docDir: rawDartdocOutputFolder.path,
+    );
+  } finally {
+    await Directory(tempDir).delete(recursive: true);
+  }
 }
 
 final _workerConfigDirectory = Directory('/home/worker/config');
