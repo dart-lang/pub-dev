@@ -243,6 +243,12 @@ Future<Process> runsc({
   try {
     await File.fromUri(tmp.uri.resolve('config.json')).writeAsString(config);
     final stateDir = await Directory.fromUri(tmp.uri.resolve('state')).create();
+    // Store the rootfs overlay backing file in the per-run temp directory so
+    // `rootFileSystemPath` can be read-only for the caller.
+    final overlayDir = await Directory.fromUri(
+      tmp.uri.resolve('overlay'),
+    ).create();
+    final overlayDirPath = await overlayDir.resolveSymbolicLinks();
 
     var executable = runscExecutable;
     var processArgs = [
@@ -254,7 +260,7 @@ Future<Process> runsc({
       '--network=${network.name}',
       '--platform=${platform.name}',
       '--root=${stateDir.path}',
-      '--overlay2=root:self',
+      '--overlay2=root:dir=$overlayDirPath',
     ];
 
     if (rootless) {
