@@ -43,6 +43,12 @@ RUN tool/setup-sandbox-rootfs.sh "${SANDBOX_ROOTFS}" && \
 # A config directory for SDKs.
 RUN mkdir -p /home/worker/config/dart-stable /home/worker/config/flutter-stable
 
+# Share one build-time pub cache readable by worker (so running
+# `dart bin/pub_worker.dart` in dockerized tests works and setup-flutter.sh does
+# not populate /root/.pub-cache) without persisting PUB_CACHE in the runtime
+# container environment.
+ARG PUB_CACHE=/home/worker/.pub-cache
+
 # Setup Dart SDK into /home/worker/dart/{stable,preview}/
 RUN XDG_CONFIG_HOME=/home/worker/config/dart-stable tool/setup-dart.sh /home/worker/dart/stable 3.14.3 && \
   chown -R root:root /home/worker/dart/stable && \
@@ -70,11 +76,6 @@ ENV FLUTTER_ROOT="/home/worker/flutter/stable"
 
 # Use stable Dart-SDK in PATH
 ENV PATH="/home/worker/bin:/home/worker/dart/stable/bin:${PATH}"
-
-# Share one build-time pub cache readable by worker (so running
-# `dart bin/pub_worker.dart` in dockerized tests works) without persisting
-# PUB_CACHE in the runtime container environment.
-ARG PUB_CACHE=/home/worker/.pub-cache
 
 # Setup dartdoc
 ENV DARTDOC_DIR=/home/worker/dartdoc
