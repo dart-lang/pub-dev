@@ -927,9 +927,12 @@ Iterable<ArchiveIssue> checkTopics(String pubspecContent) sync* {
   }
 }
 
-// Map from allowed hook-files to minimum SDK lower bound constraint
-final _allowedHookFiles = <String, Version>{
+// Map from allowed hook-files to optional minimum SDK lower bound constraint.
+// A `null` value means no minimum SDK constraint is required (e.g. older SDKs
+// safely ignore `hook/doctor.dart`).
+final _allowedHookFiles = <String, Version?>{
   'hook/build.dart': Version.parse('3.6.0-0'),
+  'hook/doctor.dart': null,
   'hook/link.dart': Version.parse('3.6.0-0'),
 };
 
@@ -960,9 +963,10 @@ Iterable<ArchiveIssue> checkHooks(
       );
       continue;
     }
-    final hookLowerConstraint = _allowedHookFiles[hookFile]!;
-    if (minimumSdkConstraint == null ||
-        minimumSdkConstraint.compareTo(hookLowerConstraint) < 0) {
+    final hookLowerConstraint = _allowedHookFiles[hookFile];
+    if (hookLowerConstraint != null &&
+        (minimumSdkConstraint == null ||
+            minimumSdkConstraint.compareTo(hookLowerConstraint) < 0)) {
       yield ArchiveIssue(
         '`$hookFile` is allowed only with a minimum SDK constraint of `$hookLowerConstraint`.',
       );
