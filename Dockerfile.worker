@@ -10,35 +10,59 @@ ENV CI="true"
 ENV NO_COLOR="true"
 ENV PANA_OPT_OUT_DARTDOC_SANITIZE_HTML="true"
 
-# Configure a 'worker' user, to avoid running processes as root when this is not
-# necessary (this is just docker hardening).
+# Configure a 'worker' user, to avoid running processes as root at runtime.
+# Build and install tooling as root so the worker user cannot modify it, then
+# switch to 'worker' before ENTRYPOINT.
 RUN groupadd -r worker -g 2000 && useradd --no-log-init -r -m -g worker worker
-USER worker:2000
 
 # Install pub-dev
-COPY --chown=worker:worker . /home/worker/pub-dev
+COPY . /home/worker/pub-dev
 WORKDIR /home/worker/pub-dev
 
-# Setup a rootfs for use in sandboxes
+# Setup a rootfs for use in sandboxes. Keep the rootfs owned by root and
+# read-only for worker, except for /tmp and the bind-mount targets that the
+# rootless runsc gofer creates or populates under /home/worker.
 ENV SANDBOX_ROOTFS=/home/worker/sandbox-rootfs
-RUN tool/setup-sandbox-rootfs.sh "${SANDBOX_ROOTFS}"
-RUN proot -0 -r "${SANDBOX_ROOTFS}" -b /dev -b /proc -b /sys /bin/bash -c "apt update &&  apt install -y --no-install-recommends git ca-certificates && apt clean"
+RUN tool/setup-sandbox-rootfs.sh "${SANDBOX_ROOTFS}" && \
+  proot -0 -r "${SANDBOX_ROOTFS}" -b /dev -b /proc -b /sys /bin/bash -c "apt update && apt install -y --no-install-recommends git ca-certificates && apt clean" && \
+  git config --file "${SANDBOX_ROOTFS}/etc/gitconfig" --add safe.directory /home/worker/flutter/stable && \
+  chown -R root:root "${SANDBOX_ROOTFS}" && \
+  chmod -R a+rX,go-w "${SANDBOX_ROOTFS}" && \
+  mkdir -p \
+    "${SANDBOX_ROOTFS}/tmp" \
+    "${SANDBOX_ROOTFS}/home/worker/dart" \
+    "${SANDBOX_ROOTFS}/home/worker/flutter" \
+    "${SANDBOX_ROOTFS}/home/worker/dartdoc" \
+    "${SANDBOX_ROOTFS}/home/worker/bin" \
+    "${SANDBOX_ROOTFS}/home/worker/config" && \
+  chown worker:worker "${SANDBOX_ROOTFS}/tmp" "${SANDBOX_ROOTFS}/home/worker/config" && \
+  chmod 0750 "${SANDBOX_ROOTFS}/tmp" "${SANDBOX_ROOTFS}/home/worker/config" && \
+  chown root:worker "${SANDBOX_ROOTFS}/home/worker" && \
+  chmod 1770 "${SANDBOX_ROOTFS}/home/worker"
 
-# A config directory for preview SDKs.
-RUN mkdir -p /home/worker/config/dart-stable
-RUN mkdir -p /home/worker/config/flutter-stable
+# A config directory for SDKs.
+RUN mkdir -p /home/worker/config/dart-stable /home/worker/config/flutter-stable
 
 # Setup Dart SDK into /home/worker/dart/{stable,preview}/
-RUN XDG_CONFIG_HOME=/home/worker/config/dart-stable tool/setup-dart.sh /home/worker/dart/stable 3.14.3
+RUN XDG_CONFIG_HOME=/home/worker/config/dart-stable tool/setup-dart.sh /home/worker/dart/stable 3.14.3 && \
+  chown -R root:root /home/worker/dart/stable && \
+  chmod -R a+rX,go-w /home/worker/dart/stable
 
 # Setup Flutter SDK into /home/worker/flutter/{stable,preview}/
-RUN XDG_CONFIG_HOME=/home/worker/config/flutter-stable tool/setup-flutter.sh /home/worker/flutter/stable 3.50.3
+RUN XDG_CONFIG_HOME=/home/worker/config/flutter-stable tool/setup-flutter.sh /home/worker/flutter/stable 3.50.3 && \
+  chown -R root:root /home/worker/flutter/stable && \
+  chmod -R a+rX,go-w /home/worker/flutter/stable && \
+  git config --system --add safe.directory /home/worker/flutter/stable
 
 # Setup webp
-RUN tool/setup-webp.sh /home/worker/bin
+RUN tool/setup-webp.sh /home/worker/bin && \
+  chown -R root:root /home/worker/bin && \
+  chmod -R a+rX,go-w /home/worker/bin
 
 # Setup gvisor
-RUN tool/setup-gvisor.sh /home/worker/gvisor
+RUN tool/setup-gvisor.sh /home/worker/gvisor && \
+  chown -R root:root /home/worker/gvisor && \
+  chmod -R a+rX,go-w /home/worker/gvisor
 
 # Configure SDKs to be used for analysis
 ENV DART_SDK="/home/worker/dart/stable"
@@ -47,18 +71,24 @@ ENV FLUTTER_ROOT="/home/worker/flutter/stable"
 # Use stable Dart-SDK in PATH
 ENV PATH="/home/worker/bin:/home/worker/dart/stable/bin:${PATH}"
 
+# Share one build-time pub cache readable by worker (so running
+# `dart bin/pub_worker.dart` in dockerized tests works) without persisting
+# PUB_CACHE in the runtime container environment.
+ARG PUB_CACHE=/home/worker/.pub-cache
+
 # Setup dartdoc
 ENV DARTDOC_DIR=/home/worker/dartdoc
 RUN tool/setup-dartdoc.sh "${DARTDOC_DIR}" 9.0.11
 ENV DARTDOC_BINARY="${DARTDOC_DIR}/build/dartdoc"
 ENV DARTDOC_RESOURCES_DIR="${DARTDOC_DIR}/lib/resources"
 
-# Install dependencies for pub_worker
+# Install dependencies for pub_worker and setup pana using the resolved version
+# from pkg/pub_worker.
 WORKDIR /home/worker/pub-dev/pkg/pub_worker
-RUN dart pub get
-
-# Setup pana using the resolved version from pkg/pub_worker
-RUN /home/worker/pub-dev/tool/setup-pana.sh /home/worker/pana
+RUN dart pub get && \
+  /home/worker/pub-dev/tool/setup-pana.sh /home/worker/pana && \
+  chown -R root:root /home/worker/pana && \
+  chmod -R a+rX,go-w /home/worker/pana
 ENV PANA_LICENSE_DATA_DIR="/home/worker/pana/lib/src/third_party/spdx/licenses"
 
 # AOT compile pub_worker
@@ -74,6 +104,25 @@ ENV PUB_WORKER_SUBPROCESS_BINARY="${PUB_WORKER_BUILD_DIR}/pub_worker_subprocess"
 # AOT compile sandbox runner
 RUN dart compile exe -o "build/sandbox_runner" "bin/sandbox_runner.dart"
 ENV SANDBOX_RUNNER="${PUB_WORKER_BUILD_DIR}/sandbox_runner"
+
+# Ensure installed code, cache, and binaries are readable and non-writable by
+# worker (only modifying entries that differ to avoid overlayfs copy-up).
+# Keep /home/worker/config writable for SDK config, and make /home/worker/dart
+# and /home/worker/flutter sticky group-writable so additional SDKs can be
+# installed at runtime without replacing the root-owned stable SDKs.
+RUN find "${DARTDOC_DIR}" /home/worker/pub-dev /home/worker/.pub-cache \
+    \( ! -user root -o ! -group root \) -exec chown -h root:root {} + && \
+  find "${DARTDOC_DIR}" /home/worker/pub-dev /home/worker/.pub-cache \
+    ! -type l \( -perm /022 -o ! -perm -044 -o \( -type d ! -perm -011 \) -o \( -perm /100 ! -perm -011 \) \) \
+    -exec chmod a+rX,go-w {} + && \
+  chown root:root /home/worker /home/worker/.bashrc /home/worker/.profile /home/worker/.bash_logout && \
+  chmod 0755 /home/worker && \
+  chmod 0644 /home/worker/.bashrc /home/worker/.profile /home/worker/.bash_logout && \
+  chown -R worker:worker /home/worker/config && \
+  chown root:worker /home/worker/dart /home/worker/flutter && \
+  chmod 1770 /home/worker/dart /home/worker/flutter
+
+USER worker:2000
 
 # This container image is launched by cloud-init, and cloud-init is responsible
 # for shutting down the VM when the container exits.
