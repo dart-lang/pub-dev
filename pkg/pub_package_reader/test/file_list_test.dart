@@ -2,11 +2,14 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 import 'package:pub_package_reader/pub_package_reader.dart';
 import 'package:pub_package_reader/src/tar_utils.dart';
+import 'package:tar/tar.dart' hide TarException;
 import 'package:test/test.dart';
 
 import '_tar_writer.dart';
@@ -55,6 +58,186 @@ void main() {
     testBrokenLink('README.txt', 'not-a-file.txt');
     testBrokenLink('README.txt', '../README.txt');
     testBrokenLink('README.txt', '/README.txt');
+
+    test('symlink with empty linkName', () async {
+      await _withTempDir((tempDir) async {
+        final file = File(p.join(tempDir, 'x.tar.gz'));
+        await writeTarGzFile(
+          file,
+          textFiles: minimalTextFiles,
+          rawEntries: [
+            TarEntry.data(
+              TarHeader(
+                name: 'README.txt',
+                typeFlag: TypeFlag.symlink,
+                mode: 420,
+              ),
+              Uint8List(0),
+            ),
+          ],
+        );
+
+        final summary = await summarizePackageArchive(file.path);
+        expect(
+          summary.issues.single.message,
+          'Failed to scan tar archive. (Symlinks not allowed: `README.txt`.)',
+        );
+      });
+    });
+
+    test('hard link', () async {
+      await _withTempDir((tempDir) async {
+        final file = File(p.join(tempDir, 'x.tar.gz'));
+        await writeTarGzFile(
+          file,
+          textFiles: minimalTextFiles,
+          rawEntries: [
+            TarEntry.data(
+              TarHeader(
+                name: 'README.txt',
+                linkName: 'README.md',
+                typeFlag: TypeFlag.link,
+                mode: 420,
+              ),
+              Uint8List(0),
+            ),
+          ],
+        );
+
+        final summary = await summarizePackageArchive(file.path);
+        expect(
+          summary.issues.single.message,
+          'Failed to scan tar archive. (Hard links not allowed: `README.txt`.)',
+        );
+      });
+    });
+
+    test('regular file or directory with linkName', () async {
+      for (final (type, mode) in [(TypeFlag.reg, 420), (TypeFlag.dir, 493)]) {
+        await _withTempDir((tempDir) async {
+          final file = File(p.join(tempDir, 'x.tar.gz'));
+          await writeTarGzFile(
+            file,
+            rawEntries: [
+              TarEntry.data(
+                TarHeader(
+                  name: 'entry',
+                  linkName: 'README.md',
+                  typeFlag: type,
+                  mode: mode,
+                ),
+                Uint8List(0),
+              ),
+            ],
+          );
+
+          await expectLater(
+            TarArchive.scan(file.path),
+            throwsA(
+              isA<TarException>().having(
+                (e) => e.message,
+                'message',
+                'Symlinks not allowed: `entry`.',
+              ),
+            ),
+          );
+        });
+      }
+    });
+
+    for (final type in [
+      TypeFlag.char,
+      TypeFlag.block,
+      TypeFlag.fifo,
+      TypeFlag.reserved,
+    ]) {
+      test('unsupported entry type ${type.name}', () async {
+        await _withTempDir((tempDir) async {
+          final file = File(p.join(tempDir, 'x.tar.gz'));
+          await writeTarGzFile(
+            file,
+            rawEntries: [
+              TarEntry.data(
+                TarHeader(name: 'special', typeFlag: type, mode: 420),
+                Uint8List(0),
+              ),
+            ],
+          );
+
+          await expectLater(
+            TarArchive.scan(file.path),
+            throwsA(
+              isA<TarException>().having(
+                (e) => e.message,
+                'message',
+                'Unsupported tar entry type (${type.name}): `special`.',
+              ),
+            ),
+          );
+        });
+      });
+    }
+
+    test('unsupported gnuSparse entry type', () async {
+      await _withTempDir((tempDir) async {
+        final file = File(p.join(tempDir, 'x.tar.gz'));
+        final bytes = Uint8List(512 * 3)
+          ..setAll(
+            0,
+            _rawTarHeader(
+              'special',
+              typeByte: 0x53, // 'S'
+              mode: 420,
+              magic: 'ustar  \x00',
+            ),
+          );
+        await file.writeAsBytes(gzip.encode(bytes));
+
+        await expectLater(
+          TarArchive.scan(file.path),
+          throwsA(
+            isA<TarException>().having(
+              (e) => e.message,
+              'message',
+              'Unsupported tar entry type (gnuSparse): `special`.',
+            ),
+          ),
+        );
+      });
+    });
+
+    test('unsupported vendor entry type', () async {
+      await _withTempDir((tempDir) async {
+        final file = File(p.join(tempDir, 'x.tar.gz'));
+        final bytes = Uint8List(512 * 3)
+          ..setAll(0, _rawTarHeader('special', typeByte: 0x41, mode: 420));
+        await file.writeAsBytes(gzip.encode(bytes));
+
+        await expectLater(
+          TarArchive.scan(file.path),
+          throwsA(
+            isA<TarException>().having(
+              (e) => e.message,
+              'message',
+              'Unsupported tar entry type (vendor): `special`.',
+            ),
+          ),
+        );
+      });
+    });
+
+    test('legacy regA file and directory entries are allowed', () async {
+      await _withTempDir((tempDir) async {
+        final file = File(p.join(tempDir, 'x.tar.gz'));
+        final bytes = Uint8List(512 * 4)
+          ..setAll(0, _rawTarHeader('dir/', typeByte: 0, mode: 493))
+          ..setAll(512, _rawTarHeader('dir/file.txt', typeByte: 0, mode: 420));
+        await file.writeAsBytes(gzip.encode(bytes));
+
+        final archive = await TarArchive.scan(file.path);
+        expect(archive.fileNames, {'dir', 'dir/file.txt'});
+      });
+    });
   });
 
   group('Duplicate entries', () {
@@ -226,6 +409,31 @@ void main() {
       });
     });
   });
+}
+
+Uint8List _rawTarHeader(
+  String name, {
+  required int typeByte,
+  required int mode,
+  String magic = 'ustar\x0000',
+}) {
+  final header = Uint8List(512);
+  void writeAscii(int offset, String value) {
+    header.setAll(offset, ascii.encode(value));
+  }
+
+  writeAscii(0, name);
+  writeAscii(100, '${mode.toRadixString(8).padLeft(7, '0')}\x00');
+  writeAscii(108, '0000000\x00');
+  writeAscii(116, '0000000\x00');
+  writeAscii(124, '00000000000\x00');
+  writeAscii(136, '00000000000\x00');
+  writeAscii(148, '        ');
+  header[156] = typeByte;
+  writeAscii(257, magic);
+  final checksum = header.fold<int>(0, (sum, byte) => sum + byte);
+  writeAscii(148, '${checksum.toRadixString(8).padLeft(6, '0')}\x00 ');
+  return header;
 }
 
 Future<K> _withTempDir<K>(Future<K> Function(String tempDir) fn) async {
