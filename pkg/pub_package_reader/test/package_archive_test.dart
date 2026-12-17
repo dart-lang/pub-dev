@@ -1045,11 +1045,10 @@ dev_dependencies:
         isEmpty,
       );
 
+      expect(checkHooks(null, {'hook/doctor.dart', 'lib/x.dart'}), isEmpty);
+
       expect(
-        checkHooks(Version.parse('3.15.0-0'), {
-          'hook/doctor.dart',
-          'lib/x.dart',
-        }),
+        checkHooks(Version.parse('3.0.0'), {'hook/doctor.dart', 'lib/x.dart'}),
         isEmpty,
       );
 
@@ -1071,15 +1070,6 @@ dev_dependencies:
         checkHooks(Version.parse('3.5.0'), {'hook/build.dart'}).single.message,
         contains(
           '`hook/build.dart` is allowed only with a minimum SDK constraint of',
-        ),
-      );
-
-      expect(
-        checkHooks(Version.parse('3.14.0'), {
-          'hook/doctor.dart',
-        }).single.message,
-        contains(
-          '`hook/doctor.dart` is allowed only with a minimum SDK constraint of',
         ),
       );
     });
