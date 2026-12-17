@@ -9,6 +9,7 @@ import 'package:web/web.dart';
 
 import '../_dom_helper.dart';
 import '../web_util.dart';
+import '_request_error.dart';
 
 /// Wraps asynchronous server calls with an optional confirm window, a spinner,
 /// error- and success handling.
@@ -74,7 +75,7 @@ Future<R?> rpc<R>({
   try {
     result = await fn();
   } on RequestException catch (e) {
-    final asJson = e.bodyAsJson();
+    final asJson = requestExceptionJson(e);
     if (e.status == 401 && asJson.containsKey('go')) {
       final location = asJson['go'] as String;
       final locationUri = Uri.tryParse(location);
@@ -104,10 +105,7 @@ Future<R?> rpc<R>({
         return null;
       }
     }
-    error = (
-      exception: e,
-      message: _requestExceptionMessage(asJson) ?? 'Unexpected error: $e',
-    );
+    error = (exception: e, message: requestExceptionMessage(e));
   } catch (e) {
     error = (
       exception: Exception('Unexpected error: $e'),
@@ -142,17 +140,6 @@ Future<R?> rpc<R>({
   }
   return result;
 }
-
-String? _requestExceptionMessage(
-  Map<String, Object?> jsonBody,
-) => switch (jsonBody) {
-  {'error': {'message': final String errorMessage}} => errorMessage,
-  // TODO: Remove after the server is migrated to return only `{'error': {'message': 'XX'}}`.
-  {'message': final String errorMessage} => errorMessage,
-  // TODO: Check if we ever send responses like this and remove if not.
-  {'error': final String errorMessage} => errorMessage,
-  _ => null,
-};
 
 Element _createSpinner() {
   final frame = HTMLDivElement()..className = 'spinner-frame';
