@@ -33,10 +33,12 @@ import '../fake/backend/fake_auth_provider.dart';
 import '../fake/backend/fake_cdn_invalidator.dart';
 import '../fake/backend/fake_domain_verifier.dart';
 import '../fake/backend/fake_email_sender.dart';
+import '../fake/backend/fake_github_repository_verifier.dart';
 import '../fake/backend/fake_upload_signer_service.dart';
 import '../fake/server/fake_storage_server.dart';
 import '../frontend/handlers.dart';
 import '../package/backend.dart';
+import '../package/github_repository_verifier.dart';
 import '../package/name_tracker.dart';
 import '../package/search_adapter.dart';
 import '../package/upload_signer_service.dart';
@@ -98,6 +100,7 @@ Future<void> withServices(FutureOr<void> Function() fn) async {
     registerAuthProvider(DefaultAuthProvider());
     registerScopeExitCallback(authProvider.close);
     registerDomainVerifier(DomainVerifier());
+    registerGitHubRepositoryVerifier(GitHubRepositoryVerifier());
     registerEmailSender(
       activeConfiguration.gmailRelayServiceAccount != null &&
               activeConfiguration.isProduction
@@ -202,6 +205,7 @@ Future<R> withFakeServices<R>({
         registerAuthProvider(FakeAuthProvider());
         registerScopeExitCallback(authProvider.close);
         registerDomainVerifier(FakeDomainVerifier());
+        registerGitHubRepositoryVerifier(FakeGitHubRepositoryVerifier());
         registerEmailSender(
           FakeEmailSender(outputDir: envConfig.fakeEmailSenderOutputDir),
         );

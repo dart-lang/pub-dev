@@ -52,6 +52,7 @@ import '../shared/redis_cache.dart' show cache, EntryPurgeExt;
 import '../shared/storage.dart';
 import '../shared/urls.dart' as urls;
 import '../shared/utils.dart';
+import 'github_repository_verifier.dart';
 import 'model_properties.dart';
 import 'models.dart';
 import 'name_tracker.dart';
@@ -1231,7 +1232,11 @@ class PackageBackend {
   ) async {
     final authenticatedUser = await requireAuthenticatedWebUser();
     final user = authenticatedUser.user;
-    await _requirePackageAdmin(package, user.userId);
+    final preTxPackage = await _requirePackageAdmin(package, user.userId);
+    await _checkGitHubRepositoryExists(
+      updated: body.github,
+      current: preTxPackage.publishingConfig?.githubConfig,
+    );
     final result = await primaryDatabase.transactWithRetry(serializable: true, (
       db,
     ) async {
@@ -1360,6 +1365,34 @@ class PackageBackend {
       );
     });
     return result;
+  }
+
+  /// Checks that the repository exists on GitHub when publishing from it gets
+  /// enabled, or when the repository of the enabled publishing is changed.
+  ///
+  /// Malformed values are not checked here, they are rejected by the input
+  /// validation of [setAutomatedPublishing].
+  Future<void> _checkGitHubRepositoryExists({
+    required api.GitHubPublishingConfig? updated,
+    required api.GitHubPublishingConfig? current,
+  }) async {
+    if (updated == null || !updated.isEnabled) return;
+    final repository = updated.repository?.trim() ?? '';
+    if (current != null &&
+        current.isEnabled &&
+        current.repository == repository) {
+      return;
+    }
+    final parts = repository.split('/');
+    if (parts.length != 2 ||
+        !parts.every(_validGitHubUserOrRepoRegExp.hasMatch)) {
+      return;
+    }
+    InvalidInputException.check(
+      await gitHubRepositoryVerifier.mayExist(repository),
+      'The GitHub repository `$repository` does not exist or it is not public. '
+      'Please check the `repository` field for typos.',
+    );
   }
 
   /// Updates the retracted status inside the transaction.

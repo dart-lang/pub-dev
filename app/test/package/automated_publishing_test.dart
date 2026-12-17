@@ -160,6 +160,32 @@ void main() {
     );
 
     testWithProfile(
+      'GitHub Actions: non-existing repository',
+      fn: () async {
+        final client = await createFakeAuthPubApiClient(
+          email: adminAtPubDevEmail,
+        );
+        await expectApiException(
+          client.setAutomatedPublishing(
+            'oxygen',
+            PkgPublishingConfig(
+              github: GitHubPublishingConfig(
+                isEnabled: true,
+                repository: 'non-existing/repo',
+                tagPattern: '{{version}}',
+              ),
+            ),
+          ),
+          status: 400,
+          code: 'InvalidInput',
+          message: 'does not exist',
+        );
+        final p = await packageBackend.lookupPackageRow('oxygen');
+        expect(p!.publishingConfig?.githubConfig, isNull);
+      },
+    );
+
+    testWithProfile(
       'GitHub Actions: bad tag pattern',
       fn: () async {
         final client = await createFakeAuthPubApiClient(
