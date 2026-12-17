@@ -4,6 +4,7 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
@@ -408,6 +409,55 @@ void main() {
         );
       });
     });
+
+    test('closes archive file descriptor when scan throws', () async {
+      await _withTempDir((tempDir) async {
+        final file = File(p.join(tempDir, 'large-invalid.tar.gz'));
+        // Use incompressible trailing data larger than File.openRead's 64 KiB
+        // chunk size so the file is still open when the first entry fails.
+        final random = Random(42);
+        final payload = Uint8List.fromList(
+          List.generate(256 * 1024, (_) => random.nextInt(256)),
+        );
+        await writeTarGzFile(
+          file,
+          rawEntries: [
+            TarEntry.data(
+              TarHeader(
+                name: 'link.txt',
+                linkName: 'target.txt',
+                typeFlag: TypeFlag.symlink,
+                mode: 420,
+              ),
+              Uint8List(0),
+            ),
+            TarEntry.data(
+              TarHeader(name: 'payload.bin', typeFlag: TypeFlag.reg, mode: 420),
+              payload,
+            ),
+          ],
+        );
+        final resolvedPath = await file.resolveSymbolicLinks();
+        await expectLater(
+          TarArchive.scan(file.path),
+          throwsA(isA<TarException>()),
+        );
+
+        final openTargets = <String>[];
+        await for (final entry in Directory(
+          '/proc/self/fd',
+        ).list(followLinks: false)) {
+          if (entry is Link) {
+            try {
+              openTargets.add(await entry.target());
+            } on FileSystemException {
+              // Ignore descriptors closed concurrently (such as the dir fd).
+            }
+          }
+        }
+        expect(openTargets, isNot(contains(resolvedPath)));
+      });
+    }, testOn: 'linux');
   });
 }
 
