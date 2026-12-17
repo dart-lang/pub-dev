@@ -97,9 +97,10 @@ final class TarArchive {
 
   /// Creates a new instance by scanning the archive at [path].
   ///
-  /// Throws [TarException] if the archive contains invalid entry names, non-normalized
-  /// paths, duplicate entries, symlinks, entries pointing outside of the archive,
-  /// entries exceeding limits, or entries with invalid mode bits.
+  /// Throws [TarException] if the archive contains invalid entry names,
+  /// non-normalized paths, duplicate entries, symlinks, hard links, unsupported
+  /// entry types, entries pointing outside of the archive, entries exceeding
+  /// limits, or entries with invalid mode bits.
   static Future<TarArchive> scan(
     String path, {
     int? maxFileCount,
@@ -173,10 +174,23 @@ final class TarArchive {
       if (!normalizedNames.add(normalizedName)) {
         throw TarException('Duplicate tar entry: `${entry.name}`.');
       }
-      names.add(entry.name);
-      if (entry.header.linkName != null) {
-        throw TarException('Symlinks not allowed: `${entry.name}`.');
+      switch (entry.type) {
+        case TypeFlag.reg:
+        case TypeFlag.regA:
+        case TypeFlag.dir:
+          if (entry.header.linkName != null) {
+            throw TarException('Symlinks not allowed: `${entry.name}`.');
+          }
+        case TypeFlag.symlink:
+          throw TarException('Symlinks not allowed: `${entry.name}`.');
+        case TypeFlag.link:
+          throw TarException('Hard links not allowed: `${entry.name}`.');
+        default:
+          throw TarException(
+            'Unsupported tar entry type (${entry.type.name}): `${entry.name}`.',
+          );
       }
+      names.add(entry.name);
     }
     await reader.cancel();
     return TarArchive._normalize(path, names.toList());
