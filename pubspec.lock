@@ -213,10 +213,10 @@ packages:
     dependency: transitive
     description:
       name: cli_util
-      sha256: "71e43f1976c3eae2d9468a5b4d6600bf8cae61508b87f27fa1799228935d48ab"
+      sha256: d074d976edc0137e8730a064b22c8e5ea25c7ef7dde32bd94ab736934fb815f5
       url: "https://pub.dev"
     source: hosted
-    version: "0.5.2"
+    version: "0.6.2"
   clock:
     dependency: transitive
     description:
@@ -661,10 +661,10 @@ packages:
     dependency: transitive
     description:
       name: pana
-      sha256: "0c76e89f3dea0398df0e13d61f733903c864a9f7fac58087d2c1cbfba9950c20"
+      sha256: "574d5c6e35f23b9cd43092600d8aa7adafbc5a36f1b6f66b0fca36105c5f2e61"
       url: "https://pub.dev"
     source: hosted
-    version: "0.23.19"
+    version: "0.23.20"
   path:
     dependency: transitive
     description:
