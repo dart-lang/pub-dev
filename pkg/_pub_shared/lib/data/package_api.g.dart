@@ -41,6 +41,7 @@ PkgPublishingConfig _$PkgPublishingConfigFromJson(
   manual: json['manual'] == null
       ? null
       : ManualPublishingConfig.fromJson(json['manual'] as Map<String, dynamic>),
+  isPrivateRepositoryConfirmed: json['isPrivateRepositoryConfirmed'] as bool?,
 );
 
 Map<String, dynamic> _$PkgPublishingConfigToJson(
@@ -49,6 +50,7 @@ Map<String, dynamic> _$PkgPublishingConfigToJson(
   'github': ?instance.github?.toJson(),
   'gcp': ?instance.gcp?.toJson(),
   'manual': ?instance.manual?.toJson(),
+  'isPrivateRepositoryConfirmed': ?instance.isPrivateRepositoryConfirmed,
 };
 
 GitHubPublishingConfig _$GitHubPublishingConfigFromJson(
