@@ -16,6 +16,9 @@ import 'package:sanitize_html/sanitize_html.dart';
 
 import 'urls.dart' show UriExt;
 
+// PascalCase tags w/o attributes, e.g. <FaceAnnotation>. See #7559.
+final _simplePascalTagRe = RegExp(r'</?([A-Z][A-Za-z0-9]*)\s*/?>');
+
 /// Resolves [reference] relative to a repository URL.
 typedef UrlResolverFn =
     String Function(
@@ -118,6 +121,15 @@ String _renderSafeHtml(
   return '$html\n';
 }
 
+// Escape Dart generics like <FaceAnnotation> so the HTML parser / sanitizer
+// don't treat them as real tags and delete the surrounding content (#7559).
+// Markdown's own tags are lowercase, so those are unaffected.
+String _escapeDartGenericLikeTags(String html) {
+  return html.replaceAllMapped(_simplePascalTagRe, (match) {
+    return match.group(0)!.replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  });
+}
+
 String _postProcessHtml(
   String rawHtml, {
   required UrlResolverFn? urlResolverFn,
@@ -125,7 +137,7 @@ String _postProcessHtml(
   required bool isChangelog,
   required bool disableHashIds,
 }) {
-  var root = html_parser.parseFragment(rawHtml);
+  var root = html_parser.parseFragment(_escapeDartGenericLikeTags(rawHtml));
 
   _RelativeUrlRewriter(urlResolverFn, relativeFrom).visit(root);
   if (activeConfiguration.imageProxyServiceBaseUrl != null) {
