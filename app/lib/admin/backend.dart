@@ -638,13 +638,11 @@ class AdminBackend {
         db,
         packageName,
       )).toSet();
-      var removed = false;
+      final auditEntries = <AuditLogEntry>[];
       for (final uploaderUser in uploaderUsers) {
         final r = uploaders.remove(uploaderUser.userId);
         if (r) {
-          removed = true;
-          await auditBackend.upsertIntoSql(
-            db,
+          auditEntries.add(
             await AuditLogEntry.uploaderRemoved(
               agent: authenticatedAgent,
               package: packageName,
@@ -654,11 +652,10 @@ class AdminBackend {
           );
         }
       }
-      if (removed) {
+      if (auditEntries.isNotEmpty) {
         await packageBackend.setPackageUploaders(db, packageName, uploaders);
         if (uploaders.isEmpty) {
-          await auditBackend.upsertIntoSql(
-            db,
+          auditEntries.add(
             await AuditLogEntry.packageOptionsUpdated(
               agent: authenticatedAgent,
               package: packageName,
@@ -667,6 +664,7 @@ class AdminBackend {
             ),
           );
         }
+        await auditBackend.insertManyIntoSql(db, auditEntries);
         await packageBackend.updatePackageInTx(
           db,
           p,

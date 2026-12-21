@@ -200,45 +200,78 @@ class AuditBackend {
     }
   }
 
-  /// Writes [record] into SQL using [db].
-  Future<void> upsertIntoSql(
+  /// Writes the new [record] into SQL using [db].
+  ///
+  /// See [insertManyIntoSql].
+  Future<void> insertIntoSql(
     Database<PrimarySchema> db,
     AuditLogEntry record,
+  ) => insertManyIntoSql(db, [record]);
+
+  /// Writes the new [records] into SQL using [db], with one statement for the
+  /// records and one for their associations.
+  ///
+  /// Audit log records are append-only: an already existing record with the
+  /// same id (and its associations) is left untouched.
+  Future<void> insertManyIntoSql(
+    Database<PrimarySchema> db,
+    List<AuditLogEntry> records,
   ) async {
-    final id = record.id!;
+    if (records.isEmpty) return;
     await db.auditLogRecords
-        .upsertValue(
-          id: id,
-          createdAt: record.created!,
-          expiresAt: record.expires!,
-          kind: record.kind!,
-          agent: record.agent!,
-          summary: record.summary!,
-          dataJson: record.data == null ? null : JsonValue(record.data),
+        .insertValuesMapped(
+          records,
+          id: (r) => r.id!,
+          createdAt: (r) => r.created!,
+          expiresAt: (r) => r.expires!,
+          kind: (r) => r.kind!,
+          agent: (r) => r.agent!,
+          summary: (r) => r.summary!,
+          dataJson: (r) => r.data == null ? null : JsonValue(r.data),
         )
+        .onConflict(.primaryKey)
+        .doNothing()
         .execute();
 
-    await db.auditLogAssociations
-        .where((a) => a.recordId.equalsValue(id))
-        .delete()
-        .execute();
-
-    final associations = <({String kind, String value})>[
-      for (final u in record.users ?? const <String>[])
-        (kind: AuditLogAssociationKind.user, value: u),
-      for (final p in record.packages ?? const <String>[])
-        (kind: AuditLogAssociationKind.package, value: p),
-      for (final pv in record.packageVersions ?? const <String>[])
-        (kind: AuditLogAssociationKind.packageVersion, value: pv),
-      for (final pub in record.publishers ?? const <String>[])
-        (kind: AuditLogAssociationKind.publisher, value: pub),
-    ];
+    final associations =
+        <({String id, DateTime created, String kind, String value})>{
+          for (final r in records) ...[
+            for (final u in r.users ?? const <String>[])
+              (
+                id: r.id!,
+                created: r.created!,
+                kind: AuditLogAssociationKind.user,
+                value: u,
+              ),
+            for (final p in r.packages ?? const <String>[])
+              (
+                id: r.id!,
+                created: r.created!,
+                kind: AuditLogAssociationKind.package,
+                value: p,
+              ),
+            for (final pv in r.packageVersions ?? const <String>[])
+              (
+                id: r.id!,
+                created: r.created!,
+                kind: AuditLogAssociationKind.packageVersion,
+                value: pv,
+              ),
+            for (final pub in r.publishers ?? const <String>[])
+              (
+                id: r.id!,
+                created: r.created!,
+                kind: AuditLogAssociationKind.publisher,
+                value: pub,
+              ),
+          ],
+        };
     if (associations.isNotEmpty) {
       await db.auditLogAssociations
           .insertValuesMapped(
             associations,
-            recordId: (_) => id,
-            recordCreatedAt: (_) => record.created!,
+            recordId: (a) => a.id,
+            recordCreatedAt: (a) => a.created,
             kind: (a) => a.kind,
             value: (a) => a.value,
           )
