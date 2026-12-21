@@ -9,6 +9,7 @@ import 'package:web/web.dart';
 
 import '../_dom_helper.dart';
 import '../web_util.dart';
+import '_request_error.dart';
 
 /// Wraps asynchronous server calls with an optional confirm window, a spinner,
 /// error- and success handling.
@@ -34,6 +35,13 @@ Future<R?> rpc<R>({
   ///
   /// If not specified, the error will be thrown instead.
   FutureOr<R?> Function(Object error)? onError,
+
+  /// Callbacks for specific error codes of the application. When the code of
+  /// the failed request has a callback, it will be called with the error
+  /// message instead of displaying the error (or calling `onError`), and its
+  /// return value will be used to return from the method.
+  Map<String, FutureOr<R?> Function(String message)> errorCodeHandlers =
+      const {},
 }) async {
   if (confirmQuestion != null &&
       !await modalConfirm(await markdown(confirmQuestion))) {
@@ -70,11 +78,11 @@ Future<R?> rpc<R>({
   }
 
   R? result;
-  ({Exception exception, String message})? error;
+  ({Exception exception, String message, String? code})? error;
   try {
     result = await fn();
   } on RequestException catch (e) {
-    final asJson = e.bodyAsJson();
+    final asJson = requestExceptionJson(e);
     if (e.status == 401 && asJson.containsKey('go')) {
       final location = asJson['go'] as String;
       final locationUri = Uri.tryParse(location);
@@ -106,18 +114,24 @@ Future<R?> rpc<R>({
     }
     error = (
       exception: e,
-      message: _requestExceptionMessage(asJson) ?? 'Unexpected error: $e',
+      message: requestExceptionMessage(e),
+      code: requestExceptionCode(e),
     );
   } catch (e) {
     error = (
       exception: Exception('Unexpected error: $e'),
       message: 'Unexpected error: $e',
+      code: null,
     );
   } finally {
     await cancelSpinner();
   }
 
   if (error != null) {
+    final errorCodeHandler = errorCodeHandlers[error.code];
+    if (errorCodeHandler != null) {
+      return await errorCodeHandler(error.message);
+    }
     await modalWindow(
       titleText: 'Error',
       content: await markdown(error.message),
@@ -142,17 +156,6 @@ Future<R?> rpc<R>({
   }
   return result;
 }
-
-String? _requestExceptionMessage(
-  Map<String, Object?> jsonBody,
-) => switch (jsonBody) {
-  {'error': {'message': final String errorMessage}} => errorMessage,
-  // TODO: Remove after the server is migrated to return only `{'error': {'message': 'XX'}}`.
-  {'message': final String errorMessage} => errorMessage,
-  // TODO: Check if we ever send responses like this and remove if not.
-  {'error': final String errorMessage} => errorMessage,
-  _ => null,
-};
 
 Element _createSpinner() {
   final frame = HTMLDivElement()..className = 'spinner-frame';
