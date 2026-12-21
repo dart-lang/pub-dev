@@ -171,10 +171,10 @@ abstract class PlatformTagValue {
   static const String windows = 'windows';
 }
 
-final _platformKeyRegExp = RegExp(r'^[a-z][a-z0-9_-]*$');
+final _platformKeyRegExp = RegExp(r'^[a-z][a-z0-9_]*$');
 
 /// True if [platform] matches the allowed platform key syntax
-/// (`^[a-z][a-z0-9_-]*$`).
+/// (`^[a-z][a-z0-9_]*$`).
 bool isValidPlatformKey(String platform) =>
     _platformKeyRegExp.hasMatch(platform);
 

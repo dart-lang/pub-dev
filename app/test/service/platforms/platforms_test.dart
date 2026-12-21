@@ -36,7 +36,7 @@ void main() {
     expect(isValidPlatformKey('tizen'), isTrue);
     expect(isValidPlatformKey('webos'), isTrue);
     expect(isValidPlatformKey('harmony_os'), isTrue);
-    expect(isValidPlatformKey('foo-bar2'), isTrue);
+    expect(isValidPlatformKey('foo_bar2'), isTrue);
     expect(isValidPlatformKey('a'), isTrue);
 
     expect(isValidPlatformKey(''), isFalse);
@@ -44,6 +44,8 @@ void main() {
     expect(isValidPlatformKey('123'), isFalse);
     expect(isValidPlatformKey('-foo'), isFalse);
     expect(isValidPlatformKey('_foo'), isFalse);
+    expect(isValidPlatformKey('foo-bar'), isFalse);
+    expect(isValidPlatformKey('foo-bar2'), isFalse);
     expect(isValidPlatformKey('foo.bar'), isFalse);
     expect(isValidPlatformKey('foo bar'), isFalse);
   });
@@ -80,7 +82,7 @@ platforms:
   - platform: bar_os
     displayName: barOS
     homepage: https://github.com/bar/bar
-  - platform: foo-os
+  - platform: foo_os2
     displayName: Foo OS
     homepage: https://example.com/foo
     featured: true
@@ -89,10 +91,10 @@ platforms:
       expect(parsed.asMap['bar_os']?.displayName, 'barOS');
       expect(parsed.asMap['bar_os']?.homepage, 'https://github.com/bar/bar');
       expect(parsed.asMap['bar_os']?.featured, isFalse);
-      expect(parsed.asMap['foo-os']?.featured, isTrue);
-      expect(parsed.featuredPlatforms.map((e) => e.platform), ['foo-os']);
-      expect(parsed.allPlatformKeys, {'bar_os', 'foo-os'});
-      expect(parsed.allPlatformTags, {'platform:bar_os', 'platform:foo-os'});
+      expect(parsed.asMap['foo_os2']?.featured, isTrue);
+      expect(parsed.featuredPlatforms.map((e) => e.platform), ['foo_os2']);
+      expect(parsed.allPlatformKeys, {'bar_os', 'foo_os2'});
+      expect(parsed.allPlatformTags, {'platform:bar_os', 'platform:foo_os2'});
     });
 
     final throwsWrappedFormatException = throwsA(
@@ -104,15 +106,28 @@ platforms:
     );
 
     test('rejects malformed platform key', () {
-      expect(
-        () => RegisteredPlatformsFileContent.fromYaml('''
+      for (final badKey in ['FooOS', 'foo-os']) {
+        expect(
+          () => RegisteredPlatformsFileContent.fromYaml('''
 platforms:
-  - platform: FooOS
+  - platform: $badKey
     displayName: Foo OS
     homepage: https://example.com/foo
 '''),
-        throwsWrappedFormatException,
-      );
+          throwsA(
+            isA<CheckedFromJsonException>().having(
+              (e) => e.innerError,
+              'innerError',
+              isA<FormatException>().having(
+                (e) => e.message,
+                'message',
+                '"$badKey" must match ^[a-z][a-z0-9_]*\$.',
+              ),
+            ),
+          ),
+          reason: badKey,
+        );
+      }
     });
 
     test('rejects duplicate platform keys', () {
@@ -356,7 +371,7 @@ platforms:
           );
           expect(pkgUpload.success.message, contains('Successfully uploaded'));
 
-          // Valid `flutter.plugin.platforms:` declaring custom keys.
+          // Valid `flutter.plugin.platforms:` and asset filters declaring custom keys.
           final pluginPubspec = '''
 name: custom_plugin_pkg
 version: 1.0.0
@@ -372,6 +387,21 @@ flutter:
         pluginClass: TizenPlugin
       unregistered_os:
         pluginClass: OtherPlugin
+  assets:
+    - path: assets/icons/
+      platforms:
+        - android
+        - tizen
+  shaders:
+    - path: shaders/blur.frag
+      platforms:
+        - tizen
+  deferred-components:
+    - name: gallery_module
+      assets:
+        - path: assets/gallery/
+          platforms:
+            - unregistered_os
 ''';
           final pluginUpload = await client.uploadPackageBytes(
             await packageArchiveBytes(pubspecContent: pluginPubspec),
@@ -381,19 +411,85 @@ flutter:
             contains('Successfully uploaded'),
           );
 
-          // Malformed top-level `platforms:` key is rejected at upload time.
-          final badPubspec =
+          // Malformed platform keys are rejected at upload time across all sections.
+          final badUploads = <(String, String, String)>[
+            (
+              'platforms',
+              'InvalidPlatform',
               '${generatePubspecYaml('bad_platform_pkg', '1.0.0')}\n'
-              'platforms:\n'
-              '  InvalidPlatform:\n';
-          await expectApiException(
-            client.uploadPackageBytes(
-              await packageArchiveBytes(pubspecContent: badPubspec),
+                  'platforms:\n'
+                  '  InvalidPlatform:\n',
             ),
-            status: 400,
-            code: 'PackageRejected',
-            message: 'Unsupported platform key: `InvalidPlatform`.',
-          );
+            (
+              'platforms',
+              'foo-bar',
+              '${generatePubspecYaml('bad_hyphen_pkg', '1.0.0')}\n'
+                  'platforms:\n'
+                  '  foo-bar:\n',
+            ),
+            (
+              'flutter.plugin.platforms',
+              'foo-bar',
+              '''
+name: bad_plugin_pkg
+version: 1.0.0
+description: Flutter plugin with a malformed platform key.
+homepage: https://github.com/example/bad_plugin_pkg
+environment:
+  sdk: '^3.0.0'
+  flutter: '>=3.0.0'
+flutter:
+  plugin:
+    platforms:
+      foo-bar:
+        pluginClass: FooPlugin
+''',
+            ),
+            (
+              'flutter.assets[].platforms',
+              'foo-bar',
+              '${generatePubspecYaml('bad_asset_pkg', '1.0.0')}\n'
+                  'flutter:\n'
+                  '  assets:\n'
+                  '    - path: assets/icons/\n'
+                  '      platforms:\n'
+                  '        - foo-bar\n',
+            ),
+            (
+              'flutter.shaders[].platforms',
+              'SteamOS',
+              '${generatePubspecYaml('bad_shader_pkg', '1.0.0')}\n'
+                  'flutter:\n'
+                  '  shaders:\n'
+                  '    - path: shaders/blur.frag\n'
+                  '      platforms:\n'
+                  '        - SteamOS\n',
+            ),
+            (
+              'flutter.deferred-components[].assets[].platforms',
+              'foo-bar',
+              '${generatePubspecYaml('bad_deferred_pkg', '1.0.0')}\n'
+                  'flutter:\n'
+                  '  deferred-components:\n'
+                  '    - name: gallery_module\n'
+                  '      assets:\n'
+                  '        - path: assets/gallery/\n'
+                  '          platforms:\n'
+                  '            - foo-bar\n',
+            ),
+          ];
+          for (final (section, key, pubspec) in badUploads) {
+            await expectApiException(
+              client.uploadPackageBytes(
+                await packageArchiveBytes(pubspecContent: pubspec),
+              ),
+              status: 400,
+              code: 'PackageRejected',
+              message:
+                  'Unsupported platform key in `$section`: `$key`. '
+                  r'Platform keys must match `^[a-z][a-z0-9_]*$`.',
+            );
+          }
 
           await processTasksWithFakePanaAndDartdoc();
           await indexUpdater.updateAllPackages();
