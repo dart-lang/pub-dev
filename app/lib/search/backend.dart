@@ -51,7 +51,7 @@ import 'text_utils.dart';
 
 final Logger _logger = Logger('pub.search.backend');
 
-/// The number of concurrent datastore/bucket fetch operations while
+/// The number of concurrent database/bucket fetch operations while
 /// building or updating the snapshot.
 const _defaultSnapshotBuildConcurrency = 8;
 
@@ -82,7 +82,7 @@ SearchIndex get searchIndex =>
 void registerSearchIndex(SearchIndex index) =>
     ss.register(#_searchIndex, index);
 
-/// Datastore-related access methods for the search service
+/// Database-related access methods for the search service
 class SearchBackend {
   final VersionedJsonStorage _snapshotStorage;
 
@@ -277,7 +277,7 @@ class SearchBackend {
   /// When a package, or its latest version is missing, the method throws
   /// [RemovedPackageException].
   Future<PackageDocument> loadDocument(String packageName) async {
-    final p = await packageBackend.lookupPackageRow(packageName);
+    final p = await packageBackend.lookupPackage(packageName);
     if (p == null || p.isNotVisible) {
       throw RemovedPackageException();
     }

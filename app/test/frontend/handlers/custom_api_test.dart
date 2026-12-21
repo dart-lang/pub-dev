@@ -154,7 +154,7 @@ void main() {
           body: {'packages': contains('neon'), 'nextUrl': null},
         );
         await updatePackageInSql('neon', isModerated: true);
-        await nameTracker.reloadFromDatastore();
+        await nameTracker.reloadFromDatabase();
         await cache.packageNamesDataJsonGz().purge();
         final rs2 = await http.get(
           activeConfiguration.primaryApiUri!.replace(

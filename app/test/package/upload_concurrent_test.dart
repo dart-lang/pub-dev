@@ -73,7 +73,7 @@ void main() {
           expect(r, contains('Successfully uploaded'));
         }
         expect(await versionsOf('same_new'), ['1.0.0', '1.1.0']);
-        final p = await packageBackend.lookupPackageRow('same_new');
+        final p = await packageBackend.lookupPackage('same_new');
         expect(p!.versionsCount, 2);
       },
     );
@@ -81,13 +81,13 @@ void main() {
     testWithProfile(
       'three versions of the same existing package',
       fn: () async {
-        final before = (await packageBackend.lookupPackageRow('oxygen'))!;
+        final before = (await packageBackend.lookupPackage('oxygen'))!;
         await Future.wait([
           upload(adminClientToken, 'oxygen', '4.0.0'),
           upload(adminClientToken, 'oxygen', '4.1.0'),
           upload(adminClientToken, 'oxygen', '4.2.0'),
         ]);
-        final p = (await packageBackend.lookupPackageRow('oxygen'))!;
+        final p = (await packageBackend.lookupPackage('oxygen'))!;
         expect(p.versionsCount, before.versionsCount + 3);
         expect(
           await versionsOf('oxygen'),
@@ -105,7 +105,7 @@ void main() {
         ]);
         expect(results.where((r) => r == 'ok'), hasLength(1));
         expect(results.singleWhere((r) => r != 'ok'), '400:PackageRejected');
-        final p = (await packageBackend.lookupPackageRow('oxygen'))!;
+        final p = (await packageBackend.lookupPackage('oxygen'))!;
         expect(p.versionsCount, 4);
       },
     );
@@ -140,7 +140,7 @@ void main() {
           expect(results.where((r) => r == 'ok'), hasLength(1));
           final failure = results.singleWhere((r) => r != 'ok');
           expect(failure, expectedFailure);
-          final p = (await packageBackend.lookupPackageRow('contested'))!;
+          final p = (await packageBackend.lookupPackage('contested'))!;
           expect((await packageUploaders(p.name)), hasLength(1));
           expect(p.versionsCount, 1);
           final versions = await versionsOf('contested');

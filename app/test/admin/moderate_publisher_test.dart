@@ -226,7 +226,7 @@ void main() {
     );
 
     testWithProfile(
-      'cleanup deletes datastore entities and abandons packages',
+      'cleanup deletes database rows and abandons packages',
       fn: () async {
         // moderate and cleanup
         await _moderate('example.com', state: true, caseId: 'none');
@@ -243,12 +243,12 @@ void main() {
         );
 
         // publisher package has no publisher or uploader
-        final pkg = await packageBackend.lookupPackageRow('neon');
+        final pkg = await packageBackend.lookupPackage('neon');
         expect(pkg!.publisherId, isNull);
         expect((await packageUploaders(pkg.name)), isEmpty);
 
         // other packages are not affected
-        final other = await packageBackend.lookupPackageRow('oxygen');
+        final other = await packageBackend.lookupPackage('oxygen');
         expect(other!.isDiscontinued, false);
         expect((await packageUploaders(other.name)), isNotEmpty);
       },

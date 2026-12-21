@@ -118,7 +118,7 @@ class PackageBackend {
   /// Whether the package exists and is not blocked or deleted.
   Future<bool> isPackageVisible(String package) async {
     return (await cache.packageVisible(package).get(() async {
-      final row = await lookupPackageRow(package);
+      final row = await lookupPackage(package);
       return row != null && row.isVisible;
     }))!;
   }
@@ -307,7 +307,7 @@ class PackageBackend {
   /// Looks up a package by name from SQL.
   ///
   /// Returns `null` if the package doesn't exist.
-  Future<Package?> lookupPackageRow(String packageName) async {
+  Future<Package?> lookupPackage(String packageName) async {
     return await primaryDatabase.withRetry(
       (db) => db.packages.byKey(packageName).fetch(),
     );
@@ -1066,7 +1066,7 @@ class PackageBackend {
   /// Returns the package options.
   Future<api.PkgOptions> getPackageOptions(String package) async {
     checkPackageVersionParams(package);
-    final p = await packageBackend.lookupPackageRow(package);
+    final p = await packageBackend.lookupPackage(package);
     if (p == null) {
       throw NotFoundException.resource(package);
     }
@@ -1093,7 +1093,7 @@ class PackageBackend {
         '"replacedBy" must be set only with "isDiscontinued": true.',
       );
 
-      final rp = await lookupPackageRow(replacedBy);
+      final rp = await lookupPackage(replacedBy);
       InvalidInputException.check(
         rp != null && rp.isVisible,
         'Package specified by "replaceBy" does not exists.',
@@ -1218,7 +1218,7 @@ class PackageBackend {
   }
 
   /// Verifies an update to the credential-less publishing settings and
-  /// updates the Datastore entity if everything is valid.
+  /// updates the database row if everything is valid.
   Future<api.PkgPublishingConfig> setAutomatedPublishing(
     String package,
     api.PkgPublishingConfig body,
@@ -1438,7 +1438,7 @@ class PackageBackend {
   /// Returns the publisher info of a given package.
   Future<api.PackagePublisherInfo> getPublisherInfo(String packageName) async {
     checkPackageVersionParams(packageName);
-    final package = await lookupPackageRow(packageName);
+    final package = await lookupPackage(packageName);
     if (package == null) {
       throw NotFoundException.resource('package "$packageName"');
     }
@@ -1550,7 +1550,7 @@ class PackageBackend {
   ///
   /// Used in `pub` client for finding which versions exist.
   Future<api.PackageData> listVersions(String package) async {
-    final pkg = await packageBackend.lookupPackageRow(package);
+    final pkg = await packageBackend.lookupPackage(package);
     if (pkg == null || pkg.isNotVisible) {
       throw NotFoundException.resource('package "$package"');
     }
@@ -1798,7 +1798,7 @@ class PackageBackend {
           continue;
         }
         // Note: When the name tracker has not yet updated its in-memory cache
-        //       with recent packages, this check would cause a datastore lookup.
+        //       with recent packages, this check would cause a database lookup.
         if (await isPackageVisible(name)) {
           continue;
         }
@@ -1921,7 +1921,7 @@ class PackageBackend {
       getCachedDartSdkVersion(lastKnownStable: toolStableDartSdkVersion),
       getCachedFlutterSdkVersion(lastKnownStable: toolStableFlutterSdkVersion),
     ]);
-    final existingPackage = await lookupPackageRow(newVersion.package);
+    final existingPackage = await lookupPackage(newVersion.package);
     final existingUploaders = existingPackage == null
         ? const <String>[]
         : await lookupPackageUploaders(newVersion.package);
@@ -2506,7 +2506,7 @@ class PackageBackend {
     final uploaderEmail = invite.email.toLowerCase();
     final authenticatedUser = await requireAuthenticatedWebUser();
     final user = authenticatedUser.user;
-    final package = await lookupPackageRow(packageName);
+    final package = await lookupPackage(packageName);
     if (package == null) {
       throw NotFoundException.resource(packageName);
     }
@@ -2884,7 +2884,7 @@ class PackageBackend {
   }
 }
 
-extension PackageVersionRowApiExt on PackageVersion {
+extension PackageVersionApiExt on PackageVersion {
   api.VersionInfo toApiVersionInfo() {
     final sha256 = this.sha256;
     final hasSha256 = sha256 != null && sha256.isNotEmpty;
@@ -2923,7 +2923,7 @@ enum UploadRestrictionStatus {
 ///
 /// Throws [AuthorizationException] if the user is not an admin for the package.
 Future<Package> _requirePackageAdmin(String package, String userId) async {
-  final p = await packageBackend.lookupPackageRow(package);
+  final p = await packageBackend.lookupPackage(package);
   if (p == null) {
     throw NotFoundException.resource('package "$package"');
   }

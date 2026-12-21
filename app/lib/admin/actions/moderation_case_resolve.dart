@@ -4,7 +4,7 @@
 
 import 'package:pub_dev/admin/backend.dart';
 import 'package:pub_dev/admin/models.dart';
-import 'package:pub_dev/database/schema.dart' show ModerationCaseRowExt;
+import 'package:pub_dev/database/schema.dart' show ModerationCaseExt;
 import 'package:pub_dev/shared/utils.dart';
 
 import 'actions.dart';

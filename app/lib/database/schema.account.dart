@@ -112,7 +112,7 @@ abstract final class PackageLike extends Row {
   DateTime get createdAt;
 }
 
-extension UserRowExt on User {
+extension UserExt on User {
   bool get isVisible => !isModerated && !isDeleted;
   bool get isNotVisible => !isVisible;
 }

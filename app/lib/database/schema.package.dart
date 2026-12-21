@@ -5,7 +5,6 @@
 part of 'schema.dart';
 
 /// A package: its ownership, state and pointers to the latest versions.
-///
 @PrimaryKey(['name'])
 @ForeignKey(
   ['publisherId'],
@@ -110,7 +109,6 @@ abstract final class PackageUploader extends Row {
 }
 
 /// A published version of a package.
-///
 @PrimaryKey(['package', 'version'])
 @ForeignKey(
   ['package'],
@@ -156,7 +154,7 @@ abstract final class PackageVersion extends Row {
   DateTime? get adminDeletedAt;
 }
 
-extension PackageRowExt on Package {
+extension PackageExt on Package {
   bool get isVisible => !isModerated && !isAdminDeleted;
   bool get isNotVisible => !isVisible;
 
@@ -193,40 +191,27 @@ extension PackageRowExt on Package {
     previewPublished: latestPreviewPublishedAt,
   );
 
-  Iterable<String> getTags() => computePackageTags(
-    assignedTags: assignedTags,
-    createdAt: createdAt,
-    isDiscontinued: isDiscontinued,
-    isUnlisted: isUnlisted,
-    publisherId: publisherId,
-  );
+  Iterable<String> getTags() {
+    return <String>{
+      ...assignedTags,
+      if (isNewPackageCreatedAt(createdAt)) PackageTags.isRecent,
+      if (isDiscontinued) ...[
+        PackageTags.isDiscontinued,
+        PackageTags.isUnlisted,
+      ],
+      if (isUnlisted) PackageTags.isUnlisted,
+      if (publisherId != null) PackageTags.publisherTag(publisherId!),
+    };
+  }
 }
 
 bool isNewPackageCreatedAt(DateTime createdAt) =>
     createdAt.difference(clock.now()).abs().inDays <= 30;
 
-/// Shared by [Package] and the Datastore `Package` entity.
-// TODO: inline into PackageRowExt once the Datastore Package is removed.
-Iterable<String> computePackageTags({
-  required Iterable<String>? assignedTags,
-  required DateTime createdAt,
-  required bool isDiscontinued,
-  required bool isUnlisted,
-  required String? publisherId,
-}) {
-  return <String>{
-    ...?assignedTags,
-    if (isNewPackageCreatedAt(createdAt)) PackageTags.isRecent,
-    if (isDiscontinued) ...[PackageTags.isDiscontinued, PackageTags.isUnlisted],
-    if (isUnlisted) PackageTags.isUnlisted,
-    if (publisherId != null) PackageTags.publisherTag(publisherId),
-  };
-}
-
 /// Caches the parsed [Pubspec] per row instance.
 final _pubspecCache = Expando<Pubspec>();
 
-extension PackageVersionRowExt on PackageVersion {
+extension PackageVersionExt on PackageVersion {
   bool get isVisible => !isModerated && !isAdminDeleted;
   bool get isNotVisible => !isVisible;
 
@@ -279,7 +264,6 @@ extension PackageVersionRowExt on PackageVersion {
 
 /// An extracted asset (pubspec, readme, changelog, example, license) of a
 /// package version archive.
-///
 @PrimaryKey(['package', 'version', 'kind'])
 @ForeignKey(
   ['package', 'version'],

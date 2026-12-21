@@ -21,7 +21,7 @@ Loads and displays the moderation case information.
       'case must be given',
     );
 
-    final mc = await adminBackend.lookupModerationCaseRow(caseId!);
+    final mc = await adminBackend.lookupModerationCase(caseId!);
     if (mc == null) {
       throw NotFoundException.resource(caseId);
     }

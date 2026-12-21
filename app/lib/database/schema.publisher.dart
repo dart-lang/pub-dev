@@ -5,7 +5,6 @@
 part of 'schema.dart';
 
 /// A publisher: a verified domain that owns packages.
-///
 @PrimaryKey(['publisherId'])
 abstract final class Publisher extends Row {
   /// The domain name of the publisher.
@@ -30,7 +29,7 @@ abstract final class Publisher extends Row {
   DateTime? get moderatedAt;
 }
 
-extension PublisherRowExt on Publisher {
+extension PublisherExt on Publisher {
   /// Whether the publisher has a displayable description.
   bool get hasDescription => description != null && description!.isNotEmpty;
 
@@ -54,7 +53,6 @@ extension PublisherRowExt on Publisher {
 }
 
 /// A user that is a member of a publisher.
-///
 @PrimaryKey(['publisherId', 'userId'])
 @ForeignKey(
   ['publisherId'],

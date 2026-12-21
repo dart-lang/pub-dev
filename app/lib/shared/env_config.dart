@@ -42,7 +42,7 @@ class _EnvConfig {
   /// Points to configuration file
   late final configPath = Platform.environment['PUB_SERVER_CONFIG'];
 
-  /// Youtube API key to use (skips Datastore secret).
+  /// Youtube API key to use (skips database secret).
   late final youtubeApiKey = Platform.environment['YOUTUBE_API_KEY'];
 
   /// Drives the logging environment in certain tests.

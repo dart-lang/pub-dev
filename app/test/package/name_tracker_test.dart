@@ -156,7 +156,7 @@ void main() {
       ),
       fn: () async {
         final tracker = NameTracker(scanRecent: true);
-        await tracker.reloadFromDatastore();
+        await tracker.reloadFromDatabase();
         // new version is accepted
         expect(await tracker.accept('aaa_bbb'), isNull);
         // plural and alternatives are rejected
@@ -179,7 +179,7 @@ void main() {
           () => adminBackend.removePackage('aaa_bbb'),
         );
         await asyncQueue.ongoingProcessing;
-        await tracker.reloadFromDatastore();
+        await tracker.reloadFromDatabase();
 
         // same package name is rejected
         expect(await tracker.accept('aaa_bbb'), 'aaa_bbb');

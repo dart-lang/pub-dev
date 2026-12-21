@@ -59,7 +59,7 @@ void main() {
       String versionName,
       String? assetKind,
     ) async => loadPackagePageData(
-      (await packageBackend.lookupPackageRow(name))!,
+      (await packageBackend.lookupPackage(name))!,
       versionName,
       assetKind,
     );

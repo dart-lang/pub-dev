@@ -102,7 +102,7 @@ Future<Map<String, dynamic>> adminMarkPackageVisibility(
       break;
   }
 
-  final p = await packageBackend.lookupPackageRow(package!);
+  final p = await packageBackend.lookupPackage(package!);
   if (p == null) {
     throw NotFoundException.resource(package);
   }

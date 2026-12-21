@@ -58,7 +58,7 @@ Future<shelf.Response> packageShowHandlerJson(
   String packageName,
 ) async {
   checkPackageVersionParams(packageName);
-  final package = await packageBackend.lookupPackageRow(packageName);
+  final package = await packageBackend.lookupPackage(packageName);
   if (package == null || package.isNotVisible) {
     return formattedNotFoundHandler(request);
   }
@@ -321,7 +321,7 @@ Future<shelf.Response> _handlePackagePage({
     }
   }
 
-  final package = await packageBackend.lookupPackageRow(packageName);
+  final package = await packageBackend.lookupPackage(packageName);
   if (package == null) {
     return formattedNotFoundHandler(request);
   }
@@ -577,7 +577,7 @@ Future<ListAdvisoriesResponse> listAdvisoriesForPackage(
   String packageName,
 ) async {
   InvalidInputException.checkPackageName(packageName);
-  final package = await packageBackend.lookupPackageRow(packageName);
+  final package = await packageBackend.lookupPackage(packageName);
   if (package == null) {
     throw NotFoundException.resource(packageName);
   }

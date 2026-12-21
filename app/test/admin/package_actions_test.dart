@@ -113,13 +113,13 @@ void main() {
           ),
         );
         expect(
-          (await packageBackend.lookupPackageRow('oxygen'))!.replacedBy,
+          (await packageBackend.lookupPackage('oxygen'))!.replacedBy,
           'neon',
         );
         final result = await adminBackend.removePackage('neon');
         expect(result.replacedByFixes, 1);
         expect(
-          (await packageBackend.lookupPackageRow('oxygen'))!.replacedBy,
+          (await packageBackend.lookupPackage('oxygen'))!.replacedBy,
           isNull,
         );
       },
@@ -141,7 +141,7 @@ void main() {
         );
         final remaining = await packageBackend.versionsOfPackage('neon');
         expect(remaining.map((v) => v.version), [versions.first]);
-        final p = await packageBackend.lookupPackageRow('neon');
+        final p = await packageBackend.lookupPackage('neon');
         expect(p!.versionsCount, 1);
         expect(p.deletedVersions, containsAll(versions.skip(1)));
         expect(p.deletedVersions, isNot(contains(versions.first)));
@@ -178,7 +178,7 @@ void main() {
           code: 'InvalidInput',
           message: 'Publisher `missing.com` does not exist or is not visible.',
         );
-        final pkg = await packageBackend.lookupPackageRow('oxygen');
+        final pkg = await packageBackend.lookupPackage('oxygen');
         expect(pkg!.publisherId, isNull);
       },
     );
@@ -209,7 +209,7 @@ void main() {
           code: 'InvalidInput',
           message: 'Publisher `example.com` does not exist or is not visible.',
         );
-        final pkg = await packageBackend.lookupPackageRow('oxygen');
+        final pkg = await packageBackend.lookupPackage('oxygen');
         expect(pkg!.publisherId, isNull);
       },
     );

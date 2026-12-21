@@ -131,9 +131,7 @@ void main() {
           expect(message.success.message, contains('1.2.3'));
 
           // verify state
-          final package = (await packageBackend.lookupPackageRow(
-            'new_package',
-          ))!;
+          final package = (await packageBackend.lookupPackage('new_package'))!;
           expect(package.name, 'new_package');
           expect(package.latestVersion, '1.2.3');
           expect(await packageUploaders('new_package'), [user.userId]);
@@ -247,7 +245,7 @@ void main() {
 
           // verify state
           final user = await accountBackend.lookupUserByEmail('admin@pub.dev');
-          final package = (await packageBackend.lookupPackageRow('neon'))!;
+          final package = (await packageBackend.lookupPackage('neon'))!;
           expect(package.name, 'neon');
           expect(package.latestVersion, '7.0.0');
           expect(package.publisherId, 'example.com');
@@ -464,7 +462,7 @@ void main() {
                 'Google Cloud Service account identifiers changed, disabling automated publishing',
           );
 
-          final pkgAfter = await packageBackend.lookupPackageRow('oxygen');
+          final pkgAfter = await packageBackend.lookupPackage('oxygen');
           expect(pkgAfter!.publishingConfig!.gcpConfig!.toJson(), {
             'isEnabled': false,
             'serviceAccountEmail': 'admin@x.gserviceaccount.com',
@@ -500,7 +498,7 @@ void main() {
           ).uploadPackageBytes(bytes);
           expect(rs.success.message, contains('Successfully uploaded'));
 
-          final pkg = await packageBackend.lookupPackageRow('oxygen');
+          final pkg = await packageBackend.lookupPackage('oxygen');
           expect(pkg!.publishingConfig!.gcpLock!.toJson(), {
             'oauthUserId': 'admin-x-gserviceaccount-com',
           });
@@ -806,7 +804,7 @@ void main() {
               message:
                   'GitHub repository identifiers changed, disabling automated publishing',
             );
-            final pkg = await packageBackend.lookupPackageRow('oxygen');
+            final pkg = await packageBackend.lookupPackage('oxygen');
             expect(pkg!.publishingConfig!.githubConfig!.toJson(), {
               'isEnabled': false,
               'repository': 'a/b',
@@ -926,7 +924,7 @@ void main() {
           ).uploadPackageBytes(bytes);
           expect(rs.success.message, contains('Successfully uploaded'));
 
-          final pkg = await packageBackend.lookupPackageRow('_dummy_pkg');
+          final pkg = await packageBackend.lookupPackage('_dummy_pkg');
           expect(pkg!.publishingConfig!.githubLock!.toJson(), {
             'repositoryId': 'repo-id-1',
             'repositoryOwnerId': 'owner-id-234',
@@ -1143,7 +1141,7 @@ void main() {
       testWithProfile(
         'not authorized',
         fn: () async {
-          final p1 = await packageBackend.lookupPackageRow('oxygen');
+          final p1 = await packageBackend.lookupPackage('oxygen');
           expect(p1!.versionsCount, 3);
           final tarball = await packageArchiveBytes(
             pubspecContent: generatePubspecYaml('oxygen', '2.2.0'),
@@ -1159,7 +1157,7 @@ void main() {
               'www-authenticate': contains('Bearer realm="pub", message="'),
             },
           );
-          final p2 = await packageBackend.lookupPackageRow('oxygen');
+          final p2 = await packageBackend.lookupPackage('oxygen');
           expect(p2!.versionsCount, 3);
         },
       );
@@ -1369,7 +1367,7 @@ void main() {
       testWithProfile(
         'bad package names are rejected',
         fn: () async {
-          await nameTracker.reloadFromDatastore();
+          await nameTracker.reloadFromDatabase();
           await accountBackend.withBearerToken(adminClientToken, () async {
             expect(
               await fn('with'),
@@ -1413,7 +1411,7 @@ void main() {
             await adminBackend.removePackage('neon');
           });
           await accountBackend.withBearerToken(adminClientToken, () async {
-            await nameTracker.reloadFromDatastore();
+            await nameTracker.reloadFromDatabase();
 
             expect(
               await fn('neon'),
@@ -1526,7 +1524,7 @@ void main() {
       testWithProfile(
         'successful update + download',
         fn: () async {
-          final p1 = await packageBackend.lookupPackageRow('oxygen');
+          final p1 = await packageBackend.lookupPackage('oxygen');
           expect(p1!.versionsCount, 3);
           final tarball = await packageArchiveBytes(
             pubspecContent: generatePubspecYaml('oxygen', '3.0.0'),
@@ -1540,7 +1538,7 @@ void main() {
           expect(message.success.message, contains('oxygen'));
           expect(message.success.message, contains('3.0.0'));
 
-          final p2 = await packageBackend.lookupPackageRow('oxygen');
+          final p2 = await packageBackend.lookupPackage('oxygen');
           expect(p2!.versionsCount, 4);
 
           await asyncQueue.ongoingProcessing;
@@ -1565,7 +1563,7 @@ void main() {
             ),
           );
 
-          await nameTracker.reloadFromDatastore();
+          await nameTracker.reloadFromDatabase();
           final lastPublished =
               nameTracker.visiblePackagesOrderedByLastPublished.first;
           expect(lastPublished.package, 'oxygen');
@@ -1660,7 +1658,7 @@ void main() {
         expect(message.success.message, contains('Successfully uploaded'));
 
         await asyncQueue.ongoingProcessing;
-        await nameTracker.reloadFromDatastore();
+        await nameTracker.reloadFromDatabase();
 
         await accountBackend.withBearerToken(
           siteAdminToken,
@@ -1679,7 +1677,7 @@ void main() {
         );
 
         // NOTE: refresh name tracker and publish again
-        await nameTracker.reloadFromDatastore();
+        await nameTracker.reloadFromDatabase();
         final rs2 = createPubApiClient(
           authToken: adminClientToken,
         ).uploadPackageBytes(bytes);

@@ -12,10 +12,10 @@ import 'package:pub_semver/pub_semver.dart';
 import '../database/schema.dart'
     show
         Package,
-        PackageRowExt,
+        PackageExt,
         PackageVersionAsset,
         PackageVersion,
-        PackageVersionRowExt;
+        PackageVersionExt;
 import '../package/model_properties.dart';
 import '../scorecard/models.dart';
 import '../search/search_service.dart' show ApiPageRef;
@@ -309,9 +309,6 @@ class QualifiedVersionKey {
 
   /// The qualified key in `<package>/<version>` format.
   String get qualifiedVersion => Uri(pathSegments: [package!, version!]).path;
-
-  String assetId(String kind) =>
-      Uri(pathSegments: [package!, version!, kind]).path;
 
   @override
   bool operator ==(Object other) =>

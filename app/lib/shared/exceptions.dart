@@ -604,7 +604,7 @@ class ScopeNeededException extends ResponseException {
 ///
 /// Example:
 ///  * Attempting to overwrite an existing resource,
-///  * Conflict when running datastore transaction to change a property,
+///  * Conflict when running a database transaction to change a property,
 ///
 /// See: https://tools.ietf.org/html/rfc2616#section-10.4.10
 class ConflictException extends ResponseException {

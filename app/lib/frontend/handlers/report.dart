@@ -88,7 +88,7 @@ Future<void> verifyModerationSubjectExists(ModerationSubject? subject) async {
   final package = subject?.package;
   final version = subject?.version;
   if (package != null) {
-    final p = await packageBackend.lookupPackageRow(package);
+    final p = await packageBackend.lookupPackage(package);
     if (p == null) {
       throw NotFoundException('Package "$package" does not exist.');
     }
@@ -140,7 +140,7 @@ Future<ModerationCase?> _loadAndVerifyCase(String? caseId) async {
     return null;
   }
 
-  final mc = await adminBackend.lookupModerationCaseRow(caseId);
+  final mc = await adminBackend.lookupModerationCase(caseId);
   if (mc == null) {
     throw NotFoundException.resource('case_id "$caseId"');
   }
@@ -222,7 +222,7 @@ Future<Message> processReportPageHandler(
   bool isSubjectOwner = false;
   if (user != null) {
     if (subject.isPackage) {
-      final pkg = await packageBackend.lookupPackageRow(subject.package!);
+      final pkg = await packageBackend.lookupPackage(subject.package!);
       isSubjectOwner = await packageBackend.isPackageRowAdmin(
         pkg!,
         user.userId,

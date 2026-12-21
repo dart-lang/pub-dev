@@ -100,7 +100,7 @@ void main() {
           },
         ),
       );
-      final mc = await adminBackend.lookupModerationCaseRow(caseId);
+      final mc = await adminBackend.lookupModerationCase(caseId);
       return mc!.status;
     }
 

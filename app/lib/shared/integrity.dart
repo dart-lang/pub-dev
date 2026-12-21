@@ -90,7 +90,7 @@ class _BaseIntegrityChecker {
   }
 }
 
-/// Checks the integrity of the datastore.
+/// Checks the integrity of the database.
 class IntegrityChecker extends _BaseIntegrityChecker {
   final _users = <String>{};
   final _deletedUsers = <String>{};
@@ -601,7 +601,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
       }
       if (await _packageExists(packageName)) {
         // double check actual status to prevent misreports on cache race conditions
-        final p = await packageBackend.lookupPackageRow(packageName);
+        final p = await packageBackend.lookupPackage(packageName);
         if (p != null) {
           yield 'Moderated package "$packageName" also present in active packages.';
         }
@@ -790,7 +790,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     // after the integrity check started, and it would be missing
     // from the pre-populated set. Doing a second lookup to make
     // sure of the existence of the package.
-    final p = await packageBackend.lookupPackageRow(packageName);
+    final p = await packageBackend.lookupPackage(packageName);
     if (p != null) {
       _packages.add(packageName);
       return true;
@@ -1045,7 +1045,7 @@ class TarballIntegrityChecker extends _BaseIntegrityChecker {
     yield* _streamWithPool(() => Stream.fromIterable(packages), (
       package,
     ) async* {
-      final p = await packageBackend.lookupPackageRow(package);
+      final p = await packageBackend.lookupPackage(package);
       if (p == null) {
         yield 'Missing Package entity in database: "$package".';
         return;

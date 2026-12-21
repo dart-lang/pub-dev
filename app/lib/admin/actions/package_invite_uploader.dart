@@ -28,7 +28,7 @@ Sends an invite to <email> to become uploader of <package>.
         options['email'] ??
         (throw InvalidInputException('Missing --email argument.'));
 
-    final package = await packageBackend.lookupPackageRow(packageName);
+    final package = await packageBackend.lookupPackage(packageName);
     if (package == null) {
       throw NotFoundException.resource(packageName);
     }

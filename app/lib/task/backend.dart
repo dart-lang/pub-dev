@@ -56,7 +56,7 @@ import 'package:pub_dev/task/models.dart'
         PackageStateInfo,
         PackageVersionStateInfo,
         PackageVersionStatus,
-        TaskVersionRowExt,
+        TaskVersionExt,
         derivePendingAt,
         initialTimestamp,
         maxTaskExecutionTime;

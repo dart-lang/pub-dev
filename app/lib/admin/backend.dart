@@ -131,7 +131,7 @@ class AdminBackend {
     );
   }
 
-  /// Removes user from the Datastore and updates the packages and other
+  /// Removes user from the database and updates the packages and other
   /// entities they may have controlled.
   ///
   /// Verifies the current authenticated user for admin permissions.
@@ -147,7 +147,7 @@ class AdminBackend {
     await _removeUser(user);
   }
 
-  /// Removes user from the Datastore and updates the packages and other
+  /// Removes user from the database and updates the packages and other
   /// entities they may have controlled.
   Future<void> _removeUser(User user) async {
     // Package.uploaders
@@ -247,7 +247,7 @@ class AdminBackend {
   Future<void> _markUserDeleted(User user) =>
       accountBackend.markUserDeleted(user.userId);
 
-  /// Removes the package from the Datastore and updates other related
+  /// Removes the package from the database and updates other related
   /// entities. It is safe to call [removePackage] on an already removed
   /// package, as the call is idempotent.
   ///
@@ -304,7 +304,7 @@ class AdminBackend {
 
     _logger.info('Removing Package from SQL...');
     var deletedPackages = 0;
-    final package = await packageBackend.lookupPackageRow(packageName);
+    final package = await packageBackend.lookupPackage(packageName);
     if (package == null) {
       // Returning early makes sure we are not creating ghost tombstones
       // because of a typo.
@@ -475,7 +475,7 @@ class AdminBackend {
   Future<api.AssignedTags> handleGetAssignedTags(String packageName) async {
     checkPackageVersionParams(packageName);
     await requireAuthenticatedAdmin(AdminPermission.manageAssignedTags);
-    final package = await packageBackend.lookupPackageRow(packageName);
+    final package = await packageBackend.lookupPackage(packageName);
     if (package == null) {
       throw NotFoundException.resource(packageName);
     }
@@ -540,7 +540,7 @@ class AdminBackend {
   ) async {
     checkPackageVersionParams(packageName);
     await requireAuthenticatedAdmin(AdminPermission.managePackageOwnership);
-    final package = await packageBackend.lookupPackageRow(packageName);
+    final package = await packageBackend.lookupPackage(packageName);
     if (package == null) {
       throw NotFoundException.resource(packageName);
     }
@@ -753,7 +753,7 @@ class AdminBackend {
   /// Reads the case with [caseId].
   ///
   /// Returns `null` if the case doesn't exist.
-  Future<ModerationCase?> lookupModerationCaseRow(String caseId) async {
+  Future<ModerationCase?> lookupModerationCase(String caseId) async {
     return await primaryDatabase.withRetry(
       (db) => db.moderationCases.byKey(caseId).fetch(),
     );
@@ -1062,7 +1062,7 @@ class AdminBackend {
       return null;
     }
 
-    final refCase = await lookupModerationCaseRow(caseId!);
+    final refCase = await lookupModerationCase(caseId!);
     if (refCase == null) {
       throw NotFoundException.resource(caseId);
     }
@@ -1093,7 +1093,7 @@ class AdminBackend {
     }
   }
 
-  /// Scans datastore and deletes moderated subjects where the last action
+  /// Scans the database and deletes moderated subjects where the last action
   /// was more than 3 years ago.
   Future<void> deleteModeratedSubjects() async {
     final before = clock.ago(days: 3 * 366).toUtc(); // extra buffer days
@@ -1109,7 +1109,7 @@ class AdminBackend {
     );
     for (final name in packages) {
       // sanity check: the SQL data may be stale
-      final current = await packageBackend.lookupPackageRow(name);
+      final current = await packageBackend.lookupPackage(name);
       if (current == null ||
           !current.isModerated ||
           current.moderatedAt == null ||
@@ -1211,7 +1211,7 @@ class AdminBackend {
     }
   }
 
-  /// Scans datastore and deletes admin-deleted entities where the last action
+  /// Scans the database and deletes admin-deleted entities where the last action
   /// was more than 2 months ago.
   Future<void> deleteAdminDeletedEntities() async {
     final before = clock.ago(days: 62).toUtc(); // extra buffer days
@@ -1230,7 +1230,7 @@ class AdminBackend {
     );
     for (final name in packages) {
       // sanity check: the SQL data may be stale
-      final current = await packageBackend.lookupPackageRow(name);
+      final current = await packageBackend.lookupPackage(name);
       if (current == null ||
           !current.isAdminDeleted ||
           current.adminDeletedAt == null ||

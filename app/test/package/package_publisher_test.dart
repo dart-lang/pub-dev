@@ -114,7 +114,7 @@ void main() {
         );
         expect(_json(rs2.toJson()), {'publisherId': 'example.com'});
 
-        final p = (await packageBackend.lookupPackageRow('oxygen'))!;
+        final p = (await packageBackend.lookupPackage('oxygen'))!;
         expect(p.publisherId, 'example.com');
         expect((await packageUploaders(p.name)), []);
 
@@ -269,7 +269,7 @@ void main() {
         );
         expect(_json(rs.toJson()), {'publisherId': 'example.com'});
 
-        final p = (await packageBackend.lookupPackageRow('one'))!;
+        final p = (await packageBackend.lookupPackage('one'))!;
         expect(p.publisherId, 'example.com');
         expect((await packageUploaders(p.name)), []);
 

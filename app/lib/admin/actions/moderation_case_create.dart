@@ -5,7 +5,7 @@
 import 'package:pub_dev/account/agent.dart';
 import 'package:pub_dev/admin/backend.dart';
 import 'package:pub_dev/admin/models.dart';
-import 'package:pub_dev/database/schema.dart' show ModerationCaseRowExt;
+import 'package:pub_dev/database/schema.dart' show ModerationCaseExt;
 import 'package:pub_dev/frontend/handlers/report.dart';
 import 'package:pub_dev/service/email/email_templates.dart';
 

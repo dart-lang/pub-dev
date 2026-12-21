@@ -72,7 +72,7 @@ Future<void> withRuntimeVersions(
   });
 }
 
-/// The stored and shared state of the appengine context (including storage and cloud compute).
+/// The stored and shared state of the appengine context (including storage, database and cloud compute).
 final class FakeAppengineEnv {
   final _storage = MemStorage();
   final _cloudCompute = FakeCloudCompute();
@@ -104,7 +104,7 @@ final class FakeAppengineEnv {
   /// All services will terminate when [fn] returns.
   ///
   /// Calling [run] more than once, is allowed. Services will not survive between
-  /// invocations, but storage and cloud compute will retain state.
+  /// invocations, but storage, database and cloud compute will retain state.
   Future<R> run<R>(
     Future<R> Function() fn, {
     TestProfile? testProfile,
@@ -136,7 +136,7 @@ final class FakeAppengineEnv {
                   await generateFakeDownloadCounts();
                   await processTasksWithFakePanaAndDartdoc();
                 }
-                await nameTracker.reloadFromDatastore();
+                await nameTracker.reloadFromDatabase();
                 await indexUpdater.updateAllPackages();
                 await topPackages.start();
                 await youtubeBackend.start();

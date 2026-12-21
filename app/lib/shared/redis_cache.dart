@@ -687,7 +687,7 @@ class _ConnectionRefreshingCacheProvider<T> implements CacheProvider<T> {
 }
 
 extension EntryPurgeExt<T> on Entry<T> {
-  /// Datastore.query is only eventually consistent, and when we are changing
+  /// Database queries may be only eventually consistent, and when we are changing
   /// entries that are then fetched via query, the cache may store the old values.
   /// Running a repeated purge after a reasonable delay will make sure that the
   /// cache won't store the old values for too long.

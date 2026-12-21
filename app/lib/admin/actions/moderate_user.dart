@@ -5,7 +5,7 @@
 import '../../account/agent.dart';
 import '../../account/backend.dart';
 import '../../account/models.dart';
-import '../../database/schema.dart' show User, UserRowExt;
+import '../../database/schema.dart' show User, UserExt;
 import '../../package/backend.dart';
 import '../../publisher/backend.dart';
 

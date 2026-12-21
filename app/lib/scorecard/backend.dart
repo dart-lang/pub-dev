@@ -37,10 +37,10 @@ ScoreCardBackend get scoreCardBackend =>
 
 /// Handles the data store and lookup for ScoreCard.
 class ScoreCardBackend {
-  /// Concurrency control to get [PackageView] entities from the cache or Datastore.
+  /// Concurrency control to get [PackageView] entities from the cache or database.
   final _packageViewGetterPool = Pool(10);
 
-  /// Concurrency control to get [ScoreCardData] from the Datastore.
+  /// Concurrency control to get [ScoreCardData] from the database.
   final _scoreCardDataPool = Pool(10);
 
   ScoreCardBackend();
@@ -75,7 +75,7 @@ class ScoreCardBackend {
       if (!await packageBackend.isPackageVisible(package)) {
         return null;
       }
-      final p = await packageBackend.lookupPackageRow(package);
+      final p = await packageBackend.lookupPackage(package);
       if (p == null) {
         _logger.warning('Package lookup failed for "$package".');
         return null;
@@ -142,7 +142,7 @@ class ScoreCardBackend {
       return cached;
     }
 
-    package ??= await packageBackend.lookupPackageRow(packageName);
+    package ??= await packageBackend.lookupPackage(packageName);
     if (package == null) {
       throw NotFoundException('Package "$packageName" does not exist.');
     }
@@ -199,7 +199,7 @@ class ScoreCardBackend {
   /// Returns the status of a package and version.
   Future<PackageStatus> getPackageStatus(String package, String version) async {
     final (p, pv) = await (
-      packageBackend.lookupPackageRow(package),
+      packageBackend.lookupPackage(package),
       packageBackend.lookupPackageVersion(package, version),
     ).wait;
     return PackageStatus.fromModels(p, pv);
@@ -210,7 +210,7 @@ class ScoreCardBackend {
     String package, {
     String? version,
   }) async {
-    final pkg = await packageBackend.lookupPackageRow(package);
+    final pkg = await packageBackend.lookupPackage(package);
     if (pkg == null) {
       throw NotFoundException.resource('package "$package"');
     }

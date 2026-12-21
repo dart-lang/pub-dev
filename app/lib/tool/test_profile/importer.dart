@@ -23,7 +23,7 @@ import 'import_source.dart';
 import 'models.dart';
 import 'normalizer.dart';
 
-/// Imports [profile] data into the Datastore.
+/// Imports [profile] data into the database.
 @visibleForTesting
 Future<void> importProfile({
   required TestProfile profile,

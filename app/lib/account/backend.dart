@@ -149,7 +149,7 @@ Future<AuthenticatedAgent> _requireAuthenticatedAgent() async {
     throw AuthorizationException.blocked();
   }
   if (user.isDeleted) {
-    // This may only happen if we have a data inconsistency in the datastore.
+    // This may only happen if we have a data inconsistency in the database.
     _logger.severe(
       'Login on deleted account: ${user.userId} / ${user.email}',
       AuthorizationException.blocked(),

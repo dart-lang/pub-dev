@@ -468,7 +468,7 @@ void main() {
         );
         expect(rs.output, {'deleted': true});
 
-        expect(await adminBackend.lookupModerationCaseRow(caseId), isNull);
+        expect(await adminBackend.lookupModerationCase(caseId), isNull);
       },
     );
 

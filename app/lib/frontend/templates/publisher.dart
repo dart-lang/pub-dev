@@ -8,7 +8,7 @@ import 'package:_pub_shared/search/search_form.dart' show SearchForm;
 import 'package:_pub_shared/search/tags.dart';
 
 import '../../audit/models.dart';
-import '../../database/schema.dart' show Publisher, PublisherRowExt;
+import '../../database/schema.dart' show Publisher, PublisherExt;
 import '../../frontend/templates/views/account/activity_log_table.dart';
 import '../../package/search_adapter.dart' show SearchResultPage;
 import '../../publisher/models.dart';

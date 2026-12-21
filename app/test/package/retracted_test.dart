@@ -263,7 +263,7 @@ void main() {
           retractable: ['1.0.0', '1.2.0', '2.0.0-dev', '2.1.0-dev'],
           recentlyRetracted: [],
         );
-        final pkg = (await packageBackend.lookupPackageRow('oxygen'))!;
+        final pkg = (await packageBackend.lookupPackage('oxygen'))!;
         expect(pkg.latestVersion, '1.2.0');
 
         final origLastVersionPublished = pkg.lastVersionPublishedAt;
@@ -292,7 +292,7 @@ void main() {
         final u1Info = await client.packageVersionInfo('oxygen', '1.2.0');
         expect(u1Info.retracted, isTrue);
 
-        final pkg1 = (await packageBackend.lookupPackageRow('oxygen'))!;
+        final pkg1 = (await packageBackend.lookupPackage('oxygen'))!;
         expect(pkg1.latestVersion, '1.0.0');
         expect(pkg1.latestPublishedAt, isNot(origLatestPublished));
         expect(pkg1.lastVersionPublishedAt, origLastVersionPublished);
@@ -307,7 +307,7 @@ void main() {
         final u2Info = await client.packageVersionInfo('oxygen', '1.2.0');
         expect(u2Info.retracted, isNull);
 
-        final pkg2 = (await packageBackend.lookupPackageRow('oxygen'))!;
+        final pkg2 = (await packageBackend.lookupPackage('oxygen'))!;
         expect(pkg2.latestVersion, '1.2.0');
         expect(pkg2.latestPublishedAt, origLatestPublished);
         expect(pkg2.lastVersionPublishedAt, origLastVersionPublished);
@@ -322,7 +322,7 @@ void main() {
         final u3Info = await client.packageVersionInfo('oxygen', '2.1.0-dev');
         expect(u3Info.retracted, isTrue);
 
-        final pkg3 = (await packageBackend.lookupPackageRow('oxygen'))!;
+        final pkg3 = (await packageBackend.lookupPackage('oxygen'))!;
         expect(pkg3.latestPrereleaseVersion, '2.0.0-dev');
         expect(
           pkg3.latestPrereleasePublishedAt,
@@ -341,7 +341,7 @@ void main() {
         final u4Info = await client.packageVersionInfo('oxygen', '2.0.0-dev');
         expect(u4Info.retracted, isTrue);
 
-        final pkg4 = (await packageBackend.lookupPackageRow('oxygen'))!;
+        final pkg4 = (await packageBackend.lookupPackage('oxygen'))!;
         expect(pkg4.latestPrereleaseVersion, '1.2.0');
         expect(pkg4.latestPrereleasePublishedAt, origLatestPublished);
         expect(pkg4.lastVersionPublishedAt, origLastVersionPublished);
@@ -356,7 +356,7 @@ void main() {
         final u5Info = await client.packageVersionInfo('oxygen', '2.1.0-dev');
         expect(u5Info.retracted, isNull);
 
-        final pkg5 = (await packageBackend.lookupPackageRow('oxygen'))!;
+        final pkg5 = (await packageBackend.lookupPackage('oxygen'))!;
         expect(pkg5.latestPrereleaseVersion, '2.1.0-dev');
         expect(pkg5.latestPrereleasePublishedAt, origLatestPrereleasePublished);
         expect(pkg5.lastVersionPublishedAt, origLastVersionPublished);
@@ -389,7 +389,7 @@ void main() {
         expect(u8Info.retracted, isTrue);
         expect(u9Info.retracted, isTrue);
 
-        final pkg6 = (await packageBackend.lookupPackageRow('oxygen'))!;
+        final pkg6 = (await packageBackend.lookupPackage('oxygen'))!;
         expect(pkg6.latestVersion, '1.2.0');
         expect(pkg6.latestPrereleaseVersion, '2.1.0-dev');
         expect(pkg6.lastVersionPublishedAt, origLastVersionPublished);
@@ -427,7 +427,7 @@ void main() {
           '1.2.0',
           VersionOptions(isRetracted: true),
         );
-        final pkg1 = (await packageBackend.lookupPackageRow('pkg'))!;
+        final pkg1 = (await packageBackend.lookupPackage('pkg'))!;
         expect(pkg1.latestVersion, '2.0.0-dev');
 
         await client.setVersionOptions(
@@ -435,7 +435,7 @@ void main() {
           '2.0.0-dev',
           VersionOptions(isRetracted: true),
         );
-        final pkg2 = (await packageBackend.lookupPackageRow('pkg'))!;
+        final pkg2 = (await packageBackend.lookupPackage('pkg'))!;
         expect(pkg2.latestVersion, '1.3.0-dev');
 
         await client.setVersionOptions(
@@ -444,7 +444,7 @@ void main() {
           VersionOptions(isRetracted: true),
         );
 
-        final pkg3 = (await packageBackend.lookupPackageRow('pkg'))!;
+        final pkg3 = (await packageBackend.lookupPackage('pkg'))!;
         expect(pkg3.latestVersion, '1.2.0');
 
         final pubspecContent = generatePubspecYaml('pkg', '0.1.0');
@@ -454,7 +454,7 @@ void main() {
           await packageArchiveBytes(pubspecContent: pubspecContent),
         );
 
-        final pkg4 = (await packageBackend.lookupPackageRow('pkg'))!;
+        final pkg4 = (await packageBackend.lookupPackage('pkg'))!;
         expect(pkg4.latestVersion, '0.1.0');
       },
     );

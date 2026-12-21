@@ -33,12 +33,12 @@ void main() {
     fn: () async {
       final admin = await accountBackend.lookupUserByEmail('admin@pub.dev');
       final user = await accountBackend.lookupUserByEmail('user@pub.dev');
-      final pkg1 = (await packageBackend.lookupPackageRow('oxygen'))!;
+      final pkg1 = (await packageBackend.lookupPackage('oxygen'))!;
       expect((await packageUploaders(pkg1.name)), [admin.userId]);
 
       await _mergeAdminIntoUser();
 
-      final pkg = (await packageBackend.lookupPackageRow('oxygen'))!;
+      final pkg = (await packageBackend.lookupPackage('oxygen'))!;
       expect((await packageUploaders(pkg.name)), [user.userId]);
 
       final pv = (await packageBackend.lookupPackageVersion(

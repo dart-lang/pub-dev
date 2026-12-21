@@ -74,7 +74,7 @@ class SecurityAdvisoryBackend {
       skipCache: skipCache,
     );
 
-    final p = await packageBackend.lookupPackageRow(package);
+    final p = await packageBackend.lookupPackage(package);
     final latestAdvisory =
         p?.latestAdvisoryAt ?? DateTime.fromMillisecondsSinceEpoch(0);
 

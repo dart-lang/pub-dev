@@ -5,10 +5,8 @@
 part of 'schema.dart';
 
 /// Tracks the status of a moderation or appeal case.
-///
 @PrimaryKey(['caseId'])
 abstract final class ModerationCase extends Row {
-  /// Matches `ModerationCase.caseId`.
   String get caseId;
 
   /// The email of the reporter.
@@ -88,7 +86,7 @@ abstract final class ModerationActionLog extends Row {
   String? get note;
 }
 
-extension ModerationCaseRowExt on ModerationCase {
+extension ModerationCaseExt on ModerationCase {
   Map<String, dynamic> toCompactInfo() {
     return {
       'caseId': caseId,

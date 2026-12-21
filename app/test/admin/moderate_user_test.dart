@@ -335,11 +335,11 @@ void main() {
           state: true,
           reason: 'policy-violation',
         );
-        final p1 = await packageBackend.lookupPackageRow('foo');
+        final p1 = await packageBackend.lookupPackage('foo');
         expect(p1!.isDiscontinued, true);
 
         await _moderate('user@pub.dev', state: false);
-        final p2 = await packageBackend.lookupPackageRow('foo');
+        final p2 = await packageBackend.lookupPackage('foo');
         expect(p2!.isDiscontinued, true);
       },
     );
@@ -370,19 +370,19 @@ void main() {
           state: true,
           reason: 'policy-violation',
         );
-        final p1 = await packageBackend.lookupPackageRow('foo');
+        final p1 = await packageBackend.lookupPackage('foo');
         expect(p1!.publisherId, isNotEmpty);
         expect(p1.isDiscontinued, true);
 
         await _moderate('user@pub.dev', state: false);
-        final p2 = await packageBackend.lookupPackageRow('foo');
+        final p2 = await packageBackend.lookupPackage('foo');
         expect(p2!.publisherId, isNotEmpty);
         expect(p2.isDiscontinued, true);
       },
     );
 
     testWithProfile(
-      'cleanup deletes datastore entities',
+      'cleanup deletes database rows',
       fn: () async {
         // moderate and cleanup
         final origUser = await accountBackend.lookupUserByEmail(
@@ -403,7 +403,7 @@ void main() {
         expect(user!.isDeleted, true);
 
         // package has no uploader
-        final pkg = await packageBackend.lookupPackageRow('oxygen');
+        final pkg = await packageBackend.lookupPackage('oxygen');
         expect((await packageUploaders(pkg!.name)), isEmpty);
         expect(pkg.isDiscontinued, true);
 
