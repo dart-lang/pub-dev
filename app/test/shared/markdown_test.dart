@@ -14,6 +14,20 @@ void main() {
       expect(markdownToHtml(':white_check_mark:'), '<p>✅</p>\n');
     });
 
+    scopedTest('dart generics in tables are not stripped (#7559)', () {
+      final html = markdownToHtml(
+        '| Method | Sig |\n'
+        '| --- | --- |\n'
+        '| face | Future<List<FaceAnnotation>> **faceDetection** |\n',
+      );
+      expect(html, contains('FaceAnnotation'));
+      expect(html, contains('faceDetection'));
+      expect(html, contains('<strong>faceDetection</strong>'));
+      expect(html, contains('Future&lt;List&lt;FaceAnnotation&gt;&gt;'));
+      expect(html, isNot(contains('<FaceAnnotation>')));
+      expect(html, isNot(contains('<faceannotation>')));
+    });
+
     scopedTest('render link id and class', () {
       expect(
         markdownToHtml('# ABC def'),
