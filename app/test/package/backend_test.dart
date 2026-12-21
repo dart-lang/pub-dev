@@ -59,7 +59,7 @@ void main() {
       testWithProfile(
         'exists',
         fn: () async {
-          final p = (await packageBackend.lookupPackageRow('oxygen'))!;
+          final p = (await packageBackend.lookupPackage('oxygen'))!;
           expect(p, isNotNull);
           expect(p.name, 'oxygen');
           expect(p.latestVersion, isNotNull);
@@ -69,7 +69,7 @@ void main() {
       testWithProfile(
         'does not exists',
         fn: () async {
-          final p = await packageBackend.lookupPackageRow('not_yet_a_package');
+          final p = await packageBackend.lookupPackage('not_yet_a_package');
           expect(p, isNull);
         },
       );
@@ -79,7 +79,7 @@ void main() {
       testWithProfile(
         'exists',
         fn: () async {
-          final p = (await packageBackend.lookupPackageRow('oxygen'))!;
+          final p = (await packageBackend.lookupPackage('oxygen'))!;
           final pv = (await packageBackend.lookupPackageVersion(
             'oxygen',
             p.latestVersion,
@@ -383,7 +383,7 @@ void main() {
           final rows = await packageBackend.allPackages(batchSize: 1).toList();
           expect(rows.map((r) => r.name), names);
           for (final r in rows) {
-            final p = (await packageBackend.lookupPackageRow(r.name))!;
+            final p = (await packageBackend.lookupPackage(r.name))!;
             expect(r.getTags().toSet(), p.getTags().toSet());
           }
         },
@@ -526,7 +526,7 @@ void main() {
                   ),
                 ),
               );
-              final p = (await packageBackend.lookupPackageRow('oxygen'))!;
+              final p = (await packageBackend.lookupPackage('oxygen'))!;
               final emails = await accountBackend.getEmailsOfUserIds(
                 (await packageUploaders(p.name)),
               );
@@ -551,7 +551,7 @@ void main() {
             expect(rs.emailSent, isTrue);
 
             // uploaders do not change yet
-            final p = (await packageBackend.lookupPackageRow('oxygen'))!;
+            final p = (await packageBackend.lookupPackage('oxygen'))!;
             expect((await packageUploaders(p.name)), hasLength(1));
 
             expect(fakeEmailSender.sentMessages, hasLength(1));
@@ -679,7 +679,7 @@ void main() {
           );
 
           // verify before change
-          final pkg2 = (await packageBackend.lookupPackageRow('oxygen'))!;
+          final pkg2 = (await packageBackend.lookupPackage('oxygen'))!;
           expect((await packageUploaders(pkg2.name)), contains(user.userId));
 
           await withFakeAuthRequestContext(adminAtPubDevEmail, () async {
@@ -687,7 +687,7 @@ void main() {
           });
 
           // verify after change
-          final pkg3 = (await packageBackend.lookupPackageRow('oxygen'))!;
+          final pkg3 = (await packageBackend.lookupPackage('oxygen'))!;
           expect(
             (await packageUploaders(pkg3.name)),
             isNot(contains(user.userId)),
@@ -794,7 +794,7 @@ void main() {
               'oxygen',
               PkgOptions(isDiscontinued: true),
             );
-            final p = (await packageBackend.lookupPackageRow('oxygen'))!;
+            final p = (await packageBackend.lookupPackage('oxygen'))!;
             expect(p.isDiscontinued, isTrue);
             expect(p.replacedBy, isNull);
             expect(p.isUnlisted, isFalse);
@@ -924,7 +924,7 @@ void main() {
               'oxygen',
               PkgOptions(isDiscontinued: true, replacedBy: 'neon'),
             );
-            final p = (await packageBackend.lookupPackageRow('oxygen'))!;
+            final p = (await packageBackend.lookupPackage('oxygen'))!;
             expect(p.isDiscontinued, isTrue);
             expect(p.replacedBy, 'neon');
             expect(p.isUnlisted, isFalse);
@@ -933,7 +933,7 @@ void main() {
               'oxygen',
               PkgOptions(isDiscontinued: true),
             );
-            final p1 = (await packageBackend.lookupPackageRow('oxygen'))!;
+            final p1 = (await packageBackend.lookupPackage('oxygen'))!;
             expect(p1.isDiscontinued, isTrue);
             expect(p1.replacedBy, isNull);
             expect(p1.isUnlisted, isFalse);
@@ -951,7 +951,7 @@ void main() {
               'oxygen',
               PkgOptions(isDiscontinued: false),
             );
-            final p2 = (await packageBackend.lookupPackageRow('oxygen'))!;
+            final p2 = (await packageBackend.lookupPackage('oxygen'))!;
             expect(p2.isDiscontinued, isFalse);
             expect(p2.replacedBy, isNull);
             expect(p2.isUnlisted, isFalse);
@@ -967,7 +967,7 @@ void main() {
               'oxygen',
               PkgOptions(isUnlisted: true),
             );
-            final p = (await packageBackend.lookupPackageRow('oxygen'))!;
+            final p = (await packageBackend.lookupPackage('oxygen'))!;
             expect(p.isDiscontinued, isFalse);
             expect(p.replacedBy, isNull);
             expect(p.isUnlisted, isTrue);
@@ -1051,7 +1051,7 @@ void main() {
       String userId,
       bool expected,
     ) async {
-      final row = (await packageBackend.lookupPackageRow(package))!;
+      final row = (await packageBackend.lookupPackage(package))!;
       expect(
         await packageBackend.isPackageRowAdmin(row, userId),
         expected,

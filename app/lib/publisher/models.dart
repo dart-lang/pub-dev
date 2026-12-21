@@ -4,19 +4,10 @@
 
 import 'package:json_annotation/json_annotation.dart';
 
-import '../shared/datastore.dart' as db;
-
 part 'models.g.dart';
 
 /// The type of the package lists of a publisher.
 enum PublisherPackagesPageKind { listed, unlisted }
-
-/// Legacy Datastore entity, no longer written or read.
-///
-/// TODO: remove after the Datastore entities have been deleted by
-/// `backfill_new_fields`.
-@db.Kind(name: 'Publisher', idType: db.IdType.String)
-class Publisher extends db.ExpandoModel<String> {}
 
 /// Values for the role of a publisher member.
 abstract class PublisherMemberRole {
@@ -26,13 +17,6 @@ abstract class PublisherMemberRole {
   /// All the allowed values.
   static const values = <String>[admin];
 }
-
-/// Legacy Datastore entity, no longer written or read.
-///
-/// TODO: remove after the Datastore entities have been deleted by
-/// `backfill_new_fields`.
-@db.Kind(name: 'PublisherMember', idType: db.IdType.String)
-class PublisherMember extends db.ExpandoModel<String> {}
 
 @JsonSerializable()
 class PublisherPage {

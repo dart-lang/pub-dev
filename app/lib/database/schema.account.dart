@@ -56,9 +56,8 @@ abstract final class UserSession extends Row {
   String? get grantedScopes;
 }
 
-// TODO: Rename to User after migration is complete.
 @PrimaryKey(['userId'])
-abstract final class UserRow extends Row {
+abstract final class User extends Row {
   String get userId;
 
   /// The Google OAuth2 ID of the user.
@@ -113,7 +112,7 @@ abstract final class PackageLike extends Row {
   DateTime get createdAt;
 }
 
-extension UserRowExt on UserRow {
+extension UserExt on User {
   bool get isVisible => !isModerated && !isDeleted;
   bool get isNotVisible => !isVisible;
 }

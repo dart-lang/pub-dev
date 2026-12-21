@@ -32,7 +32,7 @@ SecurityAdvisoryBackend get securityAdvisoryBackend =>
 
 class SecurityAdvisoryBackend {
   /// Lists all the advisories, ordered by their id.
-  Future<List<SecurityAdvisoryRow>> listAdvisories() async {
+  Future<List<SecurityAdvisory>> listAdvisories() async {
     return await primaryDatabase.withRetry(
       (db) => db.securityAdvisories
           .orderBy((a) => [(a.advisoryId, Order.ascending)])
@@ -74,7 +74,7 @@ class SecurityAdvisoryBackend {
       skipCache: skipCache,
     );
 
-    final p = await packageBackend.lookupPackageRow(package);
+    final p = await packageBackend.lookupPackage(package);
     final latestAdvisory =
         p?.latestAdvisoryAt ?? DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -88,7 +88,7 @@ class SecurityAdvisoryBackend {
   }
 
   /// Looks up the advisory with [id].
-  Future<SecurityAdvisoryRow?> lookupById(String id) async {
+  Future<SecurityAdvisory?> lookupById(String id) async {
     return await primaryDatabase.withRetry(
       (db) => db.securityAdvisories.byKey(id).fetch(),
     );
@@ -108,7 +108,7 @@ class SecurityAdvisoryBackend {
   /// taken to resolve this. Instead both advisories will be stored and served.
   /// It's assumed that security advisory database owners take care to keep the
   /// security advisories sound, and that inconsistencies are intentional.
-  Future<SecurityAdvisoryRow?> ingestSecurityAdvisory(
+  Future<SecurityAdvisory?> ingestSecurityAdvisory(
     OSV osv,
     DateTime syncTime,
   ) async {
@@ -175,7 +175,7 @@ class SecurityAdvisoryBackend {
   ///
   /// Returns the advisory row and the names of the refreshed packages that
   /// exist and that are missing.
-  Future<(SecurityAdvisoryRow, (List<String>, List<String>))> _upsertAdvisory(
+  Future<(SecurityAdvisory, (List<String>, List<String>))> _upsertAdvisory(
     OSV osv,
     List<String> affectedPackages,
     Set<String> packagesToRefresh, {

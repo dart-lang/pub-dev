@@ -9,7 +9,7 @@ part of 'schema.dart';
 /// Extension methods for a [Database] operating on [PrimarySchema].
 extension PrimarySchemaSchema on Database<PrimarySchema> {
   static final _$tables = [
-    _$UserRow._$table,
+    _$User._$table,
     _$UserSession._$table,
     _$PackageLike._$table,
     _$AuditLogRecord._$table,
@@ -17,19 +17,19 @@ extension PrimarySchemaSchema on Database<PrimarySchema> {
     _$Consent._$table,
     _$OutgoingEmail._$table,
     _$GlobalLockState._$table,
-    _$ModerationCaseRow._$table,
+    _$ModerationCase._$table,
     _$ModerationActionLog._$table,
     _$NeatTaskStatus._$table,
-    _$PackageRow._$table,
+    _$Package._$table,
     _$PackageUploader._$table,
-    _$PackageVersionRow._$table,
-    _$PackageVersionAssetRow._$table,
+    _$PackageVersion._$table,
+    _$PackageVersionAsset._$table,
     _$PackageTombstone._$table,
     _$ReservedPackage._$table,
     _$DownloadCount._$table,
-    _$PublisherRow._$table,
-    _$PublisherMemberRow._$table,
-    _$SecurityAdvisoryRow._$table,
+    _$Publisher._$table,
+    _$PublisherMember._$table,
+    _$SecurityAdvisory._$table,
     _$SecurityAdvisoryPackage._$table,
     _$Task._$table,
     _$TaskDependency._$table,
@@ -37,8 +37,7 @@ extension PrimarySchemaSchema on Database<PrimarySchema> {
     _$TaskAbortedToken._$table,
   ];
 
-  Table<UserRow> get users =>
-      $ForGeneratedCode.declareTable(this, _$UserRow._$table);
+  Table<User> get users => $ForGeneratedCode.declareTable(this, _$User._$table);
 
   Table<UserSession> get userSessions =>
       $ForGeneratedCode.declareTable(this, _$UserSession._$table);
@@ -61,8 +60,8 @@ extension PrimarySchemaSchema on Database<PrimarySchema> {
   Table<GlobalLockState> get globalLockStates =>
       $ForGeneratedCode.declareTable(this, _$GlobalLockState._$table);
 
-  Table<ModerationCaseRow> get moderationCases =>
-      $ForGeneratedCode.declareTable(this, _$ModerationCaseRow._$table);
+  Table<ModerationCase> get moderationCases =>
+      $ForGeneratedCode.declareTable(this, _$ModerationCase._$table);
 
   Table<ModerationActionLog> get moderationActionLogs =>
       $ForGeneratedCode.declareTable(this, _$ModerationActionLog._$table);
@@ -70,17 +69,17 @@ extension PrimarySchemaSchema on Database<PrimarySchema> {
   Table<NeatTaskStatus> get neatTaskStatuses =>
       $ForGeneratedCode.declareTable(this, _$NeatTaskStatus._$table);
 
-  Table<PackageRow> get packages =>
-      $ForGeneratedCode.declareTable(this, _$PackageRow._$table);
+  Table<Package> get packages =>
+      $ForGeneratedCode.declareTable(this, _$Package._$table);
 
   Table<PackageUploader> get packageUploaders =>
       $ForGeneratedCode.declareTable(this, _$PackageUploader._$table);
 
-  Table<PackageVersionRow> get packageVersions =>
-      $ForGeneratedCode.declareTable(this, _$PackageVersionRow._$table);
+  Table<PackageVersion> get packageVersions =>
+      $ForGeneratedCode.declareTable(this, _$PackageVersion._$table);
 
-  Table<PackageVersionAssetRow> get packageVersionAssets =>
-      $ForGeneratedCode.declareTable(this, _$PackageVersionAssetRow._$table);
+  Table<PackageVersionAsset> get packageVersionAssets =>
+      $ForGeneratedCode.declareTable(this, _$PackageVersionAsset._$table);
 
   Table<PackageTombstone> get packageTombstones =>
       $ForGeneratedCode.declareTable(this, _$PackageTombstone._$table);
@@ -91,14 +90,14 @@ extension PrimarySchemaSchema on Database<PrimarySchema> {
   Table<DownloadCount> get downloadCounts =>
       $ForGeneratedCode.declareTable(this, _$DownloadCount._$table);
 
-  Table<PublisherRow> get publishers =>
-      $ForGeneratedCode.declareTable(this, _$PublisherRow._$table);
+  Table<Publisher> get publishers =>
+      $ForGeneratedCode.declareTable(this, _$Publisher._$table);
 
-  Table<PublisherMemberRow> get publisherMembers =>
-      $ForGeneratedCode.declareTable(this, _$PublisherMemberRow._$table);
+  Table<PublisherMember> get publisherMembers =>
+      $ForGeneratedCode.declareTable(this, _$PublisherMember._$table);
 
-  Table<SecurityAdvisoryRow> get securityAdvisories =>
-      $ForGeneratedCode.declareTable(this, _$SecurityAdvisoryRow._$table);
+  Table<SecurityAdvisory> get securityAdvisories =>
+      $ForGeneratedCode.declareTable(this, _$SecurityAdvisory._$table);
 
   Table<SecurityAdvisoryPackage> get securityAdvisoryPackages =>
       $ForGeneratedCode.declareTable(this, _$SecurityAdvisoryPackage._$table);
@@ -144,8 +143,8 @@ extension PrimarySchemaSchema on Database<PrimarySchema> {
 String createPrimarySchemaTables(SqlDialect dialect) => $ForGeneratedCode
     .createTableSchema(dialect: dialect, tables: PrimarySchemaSchema._$tables);
 
-final class _$UserRow extends UserRow {
-  _$UserRow._(
+final class _$User extends User {
+  _$User._(
     this.userId,
     this.oauthUserId,
     this.email,
@@ -267,10 +266,10 @@ final class _$UserRow extends UserRow {
         columns: ['email'],
       ),
     ],
-    readRow: _$UserRow._$fromDatabase,
+    readRow: _$User._$fromDatabase,
   );
 
-  static UserRow? _$fromDatabase(RowReader row) {
+  static User? _$fromDatabase(RowReader row) {
     final userId = row.readString();
     final oauthUserId = row.readString();
     final email = row.readString();
@@ -289,7 +288,7 @@ final class _$UserRow extends UserRow {
         moderatedReason == null) {
       return null;
     }
-    return _$UserRow._(
+    return _$User._(
       userId!,
       oauthUserId,
       email,
@@ -303,16 +302,16 @@ final class _$UserRow extends UserRow {
 
   @override
   String toString() =>
-      'UserRow(userId: "$userId", oauthUserId: "$oauthUserId", email: "$email", createdAt: "$createdAt", isDeleted: "$isDeleted", isModerated: "$isModerated", moderatedAt: "$moderatedAt", moderatedReason: "$moderatedReason")';
+      'User(userId: "$userId", oauthUserId: "$oauthUserId", email: "$email", createdAt: "$createdAt", isDeleted: "$isDeleted", isModerated: "$isModerated", moderatedAt: "$moderatedAt", moderatedReason: "$moderatedReason")';
 }
 
-/// Extension methods for table defined in [UserRow].
-extension TableUserRowExt on Table<UserRow> {
+/// Extension methods for table defined in [User].
+extension TableUserExt on Table<User> {
   /// Insert row into the `users` table.
   ///
   /// Returns a [InsertSingle] statement on which `.execute` must be
   /// called for the row to be inserted.
-  InsertSingle<UserRow> insert({
+  InsertSingle<User> insert({
     required Expr<String> userId,
     Expr<String?>? oauthUserId,
     Expr<String?>? email,
@@ -345,7 +344,7 @@ extension TableUserRowExt on Table<UserRow> {
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
   /// called for the row to be inserted or updated.
-  UpsertSingle<UserRow> upsert({
+  UpsertSingle<User> upsert({
     required Expr<String> userId,
     Expr<String?>? oauthUserId,
     Expr<String?>? email,
@@ -382,7 +381,7 @@ extension TableUserRowExt on Table<UserRow> {
   ///
   /// Returns a [InsertSingle] statement on which `.execute` must be
   /// called for the row to be inserted.
-  InsertSingle<UserRow> insertValue({
+  InsertSingle<User> insertValue({
     required String userId,
     String? oauthUserId,
     String? email,
@@ -415,7 +414,7 @@ extension TableUserRowExt on Table<UserRow> {
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
   /// called for the row to be inserted or updated.
-  UpsertSingle<UserRow> upsertValue({
+  UpsertSingle<User> upsertValue({
     required String userId,
     String? oauthUserId,
     String? email,
@@ -465,7 +464,7 @@ extension TableUserRowExt on Table<UserRow> {
   ///
   /// Returns a [Insert] statement on which `.execute` must be
   /// called for the rows to be inserted.
-  Insert<UserRow> insertValuesMapped<T>(
+  Insert<User> insertValuesMapped<T>(
     Iterable<T> rows, {
     required String Function(T row) userId,
     String? Function(T row)? oauthUserId,
@@ -499,18 +498,18 @@ extension TableUserRowExt on Table<UserRow> {
   /// To delete multiple rows, using `.where()` to filter which rows
   /// should be deleted. If you wish to delete all rows, use
   /// `.where((_) => toExpr(true)).delete()`.
-  DeleteSingle<UserRow> delete(String userId) =>
-      $ForGeneratedCode.deleteSingle(byKey(userId), _$UserRow._$table);
+  DeleteSingle<User> delete(String userId) =>
+      $ForGeneratedCode.deleteSingle(byKey(userId), _$User._$table);
 }
 
 /// Extension methods for building queries against the `users` table.
-extension QueryUserRowExt on Query<(Expr<UserRow>,)> {
+extension QueryUserExt on Query<(Expr<User>,)> {
   /// Lookup a single row in `users` table using the _primary key_.
   ///
   /// Returns a [QuerySingle] object, which returns at-most one row,
   /// when `.fetch()` is called.
-  QuerySingle<(Expr<UserRow>,)> byKey(String userId) =>
-      where((userRow) => userRow.userId.equalsValue(userId)).first;
+  QuerySingle<(Expr<User>,)> byKey(String userId) =>
+      where((user) => user.userId.equalsValue(userId)).first;
 
   /// Update all rows in the `users` table matching this [Query].
   ///
@@ -539,10 +538,10 @@ extension QueryUserRowExt on Query<(Expr<UserRow>,)> {
   /// > the expressions for updating the rows. You should **never** invoke
   /// > the `set` function more than once, and the result should always
   /// > be returned immediately.
-  Update<UserRow> update(
-    UpdateSet<UserRow> Function(
-      Expr<UserRow> userRow,
-      UpdateSet<UserRow> Function({
+  Update<User> update(
+    UpdateSet<User> Function(
+      Expr<User> user,
+      UpdateSet<User> Function({
         Expr<String> userId,
         Expr<String?> oauthUserId,
         Expr<String?> email,
@@ -555,11 +554,11 @@ extension QueryUserRowExt on Query<(Expr<UserRow>,)> {
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.update<UserRow>(
+  ) => $ForGeneratedCode.update<User>(
     this,
-    _$UserRow._$table,
-    (userRow) => updateBuilder(
-      userRow,
+    _$User._$table,
+    (user) => updateBuilder(
+      user,
       ({
         Expr<String>? userId,
         Expr<String?>? oauthUserId,
@@ -569,7 +568,7 @@ extension QueryUserRowExt on Query<(Expr<UserRow>,)> {
         Expr<bool>? isModerated,
         Expr<DateTime?>? moderatedAt,
         Expr<String?>? moderatedReason,
-      }) => $ForGeneratedCode.buildUpdate<UserRow>([
+      }) => $ForGeneratedCode.buildUpdate<User>([
         userId,
         oauthUserId,
         email,
@@ -586,22 +585,22 @@ extension QueryUserRowExt on Query<(Expr<UserRow>,)> {
   /// `oauthUserId` field
   ///
   /// We know that lookup by the `oauthUserId` field returns
-  /// at-most one row because the [Unique] annotation in [UserRow].
+  /// at-most one row because the [Unique] annotation in [User].
   ///
   /// Returns a [QuerySingle] object, which returns at-most one row,
   /// when `.fetch()` is called.
-  QuerySingle<(Expr<UserRow>,)> byOauthUserId(String oauthUserId) =>
-      where((userRow) => userRow.oauthUserId.equalsValue(oauthUserId)).first;
+  QuerySingle<(Expr<User>,)> byOauthUserId(String oauthUserId) =>
+      where((user) => user.oauthUserId.equalsValue(oauthUserId)).first;
 
   /// Delete all rows in the `users` table matching this [Query].
   ///
   /// Returns a [Delete] statement on which `.execute()` must be called
   /// for the rows to be deleted.
-  Delete<UserRow> delete() => $ForGeneratedCode.delete(this, _$UserRow._$table);
+  Delete<User> delete() => $ForGeneratedCode.delete(this, _$User._$table);
 }
 
 /// Extension methods for building point queries against the `users` table.
-extension QuerySingleUserRowExt on QuerySingle<(Expr<UserRow>,)> {
+extension QuerySingleUserExt on QuerySingle<(Expr<User>,)> {
   /// Update the row (if any) in the `users` table matching this
   /// [QuerySingle].
   ///
@@ -631,10 +630,10 @@ extension QuerySingleUserRowExt on QuerySingle<(Expr<UserRow>,)> {
   /// > the expressions for updating the rows. You should **never** invoke
   /// > the `set` function more than once, and the result should always
   /// > be returned immediately.
-  UpdateSingle<UserRow> update(
-    UpdateSet<UserRow> Function(
-      Expr<UserRow> userRow,
-      UpdateSet<UserRow> Function({
+  UpdateSingle<User> update(
+    UpdateSet<User> Function(
+      Expr<User> user,
+      UpdateSet<User> Function({
         Expr<String> userId,
         Expr<String?> oauthUserId,
         Expr<String?> email,
@@ -647,11 +646,11 @@ extension QuerySingleUserRowExt on QuerySingle<(Expr<UserRow>,)> {
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateSingle<UserRow>(
+  ) => $ForGeneratedCode.updateSingle<User>(
     this,
-    _$UserRow._$table,
-    (userRow) => updateBuilder(
-      userRow,
+    _$User._$table,
+    (user) => updateBuilder(
+      user,
       ({
         Expr<String>? userId,
         Expr<String?>? oauthUserId,
@@ -661,7 +660,7 @@ extension QuerySingleUserRowExt on QuerySingle<(Expr<UserRow>,)> {
         Expr<bool>? isModerated,
         Expr<DateTime?>? moderatedAt,
         Expr<String?>? moderatedReason,
-      }) => $ForGeneratedCode.buildUpdate<UserRow>([
+      }) => $ForGeneratedCode.buildUpdate<User>([
         userId,
         oauthUserId,
         email,
@@ -679,12 +678,12 @@ extension QuerySingleUserRowExt on QuerySingle<(Expr<UserRow>,)> {
   /// Returns a [DeleteSingle] statement on which `.execute()` must be called
   /// for the row to be deleted. The resulting statement will **not**
   /// fail, if there are no rows matching this query exists.
-  DeleteSingle<UserRow> delete() =>
-      $ForGeneratedCode.deleteSingle(this, _$UserRow._$table);
+  DeleteSingle<User> delete() =>
+      $ForGeneratedCode.deleteSingle(this, _$User._$table);
 }
 
 /// Extension methods for expressions on a row in the `users` table.
-extension ExpressionUserRowExt on Expr<UserRow> {
+extension ExpressionUserExt on Expr<User> {
   Expr<String> get userId =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
 
@@ -719,7 +718,7 @@ extension ExpressionUserRowExt on Expr<UserRow> {
   ///
   /// This returns a [SubQuery] of [UserSession] rows,
   /// where [UserSession.userId]
-  /// references [UserRow.userId]
+  /// references [User.userId]
   /// in this row.
   SubQuery<(Expr<UserSession>,)> get sessions => $ForGeneratedCode
       .subqueryTable(_$UserSession._$table)
@@ -730,7 +729,7 @@ extension ExpressionUserRowExt on Expr<UserRow> {
   ///
   /// This returns a [SubQuery] of [PackageLike] rows,
   /// where [PackageLike.userId]
-  /// references [UserRow.userId]
+  /// references [User.userId]
   /// in this row.
   SubQuery<(Expr<PackageLike>,)> get likedPackages => $ForGeneratedCode
       .subqueryTable(_$PackageLike._$table)
@@ -741,7 +740,7 @@ extension ExpressionUserRowExt on Expr<UserRow> {
   ///
   /// This returns a [SubQuery] of [PackageUploader] rows,
   /// where [PackageUploader.userId]
-  /// references [UserRow.userId]
+  /// references [User.userId]
   /// in this row.
   SubQuery<(Expr<PackageUploader>,)> get uploadedPackages => $ForGeneratedCode
       .subqueryTable(_$PackageUploader._$table)
@@ -750,17 +749,17 @@ extension ExpressionUserRowExt on Expr<UserRow> {
   /// Get [SubQuery] of rows from the `publisherMembers` table which
   /// reference this row.
   ///
-  /// This returns a [SubQuery] of [PublisherMemberRow] rows,
-  /// where [PublisherMemberRow.userId]
-  /// references [UserRow.userId]
+  /// This returns a [SubQuery] of [PublisherMember] rows,
+  /// where [PublisherMember.userId]
+  /// references [User.userId]
   /// in this row.
-  SubQuery<(Expr<PublisherMemberRow>,)> get publisherMemberships =>
+  SubQuery<(Expr<PublisherMember>,)> get publisherMemberships =>
       $ForGeneratedCode
-          .subqueryTable(_$PublisherMemberRow._$table)
+          .subqueryTable(_$PublisherMember._$table)
           .where((r) => r.userId.equalsUnlessNull(userId));
 }
 
-extension ExpressionNullableUserRowExt on Expr<UserRow?> {
+extension ExpressionNullableUserExt on Expr<User?> {
   Expr<String?> get userId =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
 
@@ -795,7 +794,7 @@ extension ExpressionNullableUserRowExt on Expr<UserRow?> {
   ///
   /// This returns a [SubQuery] of [UserSession] rows,
   /// where [UserSession.userId]
-  /// references [UserRow.userId]
+  /// references [User.userId]
   /// in this row, if any.
   ///
   /// If this row is `NULL` the subquery is always be empty.
@@ -808,7 +807,7 @@ extension ExpressionNullableUserRowExt on Expr<UserRow?> {
   ///
   /// This returns a [SubQuery] of [PackageLike] rows,
   /// where [PackageLike.userId]
-  /// references [UserRow.userId]
+  /// references [User.userId]
   /// in this row, if any.
   ///
   /// If this row is `NULL` the subquery is always be empty.
@@ -821,7 +820,7 @@ extension ExpressionNullableUserRowExt on Expr<UserRow?> {
   ///
   /// This returns a [SubQuery] of [PackageUploader] rows,
   /// where [PackageUploader.userId]
-  /// references [UserRow.userId]
+  /// references [User.userId]
   /// in this row, if any.
   ///
   /// If this row is `NULL` the subquery is always be empty.
@@ -832,15 +831,15 @@ extension ExpressionNullableUserRowExt on Expr<UserRow?> {
   /// Get [SubQuery] of rows from the `publisherMembers` table which
   /// reference this row.
   ///
-  /// This returns a [SubQuery] of [PublisherMemberRow] rows,
-  /// where [PublisherMemberRow.userId]
-  /// references [UserRow.userId]
+  /// This returns a [SubQuery] of [PublisherMember] rows,
+  /// where [PublisherMember.userId]
+  /// references [User.userId]
   /// in this row, if any.
   ///
   /// If this row is `NULL` the subquery is always be empty.
-  SubQuery<(Expr<PublisherMemberRow>,)> get publisherMemberships =>
+  SubQuery<(Expr<PublisherMember>,)> get publisherMemberships =>
       $ForGeneratedCode
-          .subqueryTable(_$PublisherMemberRow._$table)
+          .subqueryTable(_$PublisherMember._$table)
           .where((r) => r.userId.equalsUnlessNull(userId));
 
   /// Check if the row is not `NULL`.
@@ -860,116 +859,116 @@ extension ExpressionNullableUserRowExt on Expr<UserRow?> {
   Expr<bool> isNull() => isNotNull().not();
 }
 
-extension InnerJoinUserRowPackageLikeExt
-    on InnerJoin<(Expr<UserRow>,), (Expr<PackageLike>,)> {
+extension InnerJoinUserPackageLikeExt
+    on InnerJoin<(Expr<User>,), (Expr<PackageLike>,)> {
   /// Join using the `userRow` _foreign key_.
   ///
-  /// This will match rows where [UserRow.userId] = [PackageLike.userId].
-  Query<(Expr<UserRow>, Expr<PackageLike>)> usingUserRow() =>
+  /// This will match rows where [User.userId] = [PackageLike.userId].
+  Query<(Expr<User>, Expr<PackageLike>)> usingUserRow() =>
       on((a, b) => a.userId.equalsUnlessNull(b.userId));
 }
 
-extension LeftJoinUserRowPackageLikeExt
-    on LeftJoin<(Expr<UserRow>,), (Expr<PackageLike>,)> {
+extension LeftJoinUserPackageLikeExt
+    on LeftJoin<(Expr<User>,), (Expr<PackageLike>,)> {
   /// Join using the `userRow` _foreign key_.
   ///
-  /// This will match rows where [UserRow.userId] = [PackageLike.userId].
-  Query<(Expr<UserRow>, Expr<PackageLike?>)> usingUserRow() =>
+  /// This will match rows where [User.userId] = [PackageLike.userId].
+  Query<(Expr<User>, Expr<PackageLike?>)> usingUserRow() =>
       on((a, b) => a.userId.equalsUnlessNull(b.userId));
 }
 
-extension RightJoinUserRowPackageLikeExt
-    on RightJoin<(Expr<UserRow>,), (Expr<PackageLike>,)> {
+extension RightJoinUserPackageLikeExt
+    on RightJoin<(Expr<User>,), (Expr<PackageLike>,)> {
   /// Join using the `userRow` _foreign key_.
   ///
-  /// This will match rows where [UserRow.userId] = [PackageLike.userId].
-  Query<(Expr<UserRow?>, Expr<PackageLike>)> usingUserRow() =>
+  /// This will match rows where [User.userId] = [PackageLike.userId].
+  Query<(Expr<User?>, Expr<PackageLike>)> usingUserRow() =>
       on((a, b) => a.userId.equalsUnlessNull(b.userId));
 }
 
-extension InnerJoinUserRowPackageUploaderExt
-    on InnerJoin<(Expr<UserRow>,), (Expr<PackageUploader>,)> {
+extension InnerJoinUserPackageUploaderExt
+    on InnerJoin<(Expr<User>,), (Expr<PackageUploader>,)> {
   /// Join using the `userRow` _foreign key_.
   ///
-  /// This will match rows where [UserRow.userId] = [PackageUploader.userId].
-  Query<(Expr<UserRow>, Expr<PackageUploader>)> usingUserRow() =>
+  /// This will match rows where [User.userId] = [PackageUploader.userId].
+  Query<(Expr<User>, Expr<PackageUploader>)> usingUserRow() =>
       on((a, b) => a.userId.equalsUnlessNull(b.userId));
 }
 
-extension LeftJoinUserRowPackageUploaderExt
-    on LeftJoin<(Expr<UserRow>,), (Expr<PackageUploader>,)> {
+extension LeftJoinUserPackageUploaderExt
+    on LeftJoin<(Expr<User>,), (Expr<PackageUploader>,)> {
   /// Join using the `userRow` _foreign key_.
   ///
-  /// This will match rows where [UserRow.userId] = [PackageUploader.userId].
-  Query<(Expr<UserRow>, Expr<PackageUploader?>)> usingUserRow() =>
+  /// This will match rows where [User.userId] = [PackageUploader.userId].
+  Query<(Expr<User>, Expr<PackageUploader?>)> usingUserRow() =>
       on((a, b) => a.userId.equalsUnlessNull(b.userId));
 }
 
-extension RightJoinUserRowPackageUploaderExt
-    on RightJoin<(Expr<UserRow>,), (Expr<PackageUploader>,)> {
+extension RightJoinUserPackageUploaderExt
+    on RightJoin<(Expr<User>,), (Expr<PackageUploader>,)> {
   /// Join using the `userRow` _foreign key_.
   ///
-  /// This will match rows where [UserRow.userId] = [PackageUploader.userId].
-  Query<(Expr<UserRow?>, Expr<PackageUploader>)> usingUserRow() =>
+  /// This will match rows where [User.userId] = [PackageUploader.userId].
+  Query<(Expr<User?>, Expr<PackageUploader>)> usingUserRow() =>
       on((a, b) => a.userId.equalsUnlessNull(b.userId));
 }
 
-extension InnerJoinUserRowPublisherMemberRowExt
-    on InnerJoin<(Expr<UserRow>,), (Expr<PublisherMemberRow>,)> {
+extension InnerJoinUserPublisherMemberExt
+    on InnerJoin<(Expr<User>,), (Expr<PublisherMember>,)> {
   /// Join using the `user` _foreign key_.
   ///
-  /// This will match rows where [UserRow.userId] = [PublisherMemberRow.userId].
-  Query<(Expr<UserRow>, Expr<PublisherMemberRow>)> usingUser() =>
+  /// This will match rows where [User.userId] = [PublisherMember.userId].
+  Query<(Expr<User>, Expr<PublisherMember>)> usingUser() =>
       on((a, b) => a.userId.equalsUnlessNull(b.userId));
 }
 
-extension LeftJoinUserRowPublisherMemberRowExt
-    on LeftJoin<(Expr<UserRow>,), (Expr<PublisherMemberRow>,)> {
+extension LeftJoinUserPublisherMemberExt
+    on LeftJoin<(Expr<User>,), (Expr<PublisherMember>,)> {
   /// Join using the `user` _foreign key_.
   ///
-  /// This will match rows where [UserRow.userId] = [PublisherMemberRow.userId].
-  Query<(Expr<UserRow>, Expr<PublisherMemberRow?>)> usingUser() =>
+  /// This will match rows where [User.userId] = [PublisherMember.userId].
+  Query<(Expr<User>, Expr<PublisherMember?>)> usingUser() =>
       on((a, b) => a.userId.equalsUnlessNull(b.userId));
 }
 
-extension RightJoinUserRowPublisherMemberRowExt
-    on RightJoin<(Expr<UserRow>,), (Expr<PublisherMemberRow>,)> {
+extension RightJoinUserPublisherMemberExt
+    on RightJoin<(Expr<User>,), (Expr<PublisherMember>,)> {
   /// Join using the `user` _foreign key_.
   ///
-  /// This will match rows where [UserRow.userId] = [PublisherMemberRow.userId].
-  Query<(Expr<UserRow?>, Expr<PublisherMemberRow>)> usingUser() =>
+  /// This will match rows where [User.userId] = [PublisherMember.userId].
+  Query<(Expr<User?>, Expr<PublisherMember>)> usingUser() =>
       on((a, b) => a.userId.equalsUnlessNull(b.userId));
 }
 
-extension InnerJoinUserRowUserSessionExt
-    on InnerJoin<(Expr<UserRow>,), (Expr<UserSession>,)> {
+extension InnerJoinUserUserSessionExt
+    on InnerJoin<(Expr<User>,), (Expr<UserSession>,)> {
   /// Join using the `user` _foreign key_.
   ///
-  /// This will match rows where [UserRow.userId] = [UserSession.userId].
-  Query<(Expr<UserRow>, Expr<UserSession>)> usingUser() =>
+  /// This will match rows where [User.userId] = [UserSession.userId].
+  Query<(Expr<User>, Expr<UserSession>)> usingUser() =>
       on((a, b) => a.userId.equalsUnlessNull(b.userId));
 }
 
-extension LeftJoinUserRowUserSessionExt
-    on LeftJoin<(Expr<UserRow>,), (Expr<UserSession>,)> {
+extension LeftJoinUserUserSessionExt
+    on LeftJoin<(Expr<User>,), (Expr<UserSession>,)> {
   /// Join using the `user` _foreign key_.
   ///
-  /// This will match rows where [UserRow.userId] = [UserSession.userId].
-  Query<(Expr<UserRow>, Expr<UserSession?>)> usingUser() =>
+  /// This will match rows where [User.userId] = [UserSession.userId].
+  Query<(Expr<User>, Expr<UserSession?>)> usingUser() =>
       on((a, b) => a.userId.equalsUnlessNull(b.userId));
 }
 
-extension RightJoinUserRowUserSessionExt
-    on RightJoin<(Expr<UserRow>,), (Expr<UserSession>,)> {
+extension RightJoinUserUserSessionExt
+    on RightJoin<(Expr<User>,), (Expr<UserSession>,)> {
   /// Join using the `user` _foreign key_.
   ///
-  /// This will match rows where [UserRow.userId] = [UserSession.userId].
-  Query<(Expr<UserRow?>, Expr<UserSession>)> usingUser() =>
+  /// This will match rows where [User.userId] = [UserSession.userId].
+  Query<(Expr<User?>, Expr<UserSession>)> usingUser() =>
       on((a, b) => a.userId.equalsUnlessNull(b.userId));
 }
 
-/// `Table<UserRow>` conflict targets for use with `.onConflict`.
-enum UserRowConflict {
+/// `Table<User>` conflict targets for use with `.onConflict`.
+enum UserConflict {
   /// Conflict with an existing row that has a matching primary key.
   ///
   /// Thus, the other row has matching values for:
@@ -984,12 +983,12 @@ enum UserRowConflict {
   /// Thus, the conflicting row has matching values for these fields.
   oauthUserId(['oauth_user_id']);
 
-  const UserRowConflict(this._fields);
+  const UserConflict(this._fields);
 
   final List<String> _fields;
 }
 
-extension InsertUserRowExt on Insert<UserRow> {
+extension InsertUserExt on Insert<User> {
   /// Build an `INSERT` statement with an `ON CONFLICT` clause.
   ///
   /// The [target] argument specifies the _conflict target_ to be
@@ -999,7 +998,7 @@ extension InsertUserRowExt on Insert<UserRow> {
   /// If a row to be inserted violates the _conflict target_ constraint,
   /// then the conflict action is triggered:
   /// * `.doNothing()` to skip insertion of the new row, and,
-  /// * `.update((userRow, excluded, set) => set(...))` to
+  /// * `.update((user, excluded, set) => set(...))` to
   ///   update the conflicting row.
   ///
   /// If a row to be inserted violates a constraint other than the one
@@ -1007,18 +1006,18 @@ extension InsertUserRowExt on Insert<UserRow> {
   /// will fail.
   ///
   /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
-  InsertOnConflict<UserRow> onConflict(UserRowConflict target) =>
+  InsertOnConflict<User> onConflict(UserConflict target) =>
       $ForGeneratedCode.insertOnConflict(this, target._fields);
 }
 
-extension InsertOnConflictUserRowExt on InsertOnConflict<UserRow> {
+extension InsertOnConflictUserExt on InsertOnConflict<User> {
   /// Build an `INSERT` statement an [upsert-clause][1].
   ///
   /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
   /// constraint previously specified as _conflict target_, the existing
   /// row is updated using the expressions defined with the
   /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
-  ///   * `userRow` an [Expr] representing the existing row in
+  ///   * `user` an [Expr] representing the existing row in
   ///     the database,
   ///   * `excluded` an [Expr] representing the row to be inserted in the
   ///     database, and,
@@ -1052,11 +1051,11 @@ extension InsertOnConflictUserRowExt on InsertOnConflict<UserRow> {
   /// > be returned immediately.
   ///
   /// [1]: https://www.sqlite.org/lang_upsert.html
-  Upsert<UserRow> update(
-    UpdateSet<UserRow> Function(
-      Expr<UserRow> userRow,
-      Expr<UserRow> excluded,
-      UpdateSet<UserRow> Function({
+  Upsert<User> update(
+    UpdateSet<User> Function(
+      Expr<User> user,
+      Expr<User> excluded,
+      UpdateSet<User> Function({
         Expr<String> userId,
         Expr<String?> oauthUserId,
         Expr<String?> email,
@@ -1069,10 +1068,10 @@ extension InsertOnConflictUserRowExt on InsertOnConflict<UserRow> {
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateOnConflict<UserRow>(
+  ) => $ForGeneratedCode.updateOnConflict<User>(
     this,
-    (userRow, excluded) => updateBuilder(
-      userRow,
+    (user, excluded) => updateBuilder(
+      user,
       excluded,
       ({
         Expr<String>? userId,
@@ -1083,7 +1082,7 @@ extension InsertOnConflictUserRowExt on InsertOnConflict<UserRow> {
         Expr<bool>? isModerated,
         Expr<DateTime?>? moderatedAt,
         Expr<String?>? moderatedReason,
-      }) => $ForGeneratedCode.buildUpdate<UserRow>([
+      }) => $ForGeneratedCode.buildUpdate<User>([
         userId,
         oauthUserId,
         email,
@@ -1097,7 +1096,7 @@ extension InsertOnConflictUserRowExt on InsertOnConflict<UserRow> {
   );
 }
 
-extension InsertSingleUserRowExt on InsertSingle<UserRow> {
+extension InsertSingleUserExt on InsertSingle<User> {
   /// Build an `INSERT` statement with an `ON CONFLICT` clause.
   ///
   /// The [target] argument specifies the _conflict target_ to be
@@ -1107,7 +1106,7 @@ extension InsertSingleUserRowExt on InsertSingle<UserRow> {
   /// If a row to be inserted violates the _conflict target_ constraint,
   /// then the conflict action is triggered:
   /// * `.doNothing()` to skip insertion of the new row, and,
-  /// * `.update((userRow, excluded, set) => set(...))` to
+  /// * `.update((user, excluded, set) => set(...))` to
   ///   update the conflicting row.
   ///
   /// If a row to be inserted violates a constraint other than the one
@@ -1115,18 +1114,18 @@ extension InsertSingleUserRowExt on InsertSingle<UserRow> {
   /// will fail.
   ///
   /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
-  InsertOnConflictSingle<UserRow> onConflict(UserRowConflict target) =>
+  InsertOnConflictSingle<User> onConflict(UserConflict target) =>
       $ForGeneratedCode.insertOnConflictSingle(this, target._fields);
 }
 
-extension InsertOnConflictSingleUserRowExt on InsertOnConflictSingle<UserRow> {
+extension InsertOnConflictSingleUserExt on InsertOnConflictSingle<User> {
   /// Build an `INSERT` statement an [upsert-clause][1].
   ///
   /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
   /// constraint previously specified as _conflict target_, the existing
   /// row is updated using the expressions defined with the
   /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
-  ///   * `userRow` an [Expr] representing the existing row in
+  ///   * `user` an [Expr] representing the existing row in
   ///     the database,
   ///   * `excluded` an [Expr] representing the row to be inserted in the
   ///     database, and,
@@ -1160,11 +1159,11 @@ extension InsertOnConflictSingleUserRowExt on InsertOnConflictSingle<UserRow> {
   /// > be returned immediately.
   ///
   /// [1]: https://www.sqlite.org/lang_upsert.html
-  UpsertSingle<UserRow> update(
-    UpdateSet<UserRow> Function(
-      Expr<UserRow> userRow,
-      Expr<UserRow> excluded,
-      UpdateSet<UserRow> Function({
+  UpsertSingle<User> update(
+    UpdateSet<User> Function(
+      Expr<User> user,
+      Expr<User> excluded,
+      UpdateSet<User> Function({
         Expr<String> userId,
         Expr<String?> oauthUserId,
         Expr<String?> email,
@@ -1177,10 +1176,10 @@ extension InsertOnConflictSingleUserRowExt on InsertOnConflictSingle<UserRow> {
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateOnConflictSingle<UserRow>(
+  ) => $ForGeneratedCode.updateOnConflictSingle<User>(
     this,
-    (userRow, excluded) => updateBuilder(
-      userRow,
+    (user, excluded) => updateBuilder(
+      user,
       excluded,
       ({
         Expr<String>? userId,
@@ -1191,7 +1190,7 @@ extension InsertOnConflictSingleUserRowExt on InsertOnConflictSingle<UserRow> {
         Expr<bool>? isModerated,
         Expr<DateTime?>? moderatedAt,
         Expr<String?>? moderatedReason,
-      }) => $ForGeneratedCode.buildUpdate<UserRow>([
+      }) => $ForGeneratedCode.buildUpdate<User>([
         userId,
         oauthUserId,
         email,
@@ -1929,10 +1928,10 @@ extension ExpressionUserSessionExt on Expr<UserSession> {
   /// [userId].
   ///
   /// The gets the row from table `users` where
-  /// [UserRow.userId]
+  /// [User.userId]
   /// is equal to [userId], if any.
-  Expr<UserRow?> get user => $ForGeneratedCode
-      .subqueryTable(_$UserRow._$table)
+  Expr<User?> get user => $ForGeneratedCode
+      .subqueryTable(_$User._$table)
       .where((r) => r.userId.equalsUnlessNull(userId))
       .first;
 }
@@ -1991,12 +1990,12 @@ extension ExpressionNullableUserSessionExt on Expr<UserSession?> {
   /// [userId].
   ///
   /// The gets the row from table `users` where
-  /// [UserRow.userId]
+  /// [User.userId]
   /// is equal to [userId], if any.
   ///
   /// If this row is `NULL` the subquery is always return `NULL`.
-  Expr<UserRow?> get user => $ForGeneratedCode
-      .subqueryTable(_$UserRow._$table)
+  Expr<User?> get user => $ForGeneratedCode
+      .subqueryTable(_$User._$table)
       .where((r) => r.userId.equalsUnlessNull(userId))
       .first;
 
@@ -2017,30 +2016,30 @@ extension ExpressionNullableUserSessionExt on Expr<UserSession?> {
   Expr<bool> isNull() => isNotNull().not();
 }
 
-extension InnerJoinUserSessionUserRowExt
-    on InnerJoin<(Expr<UserSession>,), (Expr<UserRow>,)> {
+extension InnerJoinUserSessionUserExt
+    on InnerJoin<(Expr<UserSession>,), (Expr<User>,)> {
   /// Join using the `user` _foreign key_.
   ///
-  /// This will match rows where [UserSession.userId] = [UserRow.userId].
-  Query<(Expr<UserSession>, Expr<UserRow>)> usingUser() =>
+  /// This will match rows where [UserSession.userId] = [User.userId].
+  Query<(Expr<UserSession>, Expr<User>)> usingUser() =>
       on((a, b) => b.userId.equalsUnlessNull(a.userId));
 }
 
-extension LeftJoinUserSessionUserRowExt
-    on LeftJoin<(Expr<UserSession>,), (Expr<UserRow>,)> {
+extension LeftJoinUserSessionUserExt
+    on LeftJoin<(Expr<UserSession>,), (Expr<User>,)> {
   /// Join using the `user` _foreign key_.
   ///
-  /// This will match rows where [UserSession.userId] = [UserRow.userId].
-  Query<(Expr<UserSession>, Expr<UserRow?>)> usingUser() =>
+  /// This will match rows where [UserSession.userId] = [User.userId].
+  Query<(Expr<UserSession>, Expr<User?>)> usingUser() =>
       on((a, b) => b.userId.equalsUnlessNull(a.userId));
 }
 
-extension RightJoinUserSessionUserRowExt
-    on RightJoin<(Expr<UserSession>,), (Expr<UserRow>,)> {
+extension RightJoinUserSessionUserExt
+    on RightJoin<(Expr<UserSession>,), (Expr<User>,)> {
   /// Join using the `user` _foreign key_.
   ///
-  /// This will match rows where [UserSession.userId] = [UserRow.userId].
-  Query<(Expr<UserSession?>, Expr<UserRow>)> usingUser() =>
+  /// This will match rows where [UserSession.userId] = [User.userId].
+  Query<(Expr<UserSession?>, Expr<User>)> usingUser() =>
       on((a, b) => b.userId.equalsUnlessNull(a.userId));
 }
 
@@ -2649,10 +2648,10 @@ extension ExpressionPackageLikeExt on Expr<PackageLike> {
   /// [package].
   ///
   /// The gets the row from table `packages` where
-  /// [PackageRow.name]
+  /// [Package.name]
   /// is equal to [package].
-  Expr<PackageRow> get packageRow => $ForGeneratedCode
-      .subqueryTable(_$PackageRow._$table)
+  Expr<Package> get packageRow => $ForGeneratedCode
+      .subqueryTable(_$Package._$table)
       .where((r) => r.name.equalsUnlessNull(package))
       .first
       .asNotNull();
@@ -2662,10 +2661,10 @@ extension ExpressionPackageLikeExt on Expr<PackageLike> {
   /// [userId].
   ///
   /// The gets the row from table `users` where
-  /// [UserRow.userId]
+  /// [User.userId]
   /// is equal to [userId].
-  Expr<UserRow> get userRow => $ForGeneratedCode
-      .subqueryTable(_$UserRow._$table)
+  Expr<User> get userRow => $ForGeneratedCode
+      .subqueryTable(_$User._$table)
       .where((r) => r.userId.equalsUnlessNull(userId))
       .first
       .asNotNull();
@@ -2686,12 +2685,12 @@ extension ExpressionNullablePackageLikeExt on Expr<PackageLike?> {
   /// [package].
   ///
   /// The gets the row from table `packages` where
-  /// [PackageRow.name]
+  /// [Package.name]
   /// is equal to [package], if any.
   ///
   /// If this row is `NULL` the subquery is always return `NULL`.
-  Expr<PackageRow?> get packageRow => $ForGeneratedCode
-      .subqueryTable(_$PackageRow._$table)
+  Expr<Package?> get packageRow => $ForGeneratedCode
+      .subqueryTable(_$Package._$table)
       .where((r) => r.name.equalsUnlessNull(package))
       .first;
 
@@ -2700,12 +2699,12 @@ extension ExpressionNullablePackageLikeExt on Expr<PackageLike?> {
   /// [userId].
   ///
   /// The gets the row from table `users` where
-  /// [UserRow.userId]
+  /// [User.userId]
   /// is equal to [userId], if any.
   ///
   /// If this row is `NULL` the subquery is always return `NULL`.
-  Expr<UserRow?> get userRow => $ForGeneratedCode
-      .subqueryTable(_$UserRow._$table)
+  Expr<User?> get userRow => $ForGeneratedCode
+      .subqueryTable(_$User._$table)
       .where((r) => r.userId.equalsUnlessNull(userId))
       .first;
 
@@ -2726,57 +2725,57 @@ extension ExpressionNullablePackageLikeExt on Expr<PackageLike?> {
   Expr<bool> isNull() => isNotNull().not();
 }
 
-extension InnerJoinPackageLikePackageRowExt
-    on InnerJoin<(Expr<PackageLike>,), (Expr<PackageRow>,)> {
+extension InnerJoinPackageLikePackageExt
+    on InnerJoin<(Expr<PackageLike>,), (Expr<Package>,)> {
   /// Join using the `packageRow` _foreign key_.
   ///
-  /// This will match rows where [PackageLike.package] = [PackageRow.name].
-  Query<(Expr<PackageLike>, Expr<PackageRow>)> usingPackageRow() =>
+  /// This will match rows where [PackageLike.package] = [Package.name].
+  Query<(Expr<PackageLike>, Expr<Package>)> usingPackageRow() =>
       on((a, b) => b.name.equalsUnlessNull(a.package));
 }
 
-extension LeftJoinPackageLikePackageRowExt
-    on LeftJoin<(Expr<PackageLike>,), (Expr<PackageRow>,)> {
+extension LeftJoinPackageLikePackageExt
+    on LeftJoin<(Expr<PackageLike>,), (Expr<Package>,)> {
   /// Join using the `packageRow` _foreign key_.
   ///
-  /// This will match rows where [PackageLike.package] = [PackageRow.name].
-  Query<(Expr<PackageLike>, Expr<PackageRow?>)> usingPackageRow() =>
+  /// This will match rows where [PackageLike.package] = [Package.name].
+  Query<(Expr<PackageLike>, Expr<Package?>)> usingPackageRow() =>
       on((a, b) => b.name.equalsUnlessNull(a.package));
 }
 
-extension RightJoinPackageLikePackageRowExt
-    on RightJoin<(Expr<PackageLike>,), (Expr<PackageRow>,)> {
+extension RightJoinPackageLikePackageExt
+    on RightJoin<(Expr<PackageLike>,), (Expr<Package>,)> {
   /// Join using the `packageRow` _foreign key_.
   ///
-  /// This will match rows where [PackageLike.package] = [PackageRow.name].
-  Query<(Expr<PackageLike?>, Expr<PackageRow>)> usingPackageRow() =>
+  /// This will match rows where [PackageLike.package] = [Package.name].
+  Query<(Expr<PackageLike?>, Expr<Package>)> usingPackageRow() =>
       on((a, b) => b.name.equalsUnlessNull(a.package));
 }
 
-extension InnerJoinPackageLikeUserRowExt
-    on InnerJoin<(Expr<PackageLike>,), (Expr<UserRow>,)> {
+extension InnerJoinPackageLikeUserExt
+    on InnerJoin<(Expr<PackageLike>,), (Expr<User>,)> {
   /// Join using the `userRow` _foreign key_.
   ///
-  /// This will match rows where [PackageLike.userId] = [UserRow.userId].
-  Query<(Expr<PackageLike>, Expr<UserRow>)> usingUserRow() =>
+  /// This will match rows where [PackageLike.userId] = [User.userId].
+  Query<(Expr<PackageLike>, Expr<User>)> usingUserRow() =>
       on((a, b) => b.userId.equalsUnlessNull(a.userId));
 }
 
-extension LeftJoinPackageLikeUserRowExt
-    on LeftJoin<(Expr<PackageLike>,), (Expr<UserRow>,)> {
+extension LeftJoinPackageLikeUserExt
+    on LeftJoin<(Expr<PackageLike>,), (Expr<User>,)> {
   /// Join using the `userRow` _foreign key_.
   ///
-  /// This will match rows where [PackageLike.userId] = [UserRow.userId].
-  Query<(Expr<PackageLike>, Expr<UserRow?>)> usingUserRow() =>
+  /// This will match rows where [PackageLike.userId] = [User.userId].
+  Query<(Expr<PackageLike>, Expr<User?>)> usingUserRow() =>
       on((a, b) => b.userId.equalsUnlessNull(a.userId));
 }
 
-extension RightJoinPackageLikeUserRowExt
-    on RightJoin<(Expr<PackageLike>,), (Expr<UserRow>,)> {
+extension RightJoinPackageLikeUserExt
+    on RightJoin<(Expr<PackageLike>,), (Expr<User>,)> {
   /// Join using the `userRow` _foreign key_.
   ///
-  /// This will match rows where [PackageLike.userId] = [UserRow.userId].
-  Query<(Expr<PackageLike?>, Expr<UserRow>)> usingUserRow() =>
+  /// This will match rows where [PackageLike.userId] = [User.userId].
+  Query<(Expr<PackageLike?>, Expr<User>)> usingUserRow() =>
       on((a, b) => b.userId.equalsUnlessNull(a.userId));
 }
 
@@ -6993,8 +6992,8 @@ extension InsertOnConflictSingleGlobalLockStateExt
   );
 }
 
-final class _$ModerationCaseRow extends ModerationCaseRow {
-  _$ModerationCaseRow._(
+final class _$ModerationCase extends ModerationCase {
+  _$ModerationCase._(
     this.caseId,
     this.reporterEmail,
     this.openedAt,
@@ -7186,10 +7185,10 @@ final class _$ModerationCaseRow extends ModerationCaseRow {
         columns: ['appealed_case_id'],
       ),
     ],
-    readRow: _$ModerationCaseRow._$fromDatabase,
+    readRow: _$ModerationCase._$fromDatabase,
   );
 
-  static ModerationCaseRow? _$fromDatabase(RowReader row) {
+  static ModerationCase? _$fromDatabase(RowReader row) {
     final caseId = row.readString();
     final reporterEmail = row.readString();
     final openedAt = row.readDateTime();
@@ -7220,7 +7219,7 @@ final class _$ModerationCaseRow extends ModerationCaseRow {
         reason == null) {
       return null;
     }
-    return _$ModerationCaseRow._(
+    return _$ModerationCase._(
       caseId!,
       reporterEmail!,
       openedAt!,
@@ -7240,16 +7239,16 @@ final class _$ModerationCaseRow extends ModerationCaseRow {
 
   @override
   String toString() =>
-      'ModerationCaseRow(caseId: "$caseId", reporterEmail: "$reporterEmail", openedAt: "$openedAt", resolvedAt: "$resolvedAt", source: "$source", kind: "$kind", subject: "$subject", url: "$url", appealedCaseId: "$appealedCaseId", isSubjectOwner: "$isSubjectOwner", status: "$status", grounds: "$grounds", violation: "$violation", reason: "$reason")';
+      'ModerationCase(caseId: "$caseId", reporterEmail: "$reporterEmail", openedAt: "$openedAt", resolvedAt: "$resolvedAt", source: "$source", kind: "$kind", subject: "$subject", url: "$url", appealedCaseId: "$appealedCaseId", isSubjectOwner: "$isSubjectOwner", status: "$status", grounds: "$grounds", violation: "$violation", reason: "$reason")';
 }
 
-/// Extension methods for table defined in [ModerationCaseRow].
-extension TableModerationCaseRowExt on Table<ModerationCaseRow> {
+/// Extension methods for table defined in [ModerationCase].
+extension TableModerationCaseExt on Table<ModerationCase> {
   /// Insert row into the `moderationCases` table.
   ///
   /// Returns a [InsertSingle] statement on which `.execute` must be
   /// called for the row to be inserted.
-  InsertSingle<ModerationCaseRow> insert({
+  InsertSingle<ModerationCase> insert({
     required Expr<String> caseId,
     required Expr<String> reporterEmail,
     required Expr<DateTime> openedAt,
@@ -7294,7 +7293,7 @@ extension TableModerationCaseRowExt on Table<ModerationCaseRow> {
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
   /// called for the row to be inserted or updated.
-  UpsertSingle<ModerationCaseRow> upsert({
+  UpsertSingle<ModerationCase> upsert({
     required Expr<String> caseId,
     required Expr<String> reporterEmail,
     required Expr<DateTime> openedAt,
@@ -7349,7 +7348,7 @@ extension TableModerationCaseRowExt on Table<ModerationCaseRow> {
   ///
   /// Returns a [InsertSingle] statement on which `.execute` must be
   /// called for the row to be inserted.
-  InsertSingle<ModerationCaseRow> insertValue({
+  InsertSingle<ModerationCase> insertValue({
     required String caseId,
     required String reporterEmail,
     required DateTime openedAt,
@@ -7394,7 +7393,7 @@ extension TableModerationCaseRowExt on Table<ModerationCaseRow> {
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
   /// called for the row to be inserted or updated.
-  UpsertSingle<ModerationCaseRow> upsertValue({
+  UpsertSingle<ModerationCase> upsertValue({
     required String caseId,
     required String reporterEmail,
     required DateTime openedAt,
@@ -7462,7 +7461,7 @@ extension TableModerationCaseRowExt on Table<ModerationCaseRow> {
   ///
   /// Returns a [Insert] statement on which `.execute` must be
   /// called for the rows to be inserted.
-  Insert<ModerationCaseRow> insertValuesMapped<T>(
+  Insert<ModerationCase> insertValuesMapped<T>(
     Iterable<T> rows, {
     required String Function(T row) caseId,
     required String Function(T row) reporterEmail,
@@ -7508,18 +7507,18 @@ extension TableModerationCaseRowExt on Table<ModerationCaseRow> {
   /// To delete multiple rows, using `.where()` to filter which rows
   /// should be deleted. If you wish to delete all rows, use
   /// `.where((_) => toExpr(true)).delete()`.
-  DeleteSingle<ModerationCaseRow> delete(String caseId) => $ForGeneratedCode
-      .deleteSingle(byKey(caseId), _$ModerationCaseRow._$table);
+  DeleteSingle<ModerationCase> delete(String caseId) =>
+      $ForGeneratedCode.deleteSingle(byKey(caseId), _$ModerationCase._$table);
 }
 
 /// Extension methods for building queries against the `moderationCases` table.
-extension QueryModerationCaseRowExt on Query<(Expr<ModerationCaseRow>,)> {
+extension QueryModerationCaseExt on Query<(Expr<ModerationCase>,)> {
   /// Lookup a single row in `moderationCases` table using the _primary key_.
   ///
   /// Returns a [QuerySingle] object, which returns at-most one row,
   /// when `.fetch()` is called.
-  QuerySingle<(Expr<ModerationCaseRow>,)> byKey(String caseId) => where(
-    (moderationCaseRow) => moderationCaseRow.caseId.equalsValue(caseId),
+  QuerySingle<(Expr<ModerationCase>,)> byKey(String caseId) => where(
+    (moderationCase) => moderationCase.caseId.equalsValue(caseId),
   ).first;
 
   /// Update all rows in the `moderationCases` table matching this [Query].
@@ -7549,10 +7548,10 @@ extension QueryModerationCaseRowExt on Query<(Expr<ModerationCaseRow>,)> {
   /// > the expressions for updating the rows. You should **never** invoke
   /// > the `set` function more than once, and the result should always
   /// > be returned immediately.
-  Update<ModerationCaseRow> update(
-    UpdateSet<ModerationCaseRow> Function(
-      Expr<ModerationCaseRow> moderationCaseRow,
-      UpdateSet<ModerationCaseRow> Function({
+  Update<ModerationCase> update(
+    UpdateSet<ModerationCase> Function(
+      Expr<ModerationCase> moderationCase,
+      UpdateSet<ModerationCase> Function({
         Expr<String> caseId,
         Expr<String> reporterEmail,
         Expr<DateTime> openedAt,
@@ -7571,11 +7570,11 @@ extension QueryModerationCaseRowExt on Query<(Expr<ModerationCaseRow>,)> {
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.update<ModerationCaseRow>(
+  ) => $ForGeneratedCode.update<ModerationCase>(
     this,
-    _$ModerationCaseRow._$table,
-    (moderationCaseRow) => updateBuilder(
-      moderationCaseRow,
+    _$ModerationCase._$table,
+    (moderationCase) => updateBuilder(
+      moderationCase,
       ({
         Expr<String>? caseId,
         Expr<String>? reporterEmail,
@@ -7591,7 +7590,7 @@ extension QueryModerationCaseRowExt on Query<(Expr<ModerationCaseRow>,)> {
         Expr<String?>? grounds,
         Expr<String?>? violation,
         Expr<String?>? reason,
-      }) => $ForGeneratedCode.buildUpdate<ModerationCaseRow>([
+      }) => $ForGeneratedCode.buildUpdate<ModerationCase>([
         caseId,
         reporterEmail,
         openedAt,
@@ -7614,13 +7613,12 @@ extension QueryModerationCaseRowExt on Query<(Expr<ModerationCaseRow>,)> {
   ///
   /// Returns a [Delete] statement on which `.execute()` must be called
   /// for the rows to be deleted.
-  Delete<ModerationCaseRow> delete() =>
-      $ForGeneratedCode.delete(this, _$ModerationCaseRow._$table);
+  Delete<ModerationCase> delete() =>
+      $ForGeneratedCode.delete(this, _$ModerationCase._$table);
 }
 
 /// Extension methods for building point queries against the `moderationCases` table.
-extension QuerySingleModerationCaseRowExt
-    on QuerySingle<(Expr<ModerationCaseRow>,)> {
+extension QuerySingleModerationCaseExt on QuerySingle<(Expr<ModerationCase>,)> {
   /// Update the row (if any) in the `moderationCases` table matching this
   /// [QuerySingle].
   ///
@@ -7650,10 +7648,10 @@ extension QuerySingleModerationCaseRowExt
   /// > the expressions for updating the rows. You should **never** invoke
   /// > the `set` function more than once, and the result should always
   /// > be returned immediately.
-  UpdateSingle<ModerationCaseRow> update(
-    UpdateSet<ModerationCaseRow> Function(
-      Expr<ModerationCaseRow> moderationCaseRow,
-      UpdateSet<ModerationCaseRow> Function({
+  UpdateSingle<ModerationCase> update(
+    UpdateSet<ModerationCase> Function(
+      Expr<ModerationCase> moderationCase,
+      UpdateSet<ModerationCase> Function({
         Expr<String> caseId,
         Expr<String> reporterEmail,
         Expr<DateTime> openedAt,
@@ -7672,11 +7670,11 @@ extension QuerySingleModerationCaseRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateSingle<ModerationCaseRow>(
+  ) => $ForGeneratedCode.updateSingle<ModerationCase>(
     this,
-    _$ModerationCaseRow._$table,
-    (moderationCaseRow) => updateBuilder(
-      moderationCaseRow,
+    _$ModerationCase._$table,
+    (moderationCase) => updateBuilder(
+      moderationCase,
       ({
         Expr<String>? caseId,
         Expr<String>? reporterEmail,
@@ -7692,7 +7690,7 @@ extension QuerySingleModerationCaseRowExt
         Expr<String?>? grounds,
         Expr<String?>? violation,
         Expr<String?>? reason,
-      }) => $ForGeneratedCode.buildUpdate<ModerationCaseRow>([
+      }) => $ForGeneratedCode.buildUpdate<ModerationCase>([
         caseId,
         reporterEmail,
         openedAt,
@@ -7716,13 +7714,12 @@ extension QuerySingleModerationCaseRowExt
   /// Returns a [DeleteSingle] statement on which `.execute()` must be called
   /// for the row to be deleted. The resulting statement will **not**
   /// fail, if there are no rows matching this query exists.
-  DeleteSingle<ModerationCaseRow> delete() =>
-      $ForGeneratedCode.deleteSingle(this, _$ModerationCaseRow._$table);
+  DeleteSingle<ModerationCase> delete() =>
+      $ForGeneratedCode.deleteSingle(this, _$ModerationCase._$table);
 }
 
 /// Extension methods for expressions on a row in the `moderationCases` table.
-extension ExpressionModerationCaseRowExt on Expr<ModerationCaseRow> {
-  /// Matches `ModerationCase.caseId`.
+extension ExpressionModerationCaseExt on Expr<ModerationCase> {
   Expr<String> get caseId =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
 
@@ -7786,15 +7783,14 @@ extension ExpressionModerationCaseRowExt on Expr<ModerationCaseRow> {
   ///
   /// This returns a [SubQuery] of [ModerationActionLog] rows,
   /// where [ModerationActionLog.caseId]
-  /// references [ModerationCaseRow.caseId]
+  /// references [ModerationCase.caseId]
   /// in this row.
   SubQuery<(Expr<ModerationActionLog>,)> get actionLogs => $ForGeneratedCode
       .subqueryTable(_$ModerationActionLog._$table)
       .where((r) => r.caseId.equalsUnlessNull(caseId));
 }
 
-extension ExpressionNullableModerationCaseRowExt on Expr<ModerationCaseRow?> {
-  /// Matches `ModerationCase.caseId`.
+extension ExpressionNullableModerationCaseExt on Expr<ModerationCase?> {
   Expr<String?> get caseId =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
 
@@ -7858,7 +7854,7 @@ extension ExpressionNullableModerationCaseRowExt on Expr<ModerationCaseRow?> {
   ///
   /// This returns a [SubQuery] of [ModerationActionLog] rows,
   /// where [ModerationActionLog.caseId]
-  /// references [ModerationCaseRow.caseId]
+  /// references [ModerationCase.caseId]
   /// in this row, if any.
   ///
   /// If this row is `NULL` the subquery is always be empty.
@@ -7883,47 +7879,47 @@ extension ExpressionNullableModerationCaseRowExt on Expr<ModerationCaseRow?> {
   Expr<bool> isNull() => isNotNull().not();
 }
 
-extension InnerJoinModerationCaseRowModerationActionLogExt
-    on InnerJoin<(Expr<ModerationCaseRow>,), (Expr<ModerationActionLog>,)> {
+extension InnerJoinModerationCaseModerationActionLogExt
+    on InnerJoin<(Expr<ModerationCase>,), (Expr<ModerationActionLog>,)> {
   /// Join using the `parent` _foreign key_.
   ///
-  /// This will match rows where [ModerationCaseRow.caseId] = [ModerationActionLog.caseId].
-  Query<(Expr<ModerationCaseRow>, Expr<ModerationActionLog>)> usingParent() =>
+  /// This will match rows where [ModerationCase.caseId] = [ModerationActionLog.caseId].
+  Query<(Expr<ModerationCase>, Expr<ModerationActionLog>)> usingParent() =>
       on((a, b) => a.caseId.equalsUnlessNull(b.caseId));
 }
 
-extension LeftJoinModerationCaseRowModerationActionLogExt
-    on LeftJoin<(Expr<ModerationCaseRow>,), (Expr<ModerationActionLog>,)> {
+extension LeftJoinModerationCaseModerationActionLogExt
+    on LeftJoin<(Expr<ModerationCase>,), (Expr<ModerationActionLog>,)> {
   /// Join using the `parent` _foreign key_.
   ///
-  /// This will match rows where [ModerationCaseRow.caseId] = [ModerationActionLog.caseId].
-  Query<(Expr<ModerationCaseRow>, Expr<ModerationActionLog?>)> usingParent() =>
+  /// This will match rows where [ModerationCase.caseId] = [ModerationActionLog.caseId].
+  Query<(Expr<ModerationCase>, Expr<ModerationActionLog?>)> usingParent() =>
       on((a, b) => a.caseId.equalsUnlessNull(b.caseId));
 }
 
-extension RightJoinModerationCaseRowModerationActionLogExt
-    on RightJoin<(Expr<ModerationCaseRow>,), (Expr<ModerationActionLog>,)> {
+extension RightJoinModerationCaseModerationActionLogExt
+    on RightJoin<(Expr<ModerationCase>,), (Expr<ModerationActionLog>,)> {
   /// Join using the `parent` _foreign key_.
   ///
-  /// This will match rows where [ModerationCaseRow.caseId] = [ModerationActionLog.caseId].
-  Query<(Expr<ModerationCaseRow?>, Expr<ModerationActionLog>)> usingParent() =>
+  /// This will match rows where [ModerationCase.caseId] = [ModerationActionLog.caseId].
+  Query<(Expr<ModerationCase?>, Expr<ModerationActionLog>)> usingParent() =>
       on((a, b) => a.caseId.equalsUnlessNull(b.caseId));
 }
 
-/// `Table<ModerationCaseRow>` conflict targets for use with `.onConflict`.
-enum ModerationCaseRowConflict {
+/// `Table<ModerationCase>` conflict targets for use with `.onConflict`.
+enum ModerationCaseConflict {
   /// Conflict with an existing row that has a matching primary key.
   ///
   /// Thus, the other row has matching values for:
   /// `caseId`.
   primaryKey(['case_id']);
 
-  const ModerationCaseRowConflict(this._fields);
+  const ModerationCaseConflict(this._fields);
 
   final List<String> _fields;
 }
 
-extension InsertModerationCaseRowExt on Insert<ModerationCaseRow> {
+extension InsertModerationCaseExt on Insert<ModerationCase> {
   /// Build an `INSERT` statement with an `ON CONFLICT` clause.
   ///
   /// The [target] argument specifies the _conflict target_ to be
@@ -7933,7 +7929,7 @@ extension InsertModerationCaseRowExt on Insert<ModerationCaseRow> {
   /// If a row to be inserted violates the _conflict target_ constraint,
   /// then the conflict action is triggered:
   /// * `.doNothing()` to skip insertion of the new row, and,
-  /// * `.update((moderationCaseRow, excluded, set) => set(...))` to
+  /// * `.update((moderationCase, excluded, set) => set(...))` to
   ///   update the conflicting row.
   ///
   /// If a row to be inserted violates a constraint other than the one
@@ -7941,20 +7937,19 @@ extension InsertModerationCaseRowExt on Insert<ModerationCaseRow> {
   /// will fail.
   ///
   /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
-  InsertOnConflict<ModerationCaseRow> onConflict(
-    ModerationCaseRowConflict target,
-  ) => $ForGeneratedCode.insertOnConflict(this, target._fields);
+  InsertOnConflict<ModerationCase> onConflict(ModerationCaseConflict target) =>
+      $ForGeneratedCode.insertOnConflict(this, target._fields);
 }
 
-extension InsertOnConflictModerationCaseRowExt
-    on InsertOnConflict<ModerationCaseRow> {
+extension InsertOnConflictModerationCaseExt
+    on InsertOnConflict<ModerationCase> {
   /// Build an `INSERT` statement an [upsert-clause][1].
   ///
   /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
   /// constraint previously specified as _conflict target_, the existing
   /// row is updated using the expressions defined with the
   /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
-  ///   * `moderationCaseRow` an [Expr] representing the existing row in
+  ///   * `moderationCase` an [Expr] representing the existing row in
   ///     the database,
   ///   * `excluded` an [Expr] representing the row to be inserted in the
   ///     database, and,
@@ -7988,11 +7983,11 @@ extension InsertOnConflictModerationCaseRowExt
   /// > be returned immediately.
   ///
   /// [1]: https://www.sqlite.org/lang_upsert.html
-  Upsert<ModerationCaseRow> update(
-    UpdateSet<ModerationCaseRow> Function(
-      Expr<ModerationCaseRow> moderationCaseRow,
-      Expr<ModerationCaseRow> excluded,
-      UpdateSet<ModerationCaseRow> Function({
+  Upsert<ModerationCase> update(
+    UpdateSet<ModerationCase> Function(
+      Expr<ModerationCase> moderationCase,
+      Expr<ModerationCase> excluded,
+      UpdateSet<ModerationCase> Function({
         Expr<String> caseId,
         Expr<String> reporterEmail,
         Expr<DateTime> openedAt,
@@ -8011,10 +8006,10 @@ extension InsertOnConflictModerationCaseRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateOnConflict<ModerationCaseRow>(
+  ) => $ForGeneratedCode.updateOnConflict<ModerationCase>(
     this,
-    (moderationCaseRow, excluded) => updateBuilder(
-      moderationCaseRow,
+    (moderationCase, excluded) => updateBuilder(
+      moderationCase,
       excluded,
       ({
         Expr<String>? caseId,
@@ -8031,7 +8026,7 @@ extension InsertOnConflictModerationCaseRowExt
         Expr<String?>? grounds,
         Expr<String?>? violation,
         Expr<String?>? reason,
-      }) => $ForGeneratedCode.buildUpdate<ModerationCaseRow>([
+      }) => $ForGeneratedCode.buildUpdate<ModerationCase>([
         caseId,
         reporterEmail,
         openedAt,
@@ -8051,7 +8046,7 @@ extension InsertOnConflictModerationCaseRowExt
   );
 }
 
-extension InsertSingleModerationCaseRowExt on InsertSingle<ModerationCaseRow> {
+extension InsertSingleModerationCaseExt on InsertSingle<ModerationCase> {
   /// Build an `INSERT` statement with an `ON CONFLICT` clause.
   ///
   /// The [target] argument specifies the _conflict target_ to be
@@ -8061,7 +8056,7 @@ extension InsertSingleModerationCaseRowExt on InsertSingle<ModerationCaseRow> {
   /// If a row to be inserted violates the _conflict target_ constraint,
   /// then the conflict action is triggered:
   /// * `.doNothing()` to skip insertion of the new row, and,
-  /// * `.update((moderationCaseRow, excluded, set) => set(...))` to
+  /// * `.update((moderationCase, excluded, set) => set(...))` to
   ///   update the conflicting row.
   ///
   /// If a row to be inserted violates a constraint other than the one
@@ -8069,20 +8064,20 @@ extension InsertSingleModerationCaseRowExt on InsertSingle<ModerationCaseRow> {
   /// will fail.
   ///
   /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
-  InsertOnConflictSingle<ModerationCaseRow> onConflict(
-    ModerationCaseRowConflict target,
+  InsertOnConflictSingle<ModerationCase> onConflict(
+    ModerationCaseConflict target,
   ) => $ForGeneratedCode.insertOnConflictSingle(this, target._fields);
 }
 
-extension InsertOnConflictSingleModerationCaseRowExt
-    on InsertOnConflictSingle<ModerationCaseRow> {
+extension InsertOnConflictSingleModerationCaseExt
+    on InsertOnConflictSingle<ModerationCase> {
   /// Build an `INSERT` statement an [upsert-clause][1].
   ///
   /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
   /// constraint previously specified as _conflict target_, the existing
   /// row is updated using the expressions defined with the
   /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
-  ///   * `moderationCaseRow` an [Expr] representing the existing row in
+  ///   * `moderationCase` an [Expr] representing the existing row in
   ///     the database,
   ///   * `excluded` an [Expr] representing the row to be inserted in the
   ///     database, and,
@@ -8116,11 +8111,11 @@ extension InsertOnConflictSingleModerationCaseRowExt
   /// > be returned immediately.
   ///
   /// [1]: https://www.sqlite.org/lang_upsert.html
-  UpsertSingle<ModerationCaseRow> update(
-    UpdateSet<ModerationCaseRow> Function(
-      Expr<ModerationCaseRow> moderationCaseRow,
-      Expr<ModerationCaseRow> excluded,
-      UpdateSet<ModerationCaseRow> Function({
+  UpsertSingle<ModerationCase> update(
+    UpdateSet<ModerationCase> Function(
+      Expr<ModerationCase> moderationCase,
+      Expr<ModerationCase> excluded,
+      UpdateSet<ModerationCase> Function({
         Expr<String> caseId,
         Expr<String> reporterEmail,
         Expr<DateTime> openedAt,
@@ -8139,10 +8134,10 @@ extension InsertOnConflictSingleModerationCaseRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateOnConflictSingle<ModerationCaseRow>(
+  ) => $ForGeneratedCode.updateOnConflictSingle<ModerationCase>(
     this,
-    (moderationCaseRow, excluded) => updateBuilder(
-      moderationCaseRow,
+    (moderationCase, excluded) => updateBuilder(
+      moderationCase,
       excluded,
       ({
         Expr<String>? caseId,
@@ -8159,7 +8154,7 @@ extension InsertOnConflictSingleModerationCaseRowExt
         Expr<String?>? grounds,
         Expr<String?>? violation,
         Expr<String?>? reason,
-      }) => $ForGeneratedCode.buildUpdate<ModerationCaseRow>([
+      }) => $ForGeneratedCode.buildUpdate<ModerationCase>([
         caseId,
         reporterEmail,
         openedAt,
@@ -8662,10 +8657,10 @@ extension ExpressionModerationActionLogExt on Expr<ModerationActionLog> {
   /// [caseId].
   ///
   /// The gets the row from table `moderationCases` where
-  /// [ModerationCaseRow.caseId]
+  /// [ModerationCase.caseId]
   /// is equal to [caseId].
-  Expr<ModerationCaseRow> get parent => $ForGeneratedCode
-      .subqueryTable(_$ModerationCaseRow._$table)
+  Expr<ModerationCase> get parent => $ForGeneratedCode
+      .subqueryTable(_$ModerationCase._$table)
       .where((r) => r.caseId.equalsUnlessNull(caseId))
       .first
       .asNotNull();
@@ -8701,12 +8696,12 @@ extension ExpressionNullableModerationActionLogExt
   /// [caseId].
   ///
   /// The gets the row from table `moderationCases` where
-  /// [ModerationCaseRow.caseId]
+  /// [ModerationCase.caseId]
   /// is equal to [caseId], if any.
   ///
   /// If this row is `NULL` the subquery is always return `NULL`.
-  Expr<ModerationCaseRow?> get parent => $ForGeneratedCode
-      .subqueryTable(_$ModerationCaseRow._$table)
+  Expr<ModerationCase?> get parent => $ForGeneratedCode
+      .subqueryTable(_$ModerationCase._$table)
       .where((r) => r.caseId.equalsUnlessNull(caseId))
       .first;
 
@@ -8727,30 +8722,30 @@ extension ExpressionNullableModerationActionLogExt
   Expr<bool> isNull() => isNotNull().not();
 }
 
-extension InnerJoinModerationActionLogModerationCaseRowExt
-    on InnerJoin<(Expr<ModerationActionLog>,), (Expr<ModerationCaseRow>,)> {
+extension InnerJoinModerationActionLogModerationCaseExt
+    on InnerJoin<(Expr<ModerationActionLog>,), (Expr<ModerationCase>,)> {
   /// Join using the `parent` _foreign key_.
   ///
-  /// This will match rows where [ModerationActionLog.caseId] = [ModerationCaseRow.caseId].
-  Query<(Expr<ModerationActionLog>, Expr<ModerationCaseRow>)> usingParent() =>
+  /// This will match rows where [ModerationActionLog.caseId] = [ModerationCase.caseId].
+  Query<(Expr<ModerationActionLog>, Expr<ModerationCase>)> usingParent() =>
       on((a, b) => b.caseId.equalsUnlessNull(a.caseId));
 }
 
-extension LeftJoinModerationActionLogModerationCaseRowExt
-    on LeftJoin<(Expr<ModerationActionLog>,), (Expr<ModerationCaseRow>,)> {
+extension LeftJoinModerationActionLogModerationCaseExt
+    on LeftJoin<(Expr<ModerationActionLog>,), (Expr<ModerationCase>,)> {
   /// Join using the `parent` _foreign key_.
   ///
-  /// This will match rows where [ModerationActionLog.caseId] = [ModerationCaseRow.caseId].
-  Query<(Expr<ModerationActionLog>, Expr<ModerationCaseRow?>)> usingParent() =>
+  /// This will match rows where [ModerationActionLog.caseId] = [ModerationCase.caseId].
+  Query<(Expr<ModerationActionLog>, Expr<ModerationCase?>)> usingParent() =>
       on((a, b) => b.caseId.equalsUnlessNull(a.caseId));
 }
 
-extension RightJoinModerationActionLogModerationCaseRowExt
-    on RightJoin<(Expr<ModerationActionLog>,), (Expr<ModerationCaseRow>,)> {
+extension RightJoinModerationActionLogModerationCaseExt
+    on RightJoin<(Expr<ModerationActionLog>,), (Expr<ModerationCase>,)> {
   /// Join using the `parent` _foreign key_.
   ///
-  /// This will match rows where [ModerationActionLog.caseId] = [ModerationCaseRow.caseId].
-  Query<(Expr<ModerationActionLog?>, Expr<ModerationCaseRow>)> usingParent() =>
+  /// This will match rows where [ModerationActionLog.caseId] = [ModerationCase.caseId].
+  Query<(Expr<ModerationActionLog?>, Expr<ModerationCase>)> usingParent() =>
       on((a, b) => b.caseId.equalsUnlessNull(a.caseId));
 }
 
@@ -9671,8 +9666,8 @@ extension InsertOnConflictSingleNeatTaskStatusExt
   );
 }
 
-final class _$PackageRow extends PackageRow {
-  _$PackageRow._(
+final class _$Package extends Package {
+  _$Package._(
     this.name,
     this.createdAt,
     this.updatedAt,
@@ -10003,10 +9998,10 @@ final class _$PackageRow extends PackageRow {
         columns: ['publisher_id'],
       ),
     ],
-    readRow: _$PackageRow._$fromDatabase,
+    readRow: _$Package._$fromDatabase,
   );
 
-  static PackageRow? _$fromDatabase(RowReader row) {
+  static Package? _$fromDatabase(RowReader row) {
     final name = row.readString();
     final createdAt = row.readDateTime();
     final updatedAt = row.readDateTime();
@@ -10057,7 +10052,7 @@ final class _$PackageRow extends PackageRow {
         latestAdvisoryAt == null) {
       return null;
     }
-    return _$PackageRow._(
+    return _$Package._(
       name!,
       createdAt!,
       updatedAt!,
@@ -10087,16 +10082,16 @@ final class _$PackageRow extends PackageRow {
 
   @override
   String toString() =>
-      'PackageRow(name: "$name", createdAt: "$createdAt", updatedAt: "$updatedAt", lastVersionPublishedAt: "$lastVersionPublishedAt", latestVersion: "$latestVersion", latestPublishedAt: "$latestPublishedAt", latestPrereleaseVersion: "$latestPrereleaseVersion", latestPrereleasePublishedAt: "$latestPrereleasePublishedAt", latestPreviewVersion: "$latestPreviewVersion", latestPreviewPublishedAt: "$latestPreviewPublishedAt", publisherId: "$publisherId", versionsCount: "$versionsCount", likesCount: "$likesCount", isDiscontinued: "$isDiscontinued", replacedBy: "$replacedBy", isUnlisted: "$isUnlisted", isModerated: "$isModerated", moderatedAt: "$moderatedAt", isAdminDeleted: "$isAdminDeleted", adminDeletedAt: "$adminDeletedAt", assignedTagsJson: "$assignedTagsJson", deletedVersionsJson: "$deletedVersionsJson", publishingConfigJson: "$publishingConfigJson", latestAdvisoryAt: "$latestAdvisoryAt")';
+      'Package(name: "$name", createdAt: "$createdAt", updatedAt: "$updatedAt", lastVersionPublishedAt: "$lastVersionPublishedAt", latestVersion: "$latestVersion", latestPublishedAt: "$latestPublishedAt", latestPrereleaseVersion: "$latestPrereleaseVersion", latestPrereleasePublishedAt: "$latestPrereleasePublishedAt", latestPreviewVersion: "$latestPreviewVersion", latestPreviewPublishedAt: "$latestPreviewPublishedAt", publisherId: "$publisherId", versionsCount: "$versionsCount", likesCount: "$likesCount", isDiscontinued: "$isDiscontinued", replacedBy: "$replacedBy", isUnlisted: "$isUnlisted", isModerated: "$isModerated", moderatedAt: "$moderatedAt", isAdminDeleted: "$isAdminDeleted", adminDeletedAt: "$adminDeletedAt", assignedTagsJson: "$assignedTagsJson", deletedVersionsJson: "$deletedVersionsJson", publishingConfigJson: "$publishingConfigJson", latestAdvisoryAt: "$latestAdvisoryAt")';
 }
 
-/// Extension methods for table defined in [PackageRow].
-extension TablePackageRowExt on Table<PackageRow> {
+/// Extension methods for table defined in [Package].
+extension TablePackageExt on Table<Package> {
   /// Insert row into the `packages` table.
   ///
   /// Returns a [InsertSingle] statement on which `.execute` must be
   /// called for the row to be inserted.
-  InsertSingle<PackageRow> insert({
+  InsertSingle<Package> insert({
     required Expr<String> name,
     required Expr<DateTime> createdAt,
     required Expr<DateTime> updatedAt,
@@ -10161,7 +10156,7 @@ extension TablePackageRowExt on Table<PackageRow> {
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
   /// called for the row to be inserted or updated.
-  UpsertSingle<PackageRow> upsert({
+  UpsertSingle<Package> upsert({
     required Expr<String> name,
     required Expr<DateTime> createdAt,
     required Expr<DateTime> updatedAt,
@@ -10246,7 +10241,7 @@ extension TablePackageRowExt on Table<PackageRow> {
   ///
   /// Returns a [InsertSingle] statement on which `.execute` must be
   /// called for the row to be inserted.
-  InsertSingle<PackageRow> insertValue({
+  InsertSingle<Package> insertValue({
     required String name,
     required DateTime createdAt,
     required DateTime updatedAt,
@@ -10311,7 +10306,7 @@ extension TablePackageRowExt on Table<PackageRow> {
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
   /// called for the row to be inserted or updated.
-  UpsertSingle<PackageRow> upsertValue({
+  UpsertSingle<Package> upsertValue({
     required String name,
     required DateTime createdAt,
     required DateTime updatedAt,
@@ -10409,7 +10404,7 @@ extension TablePackageRowExt on Table<PackageRow> {
   ///
   /// Returns a [Insert] statement on which `.execute` must be
   /// called for the rows to be inserted.
-  Insert<PackageRow> insertValuesMapped<T>(
+  Insert<Package> insertValuesMapped<T>(
     Iterable<T> rows, {
     required String Function(T row) name,
     required DateTime Function(T row) createdAt,
@@ -10475,18 +10470,18 @@ extension TablePackageRowExt on Table<PackageRow> {
   /// To delete multiple rows, using `.where()` to filter which rows
   /// should be deleted. If you wish to delete all rows, use
   /// `.where((_) => toExpr(true)).delete()`.
-  DeleteSingle<PackageRow> delete(String name) =>
-      $ForGeneratedCode.deleteSingle(byKey(name), _$PackageRow._$table);
+  DeleteSingle<Package> delete(String name) =>
+      $ForGeneratedCode.deleteSingle(byKey(name), _$Package._$table);
 }
 
 /// Extension methods for building queries against the `packages` table.
-extension QueryPackageRowExt on Query<(Expr<PackageRow>,)> {
+extension QueryPackageExt on Query<(Expr<Package>,)> {
   /// Lookup a single row in `packages` table using the _primary key_.
   ///
   /// Returns a [QuerySingle] object, which returns at-most one row,
   /// when `.fetch()` is called.
-  QuerySingle<(Expr<PackageRow>,)> byKey(String name) =>
-      where((packageRow) => packageRow.name.equalsValue(name)).first;
+  QuerySingle<(Expr<Package>,)> byKey(String name) =>
+      where((package) => package.name.equalsValue(name)).first;
 
   /// Update all rows in the `packages` table matching this [Query].
   ///
@@ -10515,10 +10510,10 @@ extension QueryPackageRowExt on Query<(Expr<PackageRow>,)> {
   /// > the expressions for updating the rows. You should **never** invoke
   /// > the `set` function more than once, and the result should always
   /// > be returned immediately.
-  Update<PackageRow> update(
-    UpdateSet<PackageRow> Function(
-      Expr<PackageRow> packageRow,
-      UpdateSet<PackageRow> Function({
+  Update<Package> update(
+    UpdateSet<Package> Function(
+      Expr<Package> package,
+      UpdateSet<Package> Function({
         Expr<String> name,
         Expr<DateTime> createdAt,
         Expr<DateTime> updatedAt,
@@ -10547,11 +10542,11 @@ extension QueryPackageRowExt on Query<(Expr<PackageRow>,)> {
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.update<PackageRow>(
+  ) => $ForGeneratedCode.update<Package>(
     this,
-    _$PackageRow._$table,
-    (packageRow) => updateBuilder(
-      packageRow,
+    _$Package._$table,
+    (package) => updateBuilder(
+      package,
       ({
         Expr<String>? name,
         Expr<DateTime>? createdAt,
@@ -10577,7 +10572,7 @@ extension QueryPackageRowExt on Query<(Expr<PackageRow>,)> {
         Expr<JsonValue>? deletedVersionsJson,
         Expr<JsonValue?>? publishingConfigJson,
         Expr<DateTime?>? latestAdvisoryAt,
-      }) => $ForGeneratedCode.buildUpdate<PackageRow>([
+      }) => $ForGeneratedCode.buildUpdate<Package>([
         name,
         createdAt,
         updatedAt,
@@ -10610,12 +10605,11 @@ extension QueryPackageRowExt on Query<(Expr<PackageRow>,)> {
   ///
   /// Returns a [Delete] statement on which `.execute()` must be called
   /// for the rows to be deleted.
-  Delete<PackageRow> delete() =>
-      $ForGeneratedCode.delete(this, _$PackageRow._$table);
+  Delete<Package> delete() => $ForGeneratedCode.delete(this, _$Package._$table);
 }
 
 /// Extension methods for building point queries against the `packages` table.
-extension QuerySinglePackageRowExt on QuerySingle<(Expr<PackageRow>,)> {
+extension QuerySinglePackageExt on QuerySingle<(Expr<Package>,)> {
   /// Update the row (if any) in the `packages` table matching this
   /// [QuerySingle].
   ///
@@ -10645,10 +10639,10 @@ extension QuerySinglePackageRowExt on QuerySingle<(Expr<PackageRow>,)> {
   /// > the expressions for updating the rows. You should **never** invoke
   /// > the `set` function more than once, and the result should always
   /// > be returned immediately.
-  UpdateSingle<PackageRow> update(
-    UpdateSet<PackageRow> Function(
-      Expr<PackageRow> packageRow,
-      UpdateSet<PackageRow> Function({
+  UpdateSingle<Package> update(
+    UpdateSet<Package> Function(
+      Expr<Package> package,
+      UpdateSet<Package> Function({
         Expr<String> name,
         Expr<DateTime> createdAt,
         Expr<DateTime> updatedAt,
@@ -10677,11 +10671,11 @@ extension QuerySinglePackageRowExt on QuerySingle<(Expr<PackageRow>,)> {
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateSingle<PackageRow>(
+  ) => $ForGeneratedCode.updateSingle<Package>(
     this,
-    _$PackageRow._$table,
-    (packageRow) => updateBuilder(
-      packageRow,
+    _$Package._$table,
+    (package) => updateBuilder(
+      package,
       ({
         Expr<String>? name,
         Expr<DateTime>? createdAt,
@@ -10707,7 +10701,7 @@ extension QuerySinglePackageRowExt on QuerySingle<(Expr<PackageRow>,)> {
         Expr<JsonValue>? deletedVersionsJson,
         Expr<JsonValue?>? publishingConfigJson,
         Expr<DateTime?>? latestAdvisoryAt,
-      }) => $ForGeneratedCode.buildUpdate<PackageRow>([
+      }) => $ForGeneratedCode.buildUpdate<Package>([
         name,
         createdAt,
         updatedAt,
@@ -10741,12 +10735,12 @@ extension QuerySinglePackageRowExt on QuerySingle<(Expr<PackageRow>,)> {
   /// Returns a [DeleteSingle] statement on which `.execute()` must be called
   /// for the row to be deleted. The resulting statement will **not**
   /// fail, if there are no rows matching this query exists.
-  DeleteSingle<PackageRow> delete() =>
-      $ForGeneratedCode.deleteSingle(this, _$PackageRow._$table);
+  DeleteSingle<Package> delete() =>
+      $ForGeneratedCode.deleteSingle(this, _$Package._$table);
 }
 
 /// Extension methods for expressions on a row in the `packages` table.
-extension ExpressionPackageRowExt on Expr<PackageRow> {
+extension ExpressionPackageExt on Expr<Package> {
   Expr<String> get name =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
 
@@ -10836,7 +10830,7 @@ extension ExpressionPackageRowExt on Expr<PackageRow> {
   ///
   /// This returns a [SubQuery] of [PackageLike] rows,
   /// where [PackageLike.package]
-  /// references [PackageRow.name]
+  /// references [Package.name]
   /// in this row.
   SubQuery<(Expr<PackageLike>,)> get likes => $ForGeneratedCode
       .subqueryTable(_$PackageLike._$table)
@@ -10847,7 +10841,7 @@ extension ExpressionPackageRowExt on Expr<PackageRow> {
   ///
   /// This returns a [SubQuery] of [PackageUploader] rows,
   /// where [PackageUploader.package]
-  /// references [PackageRow.name]
+  /// references [Package.name]
   /// in this row.
   SubQuery<(Expr<PackageUploader>,)> get uploaders => $ForGeneratedCode
       .subqueryTable(_$PackageUploader._$table)
@@ -10856,12 +10850,12 @@ extension ExpressionPackageRowExt on Expr<PackageRow> {
   /// Get [SubQuery] of rows from the `packageVersions` table which
   /// reference this row.
   ///
-  /// This returns a [SubQuery] of [PackageVersionRow] rows,
-  /// where [PackageVersionRow.package]
-  /// references [PackageRow.name]
+  /// This returns a [SubQuery] of [PackageVersion] rows,
+  /// where [PackageVersion.package]
+  /// references [Package.name]
   /// in this row.
-  SubQuery<(Expr<PackageVersionRow>,)> get versions => $ForGeneratedCode
-      .subqueryTable(_$PackageVersionRow._$table)
+  SubQuery<(Expr<PackageVersion>,)> get versions => $ForGeneratedCode
+      .subqueryTable(_$PackageVersion._$table)
       .where((r) => r.package.equalsUnlessNull(name));
 
   /// Do a subquery lookup of the row from table
@@ -10869,15 +10863,15 @@ extension ExpressionPackageRowExt on Expr<PackageRow> {
   /// [publisherId].
   ///
   /// The gets the row from table `publishers` where
-  /// [PublisherRow.publisherId]
+  /// [Publisher.publisherId]
   /// is equal to [publisherId], if any.
-  Expr<PublisherRow?> get publisher => $ForGeneratedCode
-      .subqueryTable(_$PublisherRow._$table)
+  Expr<Publisher?> get publisher => $ForGeneratedCode
+      .subqueryTable(_$Publisher._$table)
       .where((r) => r.publisherId.equalsUnlessNull(publisherId))
       .first;
 }
 
-extension ExpressionNullablePackageRowExt on Expr<PackageRow?> {
+extension ExpressionNullablePackageExt on Expr<Package?> {
   Expr<String?> get name =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
 
@@ -10967,7 +10961,7 @@ extension ExpressionNullablePackageRowExt on Expr<PackageRow?> {
   ///
   /// This returns a [SubQuery] of [PackageLike] rows,
   /// where [PackageLike.package]
-  /// references [PackageRow.name]
+  /// references [Package.name]
   /// in this row, if any.
   ///
   /// If this row is `NULL` the subquery is always be empty.
@@ -10980,7 +10974,7 @@ extension ExpressionNullablePackageRowExt on Expr<PackageRow?> {
   ///
   /// This returns a [SubQuery] of [PackageUploader] rows,
   /// where [PackageUploader.package]
-  /// references [PackageRow.name]
+  /// references [Package.name]
   /// in this row, if any.
   ///
   /// If this row is `NULL` the subquery is always be empty.
@@ -10991,14 +10985,14 @@ extension ExpressionNullablePackageRowExt on Expr<PackageRow?> {
   /// Get [SubQuery] of rows from the `packageVersions` table which
   /// reference this row.
   ///
-  /// This returns a [SubQuery] of [PackageVersionRow] rows,
-  /// where [PackageVersionRow.package]
-  /// references [PackageRow.name]
+  /// This returns a [SubQuery] of [PackageVersion] rows,
+  /// where [PackageVersion.package]
+  /// references [Package.name]
   /// in this row, if any.
   ///
   /// If this row is `NULL` the subquery is always be empty.
-  SubQuery<(Expr<PackageVersionRow>,)> get versions => $ForGeneratedCode
-      .subqueryTable(_$PackageVersionRow._$table)
+  SubQuery<(Expr<PackageVersion>,)> get versions => $ForGeneratedCode
+      .subqueryTable(_$PackageVersion._$table)
       .where((r) => r.package.equalsUnlessNull(name));
 
   /// Do a subquery lookup of the row from table
@@ -11006,12 +11000,12 @@ extension ExpressionNullablePackageRowExt on Expr<PackageRow?> {
   /// [publisherId].
   ///
   /// The gets the row from table `publishers` where
-  /// [PublisherRow.publisherId]
+  /// [Publisher.publisherId]
   /// is equal to [publisherId], if any.
   ///
   /// If this row is `NULL` the subquery is always return `NULL`.
-  Expr<PublisherRow?> get publisher => $ForGeneratedCode
-      .subqueryTable(_$PublisherRow._$table)
+  Expr<Publisher?> get publisher => $ForGeneratedCode
+      .subqueryTable(_$Publisher._$table)
       .where((r) => r.publisherId.equalsUnlessNull(publisherId))
       .first;
 
@@ -11032,128 +11026,128 @@ extension ExpressionNullablePackageRowExt on Expr<PackageRow?> {
   Expr<bool> isNull() => isNotNull().not();
 }
 
-extension InnerJoinPackageRowPackageLikeExt
-    on InnerJoin<(Expr<PackageRow>,), (Expr<PackageLike>,)> {
+extension InnerJoinPackagePackageLikeExt
+    on InnerJoin<(Expr<Package>,), (Expr<PackageLike>,)> {
   /// Join using the `packageRow` _foreign key_.
   ///
-  /// This will match rows where [PackageRow.name] = [PackageLike.package].
-  Query<(Expr<PackageRow>, Expr<PackageLike>)> usingPackageRow() =>
+  /// This will match rows where [Package.name] = [PackageLike.package].
+  Query<(Expr<Package>, Expr<PackageLike>)> usingPackageRow() =>
       on((a, b) => a.name.equalsUnlessNull(b.package));
 }
 
-extension LeftJoinPackageRowPackageLikeExt
-    on LeftJoin<(Expr<PackageRow>,), (Expr<PackageLike>,)> {
+extension LeftJoinPackagePackageLikeExt
+    on LeftJoin<(Expr<Package>,), (Expr<PackageLike>,)> {
   /// Join using the `packageRow` _foreign key_.
   ///
-  /// This will match rows where [PackageRow.name] = [PackageLike.package].
-  Query<(Expr<PackageRow>, Expr<PackageLike?>)> usingPackageRow() =>
+  /// This will match rows where [Package.name] = [PackageLike.package].
+  Query<(Expr<Package>, Expr<PackageLike?>)> usingPackageRow() =>
       on((a, b) => a.name.equalsUnlessNull(b.package));
 }
 
-extension RightJoinPackageRowPackageLikeExt
-    on RightJoin<(Expr<PackageRow>,), (Expr<PackageLike>,)> {
+extension RightJoinPackagePackageLikeExt
+    on RightJoin<(Expr<Package>,), (Expr<PackageLike>,)> {
   /// Join using the `packageRow` _foreign key_.
   ///
-  /// This will match rows where [PackageRow.name] = [PackageLike.package].
-  Query<(Expr<PackageRow?>, Expr<PackageLike>)> usingPackageRow() =>
+  /// This will match rows where [Package.name] = [PackageLike.package].
+  Query<(Expr<Package?>, Expr<PackageLike>)> usingPackageRow() =>
       on((a, b) => a.name.equalsUnlessNull(b.package));
 }
 
-extension InnerJoinPackageRowPackageUploaderExt
-    on InnerJoin<(Expr<PackageRow>,), (Expr<PackageUploader>,)> {
+extension InnerJoinPackagePackageUploaderExt
+    on InnerJoin<(Expr<Package>,), (Expr<PackageUploader>,)> {
   /// Join using the `packageRow` _foreign key_.
   ///
-  /// This will match rows where [PackageRow.name] = [PackageUploader.package].
-  Query<(Expr<PackageRow>, Expr<PackageUploader>)> usingPackageRow() =>
+  /// This will match rows where [Package.name] = [PackageUploader.package].
+  Query<(Expr<Package>, Expr<PackageUploader>)> usingPackageRow() =>
       on((a, b) => a.name.equalsUnlessNull(b.package));
 }
 
-extension LeftJoinPackageRowPackageUploaderExt
-    on LeftJoin<(Expr<PackageRow>,), (Expr<PackageUploader>,)> {
+extension LeftJoinPackagePackageUploaderExt
+    on LeftJoin<(Expr<Package>,), (Expr<PackageUploader>,)> {
   /// Join using the `packageRow` _foreign key_.
   ///
-  /// This will match rows where [PackageRow.name] = [PackageUploader.package].
-  Query<(Expr<PackageRow>, Expr<PackageUploader?>)> usingPackageRow() =>
+  /// This will match rows where [Package.name] = [PackageUploader.package].
+  Query<(Expr<Package>, Expr<PackageUploader?>)> usingPackageRow() =>
       on((a, b) => a.name.equalsUnlessNull(b.package));
 }
 
-extension RightJoinPackageRowPackageUploaderExt
-    on RightJoin<(Expr<PackageRow>,), (Expr<PackageUploader>,)> {
+extension RightJoinPackagePackageUploaderExt
+    on RightJoin<(Expr<Package>,), (Expr<PackageUploader>,)> {
   /// Join using the `packageRow` _foreign key_.
   ///
-  /// This will match rows where [PackageRow.name] = [PackageUploader.package].
-  Query<(Expr<PackageRow?>, Expr<PackageUploader>)> usingPackageRow() =>
+  /// This will match rows where [Package.name] = [PackageUploader.package].
+  Query<(Expr<Package?>, Expr<PackageUploader>)> usingPackageRow() =>
       on((a, b) => a.name.equalsUnlessNull(b.package));
 }
 
-extension InnerJoinPackageRowPackageVersionRowExt
-    on InnerJoin<(Expr<PackageRow>,), (Expr<PackageVersionRow>,)> {
+extension InnerJoinPackagePackageVersionExt
+    on InnerJoin<(Expr<Package>,), (Expr<PackageVersion>,)> {
   /// Join using the `packageRow` _foreign key_.
   ///
-  /// This will match rows where [PackageRow.name] = [PackageVersionRow.package].
-  Query<(Expr<PackageRow>, Expr<PackageVersionRow>)> usingPackageRow() =>
+  /// This will match rows where [Package.name] = [PackageVersion.package].
+  Query<(Expr<Package>, Expr<PackageVersion>)> usingPackageRow() =>
       on((a, b) => a.name.equalsUnlessNull(b.package));
 }
 
-extension LeftJoinPackageRowPackageVersionRowExt
-    on LeftJoin<(Expr<PackageRow>,), (Expr<PackageVersionRow>,)> {
+extension LeftJoinPackagePackageVersionExt
+    on LeftJoin<(Expr<Package>,), (Expr<PackageVersion>,)> {
   /// Join using the `packageRow` _foreign key_.
   ///
-  /// This will match rows where [PackageRow.name] = [PackageVersionRow.package].
-  Query<(Expr<PackageRow>, Expr<PackageVersionRow?>)> usingPackageRow() =>
+  /// This will match rows where [Package.name] = [PackageVersion.package].
+  Query<(Expr<Package>, Expr<PackageVersion?>)> usingPackageRow() =>
       on((a, b) => a.name.equalsUnlessNull(b.package));
 }
 
-extension RightJoinPackageRowPackageVersionRowExt
-    on RightJoin<(Expr<PackageRow>,), (Expr<PackageVersionRow>,)> {
+extension RightJoinPackagePackageVersionExt
+    on RightJoin<(Expr<Package>,), (Expr<PackageVersion>,)> {
   /// Join using the `packageRow` _foreign key_.
   ///
-  /// This will match rows where [PackageRow.name] = [PackageVersionRow.package].
-  Query<(Expr<PackageRow?>, Expr<PackageVersionRow>)> usingPackageRow() =>
+  /// This will match rows where [Package.name] = [PackageVersion.package].
+  Query<(Expr<Package?>, Expr<PackageVersion>)> usingPackageRow() =>
       on((a, b) => a.name.equalsUnlessNull(b.package));
 }
 
-extension InnerJoinPackageRowPublisherRowExt
-    on InnerJoin<(Expr<PackageRow>,), (Expr<PublisherRow>,)> {
+extension InnerJoinPackagePublisherExt
+    on InnerJoin<(Expr<Package>,), (Expr<Publisher>,)> {
   /// Join using the `publisher` _foreign key_.
   ///
-  /// This will match rows where [PackageRow.publisherId] = [PublisherRow.publisherId].
-  Query<(Expr<PackageRow>, Expr<PublisherRow>)> usingPublisher() =>
+  /// This will match rows where [Package.publisherId] = [Publisher.publisherId].
+  Query<(Expr<Package>, Expr<Publisher>)> usingPublisher() =>
       on((a, b) => b.publisherId.equalsUnlessNull(a.publisherId));
 }
 
-extension LeftJoinPackageRowPublisherRowExt
-    on LeftJoin<(Expr<PackageRow>,), (Expr<PublisherRow>,)> {
+extension LeftJoinPackagePublisherExt
+    on LeftJoin<(Expr<Package>,), (Expr<Publisher>,)> {
   /// Join using the `publisher` _foreign key_.
   ///
-  /// This will match rows where [PackageRow.publisherId] = [PublisherRow.publisherId].
-  Query<(Expr<PackageRow>, Expr<PublisherRow?>)> usingPublisher() =>
+  /// This will match rows where [Package.publisherId] = [Publisher.publisherId].
+  Query<(Expr<Package>, Expr<Publisher?>)> usingPublisher() =>
       on((a, b) => b.publisherId.equalsUnlessNull(a.publisherId));
 }
 
-extension RightJoinPackageRowPublisherRowExt
-    on RightJoin<(Expr<PackageRow>,), (Expr<PublisherRow>,)> {
+extension RightJoinPackagePublisherExt
+    on RightJoin<(Expr<Package>,), (Expr<Publisher>,)> {
   /// Join using the `publisher` _foreign key_.
   ///
-  /// This will match rows where [PackageRow.publisherId] = [PublisherRow.publisherId].
-  Query<(Expr<PackageRow?>, Expr<PublisherRow>)> usingPublisher() =>
+  /// This will match rows where [Package.publisherId] = [Publisher.publisherId].
+  Query<(Expr<Package?>, Expr<Publisher>)> usingPublisher() =>
       on((a, b) => b.publisherId.equalsUnlessNull(a.publisherId));
 }
 
-/// `Table<PackageRow>` conflict targets for use with `.onConflict`.
-enum PackageRowConflict {
+/// `Table<Package>` conflict targets for use with `.onConflict`.
+enum PackageConflict {
   /// Conflict with an existing row that has a matching primary key.
   ///
   /// Thus, the other row has matching values for:
   /// `name`.
   primaryKey(['name']);
 
-  const PackageRowConflict(this._fields);
+  const PackageConflict(this._fields);
 
   final List<String> _fields;
 }
 
-extension InsertPackageRowExt on Insert<PackageRow> {
+extension InsertPackageExt on Insert<Package> {
   /// Build an `INSERT` statement with an `ON CONFLICT` clause.
   ///
   /// The [target] argument specifies the _conflict target_ to be
@@ -11163,7 +11157,7 @@ extension InsertPackageRowExt on Insert<PackageRow> {
   /// If a row to be inserted violates the _conflict target_ constraint,
   /// then the conflict action is triggered:
   /// * `.doNothing()` to skip insertion of the new row, and,
-  /// * `.update((packageRow, excluded, set) => set(...))` to
+  /// * `.update((package, excluded, set) => set(...))` to
   ///   update the conflicting row.
   ///
   /// If a row to be inserted violates a constraint other than the one
@@ -11171,18 +11165,18 @@ extension InsertPackageRowExt on Insert<PackageRow> {
   /// will fail.
   ///
   /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
-  InsertOnConflict<PackageRow> onConflict(PackageRowConflict target) =>
+  InsertOnConflict<Package> onConflict(PackageConflict target) =>
       $ForGeneratedCode.insertOnConflict(this, target._fields);
 }
 
-extension InsertOnConflictPackageRowExt on InsertOnConflict<PackageRow> {
+extension InsertOnConflictPackageExt on InsertOnConflict<Package> {
   /// Build an `INSERT` statement an [upsert-clause][1].
   ///
   /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
   /// constraint previously specified as _conflict target_, the existing
   /// row is updated using the expressions defined with the
   /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
-  ///   * `packageRow` an [Expr] representing the existing row in
+  ///   * `package` an [Expr] representing the existing row in
   ///     the database,
   ///   * `excluded` an [Expr] representing the row to be inserted in the
   ///     database, and,
@@ -11216,11 +11210,11 @@ extension InsertOnConflictPackageRowExt on InsertOnConflict<PackageRow> {
   /// > be returned immediately.
   ///
   /// [1]: https://www.sqlite.org/lang_upsert.html
-  Upsert<PackageRow> update(
-    UpdateSet<PackageRow> Function(
-      Expr<PackageRow> packageRow,
-      Expr<PackageRow> excluded,
-      UpdateSet<PackageRow> Function({
+  Upsert<Package> update(
+    UpdateSet<Package> Function(
+      Expr<Package> package,
+      Expr<Package> excluded,
+      UpdateSet<Package> Function({
         Expr<String> name,
         Expr<DateTime> createdAt,
         Expr<DateTime> updatedAt,
@@ -11249,10 +11243,10 @@ extension InsertOnConflictPackageRowExt on InsertOnConflict<PackageRow> {
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateOnConflict<PackageRow>(
+  ) => $ForGeneratedCode.updateOnConflict<Package>(
     this,
-    (packageRow, excluded) => updateBuilder(
-      packageRow,
+    (package, excluded) => updateBuilder(
+      package,
       excluded,
       ({
         Expr<String>? name,
@@ -11279,7 +11273,7 @@ extension InsertOnConflictPackageRowExt on InsertOnConflict<PackageRow> {
         Expr<JsonValue>? deletedVersionsJson,
         Expr<JsonValue?>? publishingConfigJson,
         Expr<DateTime?>? latestAdvisoryAt,
-      }) => $ForGeneratedCode.buildUpdate<PackageRow>([
+      }) => $ForGeneratedCode.buildUpdate<Package>([
         name,
         createdAt,
         updatedAt,
@@ -11309,7 +11303,7 @@ extension InsertOnConflictPackageRowExt on InsertOnConflict<PackageRow> {
   );
 }
 
-extension InsertSinglePackageRowExt on InsertSingle<PackageRow> {
+extension InsertSinglePackageExt on InsertSingle<Package> {
   /// Build an `INSERT` statement with an `ON CONFLICT` clause.
   ///
   /// The [target] argument specifies the _conflict target_ to be
@@ -11319,7 +11313,7 @@ extension InsertSinglePackageRowExt on InsertSingle<PackageRow> {
   /// If a row to be inserted violates the _conflict target_ constraint,
   /// then the conflict action is triggered:
   /// * `.doNothing()` to skip insertion of the new row, and,
-  /// * `.update((packageRow, excluded, set) => set(...))` to
+  /// * `.update((package, excluded, set) => set(...))` to
   ///   update the conflicting row.
   ///
   /// If a row to be inserted violates a constraint other than the one
@@ -11327,19 +11321,18 @@ extension InsertSinglePackageRowExt on InsertSingle<PackageRow> {
   /// will fail.
   ///
   /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
-  InsertOnConflictSingle<PackageRow> onConflict(PackageRowConflict target) =>
+  InsertOnConflictSingle<Package> onConflict(PackageConflict target) =>
       $ForGeneratedCode.insertOnConflictSingle(this, target._fields);
 }
 
-extension InsertOnConflictSinglePackageRowExt
-    on InsertOnConflictSingle<PackageRow> {
+extension InsertOnConflictSinglePackageExt on InsertOnConflictSingle<Package> {
   /// Build an `INSERT` statement an [upsert-clause][1].
   ///
   /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
   /// constraint previously specified as _conflict target_, the existing
   /// row is updated using the expressions defined with the
   /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
-  ///   * `packageRow` an [Expr] representing the existing row in
+  ///   * `package` an [Expr] representing the existing row in
   ///     the database,
   ///   * `excluded` an [Expr] representing the row to be inserted in the
   ///     database, and,
@@ -11373,11 +11366,11 @@ extension InsertOnConflictSinglePackageRowExt
   /// > be returned immediately.
   ///
   /// [1]: https://www.sqlite.org/lang_upsert.html
-  UpsertSingle<PackageRow> update(
-    UpdateSet<PackageRow> Function(
-      Expr<PackageRow> packageRow,
-      Expr<PackageRow> excluded,
-      UpdateSet<PackageRow> Function({
+  UpsertSingle<Package> update(
+    UpdateSet<Package> Function(
+      Expr<Package> package,
+      Expr<Package> excluded,
+      UpdateSet<Package> Function({
         Expr<String> name,
         Expr<DateTime> createdAt,
         Expr<DateTime> updatedAt,
@@ -11406,10 +11399,10 @@ extension InsertOnConflictSinglePackageRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateOnConflictSingle<PackageRow>(
+  ) => $ForGeneratedCode.updateOnConflictSingle<Package>(
     this,
-    (packageRow, excluded) => updateBuilder(
-      packageRow,
+    (package, excluded) => updateBuilder(
+      package,
       excluded,
       ({
         Expr<String>? name,
@@ -11436,7 +11429,7 @@ extension InsertOnConflictSinglePackageRowExt
         Expr<JsonValue>? deletedVersionsJson,
         Expr<JsonValue?>? publishingConfigJson,
         Expr<DateTime?>? latestAdvisoryAt,
-      }) => $ForGeneratedCode.buildUpdate<PackageRow>([
+      }) => $ForGeneratedCode.buildUpdate<Package>([
         name,
         createdAt,
         updatedAt,
@@ -11782,10 +11775,10 @@ extension ExpressionPackageUploaderExt on Expr<PackageUploader> {
   /// [package].
   ///
   /// The gets the row from table `packages` where
-  /// [PackageRow.name]
+  /// [Package.name]
   /// is equal to [package].
-  Expr<PackageRow> get packageRow => $ForGeneratedCode
-      .subqueryTable(_$PackageRow._$table)
+  Expr<Package> get packageRow => $ForGeneratedCode
+      .subqueryTable(_$Package._$table)
       .where((r) => r.name.equalsUnlessNull(package))
       .first
       .asNotNull();
@@ -11795,10 +11788,10 @@ extension ExpressionPackageUploaderExt on Expr<PackageUploader> {
   /// [userId].
   ///
   /// The gets the row from table `users` where
-  /// [UserRow.userId]
+  /// [User.userId]
   /// is equal to [userId].
-  Expr<UserRow> get userRow => $ForGeneratedCode
-      .subqueryTable(_$UserRow._$table)
+  Expr<User> get userRow => $ForGeneratedCode
+      .subqueryTable(_$User._$table)
       .where((r) => r.userId.equalsUnlessNull(userId))
       .first
       .asNotNull();
@@ -11816,12 +11809,12 @@ extension ExpressionNullablePackageUploaderExt on Expr<PackageUploader?> {
   /// [package].
   ///
   /// The gets the row from table `packages` where
-  /// [PackageRow.name]
+  /// [Package.name]
   /// is equal to [package], if any.
   ///
   /// If this row is `NULL` the subquery is always return `NULL`.
-  Expr<PackageRow?> get packageRow => $ForGeneratedCode
-      .subqueryTable(_$PackageRow._$table)
+  Expr<Package?> get packageRow => $ForGeneratedCode
+      .subqueryTable(_$Package._$table)
       .where((r) => r.name.equalsUnlessNull(package))
       .first;
 
@@ -11830,12 +11823,12 @@ extension ExpressionNullablePackageUploaderExt on Expr<PackageUploader?> {
   /// [userId].
   ///
   /// The gets the row from table `users` where
-  /// [UserRow.userId]
+  /// [User.userId]
   /// is equal to [userId], if any.
   ///
   /// If this row is `NULL` the subquery is always return `NULL`.
-  Expr<UserRow?> get userRow => $ForGeneratedCode
-      .subqueryTable(_$UserRow._$table)
+  Expr<User?> get userRow => $ForGeneratedCode
+      .subqueryTable(_$User._$table)
       .where((r) => r.userId.equalsUnlessNull(userId))
       .first;
 
@@ -11856,57 +11849,57 @@ extension ExpressionNullablePackageUploaderExt on Expr<PackageUploader?> {
   Expr<bool> isNull() => isNotNull().not();
 }
 
-extension InnerJoinPackageUploaderPackageRowExt
-    on InnerJoin<(Expr<PackageUploader>,), (Expr<PackageRow>,)> {
+extension InnerJoinPackageUploaderPackageExt
+    on InnerJoin<(Expr<PackageUploader>,), (Expr<Package>,)> {
   /// Join using the `packageRow` _foreign key_.
   ///
-  /// This will match rows where [PackageUploader.package] = [PackageRow.name].
-  Query<(Expr<PackageUploader>, Expr<PackageRow>)> usingPackageRow() =>
+  /// This will match rows where [PackageUploader.package] = [Package.name].
+  Query<(Expr<PackageUploader>, Expr<Package>)> usingPackageRow() =>
       on((a, b) => b.name.equalsUnlessNull(a.package));
 }
 
-extension LeftJoinPackageUploaderPackageRowExt
-    on LeftJoin<(Expr<PackageUploader>,), (Expr<PackageRow>,)> {
+extension LeftJoinPackageUploaderPackageExt
+    on LeftJoin<(Expr<PackageUploader>,), (Expr<Package>,)> {
   /// Join using the `packageRow` _foreign key_.
   ///
-  /// This will match rows where [PackageUploader.package] = [PackageRow.name].
-  Query<(Expr<PackageUploader>, Expr<PackageRow?>)> usingPackageRow() =>
+  /// This will match rows where [PackageUploader.package] = [Package.name].
+  Query<(Expr<PackageUploader>, Expr<Package?>)> usingPackageRow() =>
       on((a, b) => b.name.equalsUnlessNull(a.package));
 }
 
-extension RightJoinPackageUploaderPackageRowExt
-    on RightJoin<(Expr<PackageUploader>,), (Expr<PackageRow>,)> {
+extension RightJoinPackageUploaderPackageExt
+    on RightJoin<(Expr<PackageUploader>,), (Expr<Package>,)> {
   /// Join using the `packageRow` _foreign key_.
   ///
-  /// This will match rows where [PackageUploader.package] = [PackageRow.name].
-  Query<(Expr<PackageUploader?>, Expr<PackageRow>)> usingPackageRow() =>
+  /// This will match rows where [PackageUploader.package] = [Package.name].
+  Query<(Expr<PackageUploader?>, Expr<Package>)> usingPackageRow() =>
       on((a, b) => b.name.equalsUnlessNull(a.package));
 }
 
-extension InnerJoinPackageUploaderUserRowExt
-    on InnerJoin<(Expr<PackageUploader>,), (Expr<UserRow>,)> {
+extension InnerJoinPackageUploaderUserExt
+    on InnerJoin<(Expr<PackageUploader>,), (Expr<User>,)> {
   /// Join using the `userRow` _foreign key_.
   ///
-  /// This will match rows where [PackageUploader.userId] = [UserRow.userId].
-  Query<(Expr<PackageUploader>, Expr<UserRow>)> usingUserRow() =>
+  /// This will match rows where [PackageUploader.userId] = [User.userId].
+  Query<(Expr<PackageUploader>, Expr<User>)> usingUserRow() =>
       on((a, b) => b.userId.equalsUnlessNull(a.userId));
 }
 
-extension LeftJoinPackageUploaderUserRowExt
-    on LeftJoin<(Expr<PackageUploader>,), (Expr<UserRow>,)> {
+extension LeftJoinPackageUploaderUserExt
+    on LeftJoin<(Expr<PackageUploader>,), (Expr<User>,)> {
   /// Join using the `userRow` _foreign key_.
   ///
-  /// This will match rows where [PackageUploader.userId] = [UserRow.userId].
-  Query<(Expr<PackageUploader>, Expr<UserRow?>)> usingUserRow() =>
+  /// This will match rows where [PackageUploader.userId] = [User.userId].
+  Query<(Expr<PackageUploader>, Expr<User?>)> usingUserRow() =>
       on((a, b) => b.userId.equalsUnlessNull(a.userId));
 }
 
-extension RightJoinPackageUploaderUserRowExt
-    on RightJoin<(Expr<PackageUploader>,), (Expr<UserRow>,)> {
+extension RightJoinPackageUploaderUserExt
+    on RightJoin<(Expr<PackageUploader>,), (Expr<User>,)> {
   /// Join using the `userRow` _foreign key_.
   ///
-  /// This will match rows where [PackageUploader.userId] = [UserRow.userId].
-  Query<(Expr<PackageUploader?>, Expr<UserRow>)> usingUserRow() =>
+  /// This will match rows where [PackageUploader.userId] = [User.userId].
+  Query<(Expr<PackageUploader?>, Expr<User>)> usingUserRow() =>
       on((a, b) => b.userId.equalsUnlessNull(a.userId));
 }
 
@@ -12097,8 +12090,8 @@ extension InsertOnConflictSinglePackageUploaderExt
   );
 }
 
-final class _$PackageVersionRow extends PackageVersionRow {
-  _$PackageVersionRow._(
+final class _$PackageVersion extends PackageVersion {
+  _$PackageVersion._(
     this.package,
     this.version,
     this.createdAt,
@@ -12294,10 +12287,10 @@ final class _$PackageVersionRow extends PackageVersionRow {
         columns: ['created_at'],
       ),
     ],
-    readRow: _$PackageVersionRow._$fromDatabase,
+    readRow: _$PackageVersion._$fromDatabase,
   );
 
-  static PackageVersionRow? _$fromDatabase(RowReader row) {
+  static PackageVersion? _$fromDatabase(RowReader row) {
     final package = row.readString();
     final version = row.readString();
     final createdAt = row.readDateTime();
@@ -12328,7 +12321,7 @@ final class _$PackageVersionRow extends PackageVersionRow {
         adminDeletedAt == null) {
       return null;
     }
-    return _$PackageVersionRow._(
+    return _$PackageVersion._(
       package!,
       version!,
       createdAt!,
@@ -12348,16 +12341,16 @@ final class _$PackageVersionRow extends PackageVersionRow {
 
   @override
   String toString() =>
-      'PackageVersionRow(package: "$package", version: "$version", createdAt: "$createdAt", sha256: "$sha256", pubspecJson: "$pubspecJson", librariesJson: "$librariesJson", uploader: "$uploader", publisherId: "$publisherId", isRetracted: "$isRetracted", retractedAt: "$retractedAt", isModerated: "$isModerated", moderatedAt: "$moderatedAt", isAdminDeleted: "$isAdminDeleted", adminDeletedAt: "$adminDeletedAt")';
+      'PackageVersion(package: "$package", version: "$version", createdAt: "$createdAt", sha256: "$sha256", pubspecJson: "$pubspecJson", librariesJson: "$librariesJson", uploader: "$uploader", publisherId: "$publisherId", isRetracted: "$isRetracted", retractedAt: "$retractedAt", isModerated: "$isModerated", moderatedAt: "$moderatedAt", isAdminDeleted: "$isAdminDeleted", adminDeletedAt: "$adminDeletedAt")';
 }
 
-/// Extension methods for table defined in [PackageVersionRow].
-extension TablePackageVersionRowExt on Table<PackageVersionRow> {
+/// Extension methods for table defined in [PackageVersion].
+extension TablePackageVersionExt on Table<PackageVersion> {
   /// Insert row into the `packageVersions` table.
   ///
   /// Returns a [InsertSingle] statement on which `.execute` must be
   /// called for the row to be inserted.
-  InsertSingle<PackageVersionRow> insert({
+  InsertSingle<PackageVersion> insert({
     required Expr<String> package,
     required Expr<String> version,
     required Expr<DateTime> createdAt,
@@ -12402,7 +12395,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
   /// called for the row to be inserted or updated.
-  UpsertSingle<PackageVersionRow> upsert({
+  UpsertSingle<PackageVersion> upsert({
     required Expr<String> package,
     required Expr<String> version,
     required Expr<DateTime> createdAt,
@@ -12456,7 +12449,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
   ///
   /// Returns a [InsertSingle] statement on which `.execute` must be
   /// called for the row to be inserted.
-  InsertSingle<PackageVersionRow> insertValue({
+  InsertSingle<PackageVersion> insertValue({
     required String package,
     required String version,
     required DateTime createdAt,
@@ -12501,7 +12494,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
   /// called for the row to be inserted or updated.
-  UpsertSingle<PackageVersionRow> upsertValue({
+  UpsertSingle<PackageVersion> upsertValue({
     required String package,
     required String version,
     required DateTime createdAt,
@@ -12568,7 +12561,7 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
   ///
   /// Returns a [Insert] statement on which `.execute` must be
   /// called for the rows to be inserted.
-  Insert<PackageVersionRow> insertValuesMapped<T>(
+  Insert<PackageVersion> insertValuesMapped<T>(
     Iterable<T> rows, {
     required String Function(T row) package,
     required String Function(T row) version,
@@ -12614,27 +12607,25 @@ extension TablePackageVersionRowExt on Table<PackageVersionRow> {
   /// To delete multiple rows, using `.where()` to filter which rows
   /// should be deleted. If you wish to delete all rows, use
   /// `.where((_) => toExpr(true)).delete()`.
-  DeleteSingle<PackageVersionRow> delete(String package, String version) =>
+  DeleteSingle<PackageVersion> delete(String package, String version) =>
       $ForGeneratedCode.deleteSingle(
         byKey(package, version),
-        _$PackageVersionRow._$table,
+        _$PackageVersion._$table,
       );
 }
 
 /// Extension methods for building queries against the `packageVersions` table.
-extension QueryPackageVersionRowExt on Query<(Expr<PackageVersionRow>,)> {
+extension QueryPackageVersionExt on Query<(Expr<PackageVersion>,)> {
   /// Lookup a single row in `packageVersions` table using the _primary key_.
   ///
   /// Returns a [QuerySingle] object, which returns at-most one row,
   /// when `.fetch()` is called.
-  QuerySingle<(Expr<PackageVersionRow>,)> byKey(
-    String package,
-    String version,
-  ) => where(
-    (packageVersionRow) =>
-        packageVersionRow.package.equalsValue(package) &
-        packageVersionRow.version.equalsValue(version),
-  ).first;
+  QuerySingle<(Expr<PackageVersion>,)> byKey(String package, String version) =>
+      where(
+        (packageVersion) =>
+            packageVersion.package.equalsValue(package) &
+            packageVersion.version.equalsValue(version),
+      ).first;
 
   /// Update all rows in the `packageVersions` table matching this [Query].
   ///
@@ -12663,10 +12654,10 @@ extension QueryPackageVersionRowExt on Query<(Expr<PackageVersionRow>,)> {
   /// > the expressions for updating the rows. You should **never** invoke
   /// > the `set` function more than once, and the result should always
   /// > be returned immediately.
-  Update<PackageVersionRow> update(
-    UpdateSet<PackageVersionRow> Function(
-      Expr<PackageVersionRow> packageVersionRow,
-      UpdateSet<PackageVersionRow> Function({
+  Update<PackageVersion> update(
+    UpdateSet<PackageVersion> Function(
+      Expr<PackageVersion> packageVersion,
+      UpdateSet<PackageVersion> Function({
         Expr<String> package,
         Expr<String> version,
         Expr<DateTime> createdAt,
@@ -12685,11 +12676,11 @@ extension QueryPackageVersionRowExt on Query<(Expr<PackageVersionRow>,)> {
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.update<PackageVersionRow>(
+  ) => $ForGeneratedCode.update<PackageVersion>(
     this,
-    _$PackageVersionRow._$table,
-    (packageVersionRow) => updateBuilder(
-      packageVersionRow,
+    _$PackageVersion._$table,
+    (packageVersion) => updateBuilder(
+      packageVersion,
       ({
         Expr<String>? package,
         Expr<String>? version,
@@ -12705,7 +12696,7 @@ extension QueryPackageVersionRowExt on Query<(Expr<PackageVersionRow>,)> {
         Expr<DateTime?>? moderatedAt,
         Expr<bool>? isAdminDeleted,
         Expr<DateTime?>? adminDeletedAt,
-      }) => $ForGeneratedCode.buildUpdate<PackageVersionRow>([
+      }) => $ForGeneratedCode.buildUpdate<PackageVersion>([
         package,
         version,
         createdAt,
@@ -12728,13 +12719,12 @@ extension QueryPackageVersionRowExt on Query<(Expr<PackageVersionRow>,)> {
   ///
   /// Returns a [Delete] statement on which `.execute()` must be called
   /// for the rows to be deleted.
-  Delete<PackageVersionRow> delete() =>
-      $ForGeneratedCode.delete(this, _$PackageVersionRow._$table);
+  Delete<PackageVersion> delete() =>
+      $ForGeneratedCode.delete(this, _$PackageVersion._$table);
 }
 
 /// Extension methods for building point queries against the `packageVersions` table.
-extension QuerySinglePackageVersionRowExt
-    on QuerySingle<(Expr<PackageVersionRow>,)> {
+extension QuerySinglePackageVersionExt on QuerySingle<(Expr<PackageVersion>,)> {
   /// Update the row (if any) in the `packageVersions` table matching this
   /// [QuerySingle].
   ///
@@ -12764,10 +12754,10 @@ extension QuerySinglePackageVersionRowExt
   /// > the expressions for updating the rows. You should **never** invoke
   /// > the `set` function more than once, and the result should always
   /// > be returned immediately.
-  UpdateSingle<PackageVersionRow> update(
-    UpdateSet<PackageVersionRow> Function(
-      Expr<PackageVersionRow> packageVersionRow,
-      UpdateSet<PackageVersionRow> Function({
+  UpdateSingle<PackageVersion> update(
+    UpdateSet<PackageVersion> Function(
+      Expr<PackageVersion> packageVersion,
+      UpdateSet<PackageVersion> Function({
         Expr<String> package,
         Expr<String> version,
         Expr<DateTime> createdAt,
@@ -12786,11 +12776,11 @@ extension QuerySinglePackageVersionRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateSingle<PackageVersionRow>(
+  ) => $ForGeneratedCode.updateSingle<PackageVersion>(
     this,
-    _$PackageVersionRow._$table,
-    (packageVersionRow) => updateBuilder(
-      packageVersionRow,
+    _$PackageVersion._$table,
+    (packageVersion) => updateBuilder(
+      packageVersion,
       ({
         Expr<String>? package,
         Expr<String>? version,
@@ -12806,7 +12796,7 @@ extension QuerySinglePackageVersionRowExt
         Expr<DateTime?>? moderatedAt,
         Expr<bool>? isAdminDeleted,
         Expr<DateTime?>? adminDeletedAt,
-      }) => $ForGeneratedCode.buildUpdate<PackageVersionRow>([
+      }) => $ForGeneratedCode.buildUpdate<PackageVersion>([
         package,
         version,
         createdAt,
@@ -12830,12 +12820,12 @@ extension QuerySinglePackageVersionRowExt
   /// Returns a [DeleteSingle] statement on which `.execute()` must be called
   /// for the row to be deleted. The resulting statement will **not**
   /// fail, if there are no rows matching this query exists.
-  DeleteSingle<PackageVersionRow> delete() =>
-      $ForGeneratedCode.deleteSingle(this, _$PackageVersionRow._$table);
+  DeleteSingle<PackageVersion> delete() =>
+      $ForGeneratedCode.deleteSingle(this, _$PackageVersion._$table);
 }
 
 /// Extension methods for expressions on a row in the `packageVersions` table.
-extension ExpressionPackageVersionRowExt on Expr<PackageVersionRow> {
+extension ExpressionPackageVersionExt on Expr<PackageVersion> {
   Expr<String> get package =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
 
@@ -12885,12 +12875,12 @@ extension ExpressionPackageVersionRowExt on Expr<PackageVersionRow> {
   /// Get [SubQuery] of rows from the `packageVersionAssets` table which
   /// reference this row.
   ///
-  /// This returns a [SubQuery] of [PackageVersionAssetRow] rows,
-  /// where [PackageVersionAssetRow.package], [PackageVersionAssetRow.version]
-  /// references [PackageVersionRow.package], [PackageVersionRow.version]
+  /// This returns a [SubQuery] of [PackageVersionAsset] rows,
+  /// where [PackageVersionAsset.package], [PackageVersionAsset.version]
+  /// references [PackageVersion.package], [PackageVersion.version]
   /// in this row.
-  SubQuery<(Expr<PackageVersionAssetRow>,)> get assets => $ForGeneratedCode
-      .subqueryTable(_$PackageVersionAssetRow._$table)
+  SubQuery<(Expr<PackageVersionAsset>,)> get assets => $ForGeneratedCode
+      .subqueryTable(_$PackageVersionAsset._$table)
       .where(
         (r) =>
             r.package.equalsUnlessNull(package) &
@@ -12902,16 +12892,16 @@ extension ExpressionPackageVersionRowExt on Expr<PackageVersionRow> {
   /// [package].
   ///
   /// The gets the row from table `packages` where
-  /// [PackageRow.name]
+  /// [Package.name]
   /// is equal to [package].
-  Expr<PackageRow> get packageRow => $ForGeneratedCode
-      .subqueryTable(_$PackageRow._$table)
+  Expr<Package> get packageRow => $ForGeneratedCode
+      .subqueryTable(_$Package._$table)
       .where((r) => r.name.equalsUnlessNull(package))
       .first
       .asNotNull();
 }
 
-extension ExpressionNullablePackageVersionRowExt on Expr<PackageVersionRow?> {
+extension ExpressionNullablePackageVersionExt on Expr<PackageVersion?> {
   Expr<String?> get package =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
 
@@ -12961,14 +12951,14 @@ extension ExpressionNullablePackageVersionRowExt on Expr<PackageVersionRow?> {
   /// Get [SubQuery] of rows from the `packageVersionAssets` table which
   /// reference this row.
   ///
-  /// This returns a [SubQuery] of [PackageVersionAssetRow] rows,
-  /// where [PackageVersionAssetRow.package], [PackageVersionAssetRow.version]
-  /// references [PackageVersionRow.package], [PackageVersionRow.version]
+  /// This returns a [SubQuery] of [PackageVersionAsset] rows,
+  /// where [PackageVersionAsset.package], [PackageVersionAsset.version]
+  /// references [PackageVersion.package], [PackageVersion.version]
   /// in this row, if any.
   ///
   /// If this row is `NULL` the subquery is always be empty.
-  SubQuery<(Expr<PackageVersionAssetRow>,)> get assets => $ForGeneratedCode
-      .subqueryTable(_$PackageVersionAssetRow._$table)
+  SubQuery<(Expr<PackageVersionAsset>,)> get assets => $ForGeneratedCode
+      .subqueryTable(_$PackageVersionAsset._$table)
       .where(
         (r) =>
             r.package.equalsUnlessNull(package) &
@@ -12980,12 +12970,12 @@ extension ExpressionNullablePackageVersionRowExt on Expr<PackageVersionRow?> {
   /// [package].
   ///
   /// The gets the row from table `packages` where
-  /// [PackageRow.name]
+  /// [Package.name]
   /// is equal to [package], if any.
   ///
   /// If this row is `NULL` the subquery is always return `NULL`.
-  Expr<PackageRow?> get packageRow => $ForGeneratedCode
-      .subqueryTable(_$PackageRow._$table)
+  Expr<Package?> get packageRow => $ForGeneratedCode
+      .subqueryTable(_$Package._$table)
       .where((r) => r.name.equalsUnlessNull(package))
       .first;
 
@@ -13006,86 +12996,83 @@ extension ExpressionNullablePackageVersionRowExt on Expr<PackageVersionRow?> {
   Expr<bool> isNull() => isNotNull().not();
 }
 
-extension InnerJoinPackageVersionRowPackageVersionAssetRowExt
-    on InnerJoin<(Expr<PackageVersionRow>,), (Expr<PackageVersionAssetRow>,)> {
+extension InnerJoinPackageVersionPackageVersionAssetExt
+    on InnerJoin<(Expr<PackageVersion>,), (Expr<PackageVersionAsset>,)> {
   /// Join using the `parent` _foreign key_.
   ///
-  /// This will match rows where [PackageVersionRow.package] = [PackageVersionAssetRow.package] and [PackageVersionRow.version] = [PackageVersionAssetRow.version].
-  Query<(Expr<PackageVersionRow>, Expr<PackageVersionAssetRow>)>
-  usingParent() => on(
+  /// This will match rows where [PackageVersion.package] = [PackageVersionAsset.package] and [PackageVersion.version] = [PackageVersionAsset.version].
+  Query<(Expr<PackageVersion>, Expr<PackageVersionAsset>)> usingParent() => on(
     (a, b) =>
         a.package.equalsUnlessNull(b.package) &
         a.version.equalsUnlessNull(b.version),
   );
 }
 
-extension LeftJoinPackageVersionRowPackageVersionAssetRowExt
-    on LeftJoin<(Expr<PackageVersionRow>,), (Expr<PackageVersionAssetRow>,)> {
+extension LeftJoinPackageVersionPackageVersionAssetExt
+    on LeftJoin<(Expr<PackageVersion>,), (Expr<PackageVersionAsset>,)> {
   /// Join using the `parent` _foreign key_.
   ///
-  /// This will match rows where [PackageVersionRow.package] = [PackageVersionAssetRow.package] and [PackageVersionRow.version] = [PackageVersionAssetRow.version].
-  Query<(Expr<PackageVersionRow>, Expr<PackageVersionAssetRow?>)>
-  usingParent() => on(
+  /// This will match rows where [PackageVersion.package] = [PackageVersionAsset.package] and [PackageVersion.version] = [PackageVersionAsset.version].
+  Query<(Expr<PackageVersion>, Expr<PackageVersionAsset?>)> usingParent() => on(
     (a, b) =>
         a.package.equalsUnlessNull(b.package) &
         a.version.equalsUnlessNull(b.version),
   );
 }
 
-extension RightJoinPackageVersionRowPackageVersionAssetRowExt
-    on RightJoin<(Expr<PackageVersionRow>,), (Expr<PackageVersionAssetRow>,)> {
+extension RightJoinPackageVersionPackageVersionAssetExt
+    on RightJoin<(Expr<PackageVersion>,), (Expr<PackageVersionAsset>,)> {
   /// Join using the `parent` _foreign key_.
   ///
-  /// This will match rows where [PackageVersionRow.package] = [PackageVersionAssetRow.package] and [PackageVersionRow.version] = [PackageVersionAssetRow.version].
-  Query<(Expr<PackageVersionRow?>, Expr<PackageVersionAssetRow>)>
-  usingParent() => on(
+  /// This will match rows where [PackageVersion.package] = [PackageVersionAsset.package] and [PackageVersion.version] = [PackageVersionAsset.version].
+  Query<(Expr<PackageVersion?>, Expr<PackageVersionAsset>)> usingParent() => on(
     (a, b) =>
         a.package.equalsUnlessNull(b.package) &
         a.version.equalsUnlessNull(b.version),
   );
 }
 
-extension InnerJoinPackageVersionRowPackageRowExt
-    on InnerJoin<(Expr<PackageVersionRow>,), (Expr<PackageRow>,)> {
+extension InnerJoinPackageVersionPackageExt
+    on InnerJoin<(Expr<PackageVersion>,), (Expr<Package>,)> {
   /// Join using the `packageRow` _foreign key_.
   ///
-  /// This will match rows where [PackageVersionRow.package] = [PackageRow.name].
-  Query<(Expr<PackageVersionRow>, Expr<PackageRow>)> usingPackageRow() =>
+  /// This will match rows where [PackageVersion.package] = [Package.name].
+  Query<(Expr<PackageVersion>, Expr<Package>)> usingPackageRow() =>
       on((a, b) => b.name.equalsUnlessNull(a.package));
 }
 
-extension LeftJoinPackageVersionRowPackageRowExt
-    on LeftJoin<(Expr<PackageVersionRow>,), (Expr<PackageRow>,)> {
+extension LeftJoinPackageVersionPackageExt
+    on LeftJoin<(Expr<PackageVersion>,), (Expr<Package>,)> {
   /// Join using the `packageRow` _foreign key_.
   ///
-  /// This will match rows where [PackageVersionRow.package] = [PackageRow.name].
-  Query<(Expr<PackageVersionRow>, Expr<PackageRow?>)> usingPackageRow() =>
+  /// This will match rows where [PackageVersion.package] = [Package.name].
+  Query<(Expr<PackageVersion>, Expr<Package?>)> usingPackageRow() =>
       on((a, b) => b.name.equalsUnlessNull(a.package));
 }
 
-extension RightJoinPackageVersionRowPackageRowExt
-    on RightJoin<(Expr<PackageVersionRow>,), (Expr<PackageRow>,)> {
+extension RightJoinPackageVersionPackageExt
+    on RightJoin<(Expr<PackageVersion>,), (Expr<Package>,)> {
   /// Join using the `packageRow` _foreign key_.
   ///
-  /// This will match rows where [PackageVersionRow.package] = [PackageRow.name].
-  Query<(Expr<PackageVersionRow?>, Expr<PackageRow>)> usingPackageRow() =>
+  /// This will match rows where [PackageVersion.package] = [Package.name].
+  Query<(Expr<PackageVersion?>, Expr<Package>)> usingPackageRow() =>
       on((a, b) => b.name.equalsUnlessNull(a.package));
 }
 
-/// `Table<PackageVersionRow>` conflict targets for use with `.onConflict`.
-enum PackageVersionRowConflict {
+/// `Table<PackageVersion>` conflict targets for use with `.onConflict`.
+enum PackageVersionConflict {
   /// Conflict with an existing row that has a matching primary key.
   ///
   /// Thus, the other row has matching values for:
   /// `package`, `version`.
   primaryKey(['package', 'version']);
 
-  const PackageVersionRowConflict(this._fields);
+  const PackageVersionConflict(this._fields);
 
   final List<String> _fields;
 }
 
-extension InsertPackageVersionRowExt on Insert<PackageVersionRow> {
+extension InsertPackageVersionExt on Insert<PackageVersion> {
   /// Build an `INSERT` statement with an `ON CONFLICT` clause.
   ///
   /// The [target] argument specifies the _conflict target_ to be
@@ -13095,7 +13082,7 @@ extension InsertPackageVersionRowExt on Insert<PackageVersionRow> {
   /// If a row to be inserted violates the _conflict target_ constraint,
   /// then the conflict action is triggered:
   /// * `.doNothing()` to skip insertion of the new row, and,
-  /// * `.update((packageVersionRow, excluded, set) => set(...))` to
+  /// * `.update((packageVersion, excluded, set) => set(...))` to
   ///   update the conflicting row.
   ///
   /// If a row to be inserted violates a constraint other than the one
@@ -13103,20 +13090,19 @@ extension InsertPackageVersionRowExt on Insert<PackageVersionRow> {
   /// will fail.
   ///
   /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
-  InsertOnConflict<PackageVersionRow> onConflict(
-    PackageVersionRowConflict target,
-  ) => $ForGeneratedCode.insertOnConflict(this, target._fields);
+  InsertOnConflict<PackageVersion> onConflict(PackageVersionConflict target) =>
+      $ForGeneratedCode.insertOnConflict(this, target._fields);
 }
 
-extension InsertOnConflictPackageVersionRowExt
-    on InsertOnConflict<PackageVersionRow> {
+extension InsertOnConflictPackageVersionExt
+    on InsertOnConflict<PackageVersion> {
   /// Build an `INSERT` statement an [upsert-clause][1].
   ///
   /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
   /// constraint previously specified as _conflict target_, the existing
   /// row is updated using the expressions defined with the
   /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
-  ///   * `packageVersionRow` an [Expr] representing the existing row in
+  ///   * `packageVersion` an [Expr] representing the existing row in
   ///     the database,
   ///   * `excluded` an [Expr] representing the row to be inserted in the
   ///     database, and,
@@ -13150,11 +13136,11 @@ extension InsertOnConflictPackageVersionRowExt
   /// > be returned immediately.
   ///
   /// [1]: https://www.sqlite.org/lang_upsert.html
-  Upsert<PackageVersionRow> update(
-    UpdateSet<PackageVersionRow> Function(
-      Expr<PackageVersionRow> packageVersionRow,
-      Expr<PackageVersionRow> excluded,
-      UpdateSet<PackageVersionRow> Function({
+  Upsert<PackageVersion> update(
+    UpdateSet<PackageVersion> Function(
+      Expr<PackageVersion> packageVersion,
+      Expr<PackageVersion> excluded,
+      UpdateSet<PackageVersion> Function({
         Expr<String> package,
         Expr<String> version,
         Expr<DateTime> createdAt,
@@ -13173,10 +13159,10 @@ extension InsertOnConflictPackageVersionRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateOnConflict<PackageVersionRow>(
+  ) => $ForGeneratedCode.updateOnConflict<PackageVersion>(
     this,
-    (packageVersionRow, excluded) => updateBuilder(
-      packageVersionRow,
+    (packageVersion, excluded) => updateBuilder(
+      packageVersion,
       excluded,
       ({
         Expr<String>? package,
@@ -13193,7 +13179,7 @@ extension InsertOnConflictPackageVersionRowExt
         Expr<DateTime?>? moderatedAt,
         Expr<bool>? isAdminDeleted,
         Expr<DateTime?>? adminDeletedAt,
-      }) => $ForGeneratedCode.buildUpdate<PackageVersionRow>([
+      }) => $ForGeneratedCode.buildUpdate<PackageVersion>([
         package,
         version,
         createdAt,
@@ -13213,7 +13199,7 @@ extension InsertOnConflictPackageVersionRowExt
   );
 }
 
-extension InsertSinglePackageVersionRowExt on InsertSingle<PackageVersionRow> {
+extension InsertSinglePackageVersionExt on InsertSingle<PackageVersion> {
   /// Build an `INSERT` statement with an `ON CONFLICT` clause.
   ///
   /// The [target] argument specifies the _conflict target_ to be
@@ -13223,7 +13209,7 @@ extension InsertSinglePackageVersionRowExt on InsertSingle<PackageVersionRow> {
   /// If a row to be inserted violates the _conflict target_ constraint,
   /// then the conflict action is triggered:
   /// * `.doNothing()` to skip insertion of the new row, and,
-  /// * `.update((packageVersionRow, excluded, set) => set(...))` to
+  /// * `.update((packageVersion, excluded, set) => set(...))` to
   ///   update the conflicting row.
   ///
   /// If a row to be inserted violates a constraint other than the one
@@ -13231,20 +13217,20 @@ extension InsertSinglePackageVersionRowExt on InsertSingle<PackageVersionRow> {
   /// will fail.
   ///
   /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
-  InsertOnConflictSingle<PackageVersionRow> onConflict(
-    PackageVersionRowConflict target,
+  InsertOnConflictSingle<PackageVersion> onConflict(
+    PackageVersionConflict target,
   ) => $ForGeneratedCode.insertOnConflictSingle(this, target._fields);
 }
 
-extension InsertOnConflictSinglePackageVersionRowExt
-    on InsertOnConflictSingle<PackageVersionRow> {
+extension InsertOnConflictSinglePackageVersionExt
+    on InsertOnConflictSingle<PackageVersion> {
   /// Build an `INSERT` statement an [upsert-clause][1].
   ///
   /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
   /// constraint previously specified as _conflict target_, the existing
   /// row is updated using the expressions defined with the
   /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
-  ///   * `packageVersionRow` an [Expr] representing the existing row in
+  ///   * `packageVersion` an [Expr] representing the existing row in
   ///     the database,
   ///   * `excluded` an [Expr] representing the row to be inserted in the
   ///     database, and,
@@ -13278,11 +13264,11 @@ extension InsertOnConflictSinglePackageVersionRowExt
   /// > be returned immediately.
   ///
   /// [1]: https://www.sqlite.org/lang_upsert.html
-  UpsertSingle<PackageVersionRow> update(
-    UpdateSet<PackageVersionRow> Function(
-      Expr<PackageVersionRow> packageVersionRow,
-      Expr<PackageVersionRow> excluded,
-      UpdateSet<PackageVersionRow> Function({
+  UpsertSingle<PackageVersion> update(
+    UpdateSet<PackageVersion> Function(
+      Expr<PackageVersion> packageVersion,
+      Expr<PackageVersion> excluded,
+      UpdateSet<PackageVersion> Function({
         Expr<String> package,
         Expr<String> version,
         Expr<DateTime> createdAt,
@@ -13301,10 +13287,10 @@ extension InsertOnConflictSinglePackageVersionRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateOnConflictSingle<PackageVersionRow>(
+  ) => $ForGeneratedCode.updateOnConflictSingle<PackageVersion>(
     this,
-    (packageVersionRow, excluded) => updateBuilder(
-      packageVersionRow,
+    (packageVersion, excluded) => updateBuilder(
+      packageVersion,
       excluded,
       ({
         Expr<String>? package,
@@ -13321,7 +13307,7 @@ extension InsertOnConflictSinglePackageVersionRowExt
         Expr<DateTime?>? moderatedAt,
         Expr<bool>? isAdminDeleted,
         Expr<DateTime?>? adminDeletedAt,
-      }) => $ForGeneratedCode.buildUpdate<PackageVersionRow>([
+      }) => $ForGeneratedCode.buildUpdate<PackageVersion>([
         package,
         version,
         createdAt,
@@ -13341,8 +13327,8 @@ extension InsertOnConflictSinglePackageVersionRowExt
   );
 }
 
-final class _$PackageVersionAssetRow extends PackageVersionAssetRow {
-  _$PackageVersionAssetRow._(
+final class _$PackageVersionAsset extends PackageVersionAsset {
+  _$PackageVersionAsset._(
     this.package,
     this.version,
     this.kind,
@@ -13436,10 +13422,10 @@ final class _$PackageVersionAssetRow extends PackageVersionAssetRow {
       ),
     ],
     indexes: [],
-    readRow: _$PackageVersionAssetRow._$fromDatabase,
+    readRow: _$PackageVersionAsset._$fromDatabase,
   );
 
-  static PackageVersionAssetRow? _$fromDatabase(RowReader row) {
+  static PackageVersionAsset? _$fromDatabase(RowReader row) {
     final package = row.readString();
     final version = row.readString();
     final kind = row.readString();
@@ -13454,7 +13440,7 @@ final class _$PackageVersionAssetRow extends PackageVersionAssetRow {
         textContent == null) {
       return null;
     }
-    return _$PackageVersionAssetRow._(
+    return _$PackageVersionAsset._(
       package!,
       version!,
       kind!,
@@ -13466,16 +13452,16 @@ final class _$PackageVersionAssetRow extends PackageVersionAssetRow {
 
   @override
   String toString() =>
-      'PackageVersionAssetRow(package: "$package", version: "$version", kind: "$kind", updatedAt: "$updatedAt", path: "$path", textContent: "$textContent")';
+      'PackageVersionAsset(package: "$package", version: "$version", kind: "$kind", updatedAt: "$updatedAt", path: "$path", textContent: "$textContent")';
 }
 
-/// Extension methods for table defined in [PackageVersionAssetRow].
-extension TablePackageVersionAssetRowExt on Table<PackageVersionAssetRow> {
+/// Extension methods for table defined in [PackageVersionAsset].
+extension TablePackageVersionAssetExt on Table<PackageVersionAsset> {
   /// Insert row into the `packageVersionAssets` table.
   ///
   /// Returns a [InsertSingle] statement on which `.execute` must be
   /// called for the row to be inserted.
-  InsertSingle<PackageVersionAssetRow> insert({
+  InsertSingle<PackageVersionAsset> insert({
     required Expr<String> package,
     required Expr<String> version,
     required Expr<String> kind,
@@ -13497,7 +13483,7 @@ extension TablePackageVersionAssetRowExt on Table<PackageVersionAssetRow> {
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
   /// called for the row to be inserted or updated.
-  UpsertSingle<PackageVersionAssetRow> upsert({
+  UpsertSingle<PackageVersionAsset> upsert({
     required Expr<String> package,
     required Expr<String> version,
     required Expr<String> kind,
@@ -13526,7 +13512,7 @@ extension TablePackageVersionAssetRowExt on Table<PackageVersionAssetRow> {
   ///
   /// Returns a [InsertSingle] statement on which `.execute` must be
   /// called for the row to be inserted.
-  InsertSingle<PackageVersionAssetRow> insertValue({
+  InsertSingle<PackageVersionAsset> insertValue({
     required String package,
     required String version,
     required String kind,
@@ -13555,7 +13541,7 @@ extension TablePackageVersionAssetRowExt on Table<PackageVersionAssetRow> {
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
   /// called for the row to be inserted or updated.
-  UpsertSingle<PackageVersionAssetRow> upsertValue({
+  UpsertSingle<PackageVersionAsset> upsertValue({
     required String package,
     required String version,
     required String kind,
@@ -13597,7 +13583,7 @@ extension TablePackageVersionAssetRowExt on Table<PackageVersionAssetRow> {
   ///
   /// Returns a [Insert] statement on which `.execute` must be
   /// called for the rows to be inserted.
-  Insert<PackageVersionAssetRow> insertValuesMapped<T>(
+  Insert<PackageVersionAsset> insertValuesMapped<T>(
     Iterable<T> rows, {
     required String Function(T row) package,
     required String Function(T row) version,
@@ -13620,32 +13606,31 @@ extension TablePackageVersionAssetRowExt on Table<PackageVersionAssetRow> {
   /// To delete multiple rows, using `.where()` to filter which rows
   /// should be deleted. If you wish to delete all rows, use
   /// `.where((_) => toExpr(true)).delete()`.
-  DeleteSingle<PackageVersionAssetRow> delete(
+  DeleteSingle<PackageVersionAsset> delete(
     String package,
     String version,
     String kind,
   ) => $ForGeneratedCode.deleteSingle(
     byKey(package, version, kind),
-    _$PackageVersionAssetRow._$table,
+    _$PackageVersionAsset._$table,
   );
 }
 
 /// Extension methods for building queries against the `packageVersionAssets` table.
-extension QueryPackageVersionAssetRowExt
-    on Query<(Expr<PackageVersionAssetRow>,)> {
+extension QueryPackageVersionAssetExt on Query<(Expr<PackageVersionAsset>,)> {
   /// Lookup a single row in `packageVersionAssets` table using the _primary key_.
   ///
   /// Returns a [QuerySingle] object, which returns at-most one row,
   /// when `.fetch()` is called.
-  QuerySingle<(Expr<PackageVersionAssetRow>,)> byKey(
+  QuerySingle<(Expr<PackageVersionAsset>,)> byKey(
     String package,
     String version,
     String kind,
   ) => where(
-    (packageVersionAssetRow) =>
-        packageVersionAssetRow.package.equalsValue(package) &
-        packageVersionAssetRow.version.equalsValue(version) &
-        packageVersionAssetRow.kind.equalsValue(kind),
+    (packageVersionAsset) =>
+        packageVersionAsset.package.equalsValue(package) &
+        packageVersionAsset.version.equalsValue(version) &
+        packageVersionAsset.kind.equalsValue(kind),
   ).first;
 
   /// Update all rows in the `packageVersionAssets` table matching this [Query].
@@ -13675,10 +13660,10 @@ extension QueryPackageVersionAssetRowExt
   /// > the expressions for updating the rows. You should **never** invoke
   /// > the `set` function more than once, and the result should always
   /// > be returned immediately.
-  Update<PackageVersionAssetRow> update(
-    UpdateSet<PackageVersionAssetRow> Function(
-      Expr<PackageVersionAssetRow> packageVersionAssetRow,
-      UpdateSet<PackageVersionAssetRow> Function({
+  Update<PackageVersionAsset> update(
+    UpdateSet<PackageVersionAsset> Function(
+      Expr<PackageVersionAsset> packageVersionAsset,
+      UpdateSet<PackageVersionAsset> Function({
         Expr<String> package,
         Expr<String> version,
         Expr<String> kind,
@@ -13689,11 +13674,11 @@ extension QueryPackageVersionAssetRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.update<PackageVersionAssetRow>(
+  ) => $ForGeneratedCode.update<PackageVersionAsset>(
     this,
-    _$PackageVersionAssetRow._$table,
-    (packageVersionAssetRow) => updateBuilder(
-      packageVersionAssetRow,
+    _$PackageVersionAsset._$table,
+    (packageVersionAsset) => updateBuilder(
+      packageVersionAsset,
       ({
         Expr<String>? package,
         Expr<String>? version,
@@ -13701,7 +13686,7 @@ extension QueryPackageVersionAssetRowExt
         Expr<DateTime>? updatedAt,
         Expr<String>? path,
         Expr<String>? textContent,
-      }) => $ForGeneratedCode.buildUpdate<PackageVersionAssetRow>([
+      }) => $ForGeneratedCode.buildUpdate<PackageVersionAsset>([
         package,
         version,
         kind,
@@ -13716,13 +13701,13 @@ extension QueryPackageVersionAssetRowExt
   ///
   /// Returns a [Delete] statement on which `.execute()` must be called
   /// for the rows to be deleted.
-  Delete<PackageVersionAssetRow> delete() =>
-      $ForGeneratedCode.delete(this, _$PackageVersionAssetRow._$table);
+  Delete<PackageVersionAsset> delete() =>
+      $ForGeneratedCode.delete(this, _$PackageVersionAsset._$table);
 }
 
 /// Extension methods for building point queries against the `packageVersionAssets` table.
-extension QuerySinglePackageVersionAssetRowExt
-    on QuerySingle<(Expr<PackageVersionAssetRow>,)> {
+extension QuerySinglePackageVersionAssetExt
+    on QuerySingle<(Expr<PackageVersionAsset>,)> {
   /// Update the row (if any) in the `packageVersionAssets` table matching this
   /// [QuerySingle].
   ///
@@ -13752,10 +13737,10 @@ extension QuerySinglePackageVersionAssetRowExt
   /// > the expressions for updating the rows. You should **never** invoke
   /// > the `set` function more than once, and the result should always
   /// > be returned immediately.
-  UpdateSingle<PackageVersionAssetRow> update(
-    UpdateSet<PackageVersionAssetRow> Function(
-      Expr<PackageVersionAssetRow> packageVersionAssetRow,
-      UpdateSet<PackageVersionAssetRow> Function({
+  UpdateSingle<PackageVersionAsset> update(
+    UpdateSet<PackageVersionAsset> Function(
+      Expr<PackageVersionAsset> packageVersionAsset,
+      UpdateSet<PackageVersionAsset> Function({
         Expr<String> package,
         Expr<String> version,
         Expr<String> kind,
@@ -13766,11 +13751,11 @@ extension QuerySinglePackageVersionAssetRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateSingle<PackageVersionAssetRow>(
+  ) => $ForGeneratedCode.updateSingle<PackageVersionAsset>(
     this,
-    _$PackageVersionAssetRow._$table,
-    (packageVersionAssetRow) => updateBuilder(
-      packageVersionAssetRow,
+    _$PackageVersionAsset._$table,
+    (packageVersionAsset) => updateBuilder(
+      packageVersionAsset,
       ({
         Expr<String>? package,
         Expr<String>? version,
@@ -13778,7 +13763,7 @@ extension QuerySinglePackageVersionAssetRowExt
         Expr<DateTime>? updatedAt,
         Expr<String>? path,
         Expr<String>? textContent,
-      }) => $ForGeneratedCode.buildUpdate<PackageVersionAssetRow>([
+      }) => $ForGeneratedCode.buildUpdate<PackageVersionAsset>([
         package,
         version,
         kind,
@@ -13794,12 +13779,12 @@ extension QuerySinglePackageVersionAssetRowExt
   /// Returns a [DeleteSingle] statement on which `.execute()` must be called
   /// for the row to be deleted. The resulting statement will **not**
   /// fail, if there are no rows matching this query exists.
-  DeleteSingle<PackageVersionAssetRow> delete() =>
-      $ForGeneratedCode.deleteSingle(this, _$PackageVersionAssetRow._$table);
+  DeleteSingle<PackageVersionAsset> delete() =>
+      $ForGeneratedCode.deleteSingle(this, _$PackageVersionAsset._$table);
 }
 
 /// Extension methods for expressions on a row in the `packageVersionAssets` table.
-extension ExpressionPackageVersionAssetRowExt on Expr<PackageVersionAssetRow> {
+extension ExpressionPackageVersionAssetExt on Expr<PackageVersionAsset> {
   Expr<String> get package =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
 
@@ -13824,10 +13809,10 @@ extension ExpressionPackageVersionAssetRowExt on Expr<PackageVersionAssetRow> {
   /// [package], [version].
   ///
   /// The gets the row from table `packageVersions` where
-  /// [PackageVersionRow.package], [PackageVersionRow.version]
+  /// [PackageVersion.package], [PackageVersion.version]
   /// is equal to [package], [version].
-  Expr<PackageVersionRow> get parent => $ForGeneratedCode
-      .subqueryTable(_$PackageVersionRow._$table)
+  Expr<PackageVersion> get parent => $ForGeneratedCode
+      .subqueryTable(_$PackageVersion._$table)
       .where(
         (r) =>
             r.package.equalsUnlessNull(package) &
@@ -13837,8 +13822,8 @@ extension ExpressionPackageVersionAssetRowExt on Expr<PackageVersionAssetRow> {
       .asNotNull();
 }
 
-extension ExpressionNullablePackageVersionAssetRowExt
-    on Expr<PackageVersionAssetRow?> {
+extension ExpressionNullablePackageVersionAssetExt
+    on Expr<PackageVersionAsset?> {
   Expr<String?> get package =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
 
@@ -13863,12 +13848,12 @@ extension ExpressionNullablePackageVersionAssetRowExt
   /// [package], [version].
   ///
   /// The gets the row from table `packageVersions` where
-  /// [PackageVersionRow.package], [PackageVersionRow.version]
+  /// [PackageVersion.package], [PackageVersion.version]
   /// is equal to [package], [version], if any.
   ///
   /// If this row is `NULL` the subquery is always return `NULL`.
-  Expr<PackageVersionRow?> get parent => $ForGeneratedCode
-      .subqueryTable(_$PackageVersionRow._$table)
+  Expr<PackageVersion?> get parent => $ForGeneratedCode
+      .subqueryTable(_$PackageVersion._$table)
       .where(
         (r) =>
             r.package.equalsUnlessNull(package) &
@@ -13894,59 +13879,56 @@ extension ExpressionNullablePackageVersionAssetRowExt
   Expr<bool> isNull() => isNotNull().not();
 }
 
-extension InnerJoinPackageVersionAssetRowPackageVersionRowExt
-    on InnerJoin<(Expr<PackageVersionAssetRow>,), (Expr<PackageVersionRow>,)> {
+extension InnerJoinPackageVersionAssetPackageVersionExt
+    on InnerJoin<(Expr<PackageVersionAsset>,), (Expr<PackageVersion>,)> {
   /// Join using the `parent` _foreign key_.
   ///
-  /// This will match rows where [PackageVersionAssetRow.package] = [PackageVersionRow.package] and [PackageVersionAssetRow.version] = [PackageVersionRow.version].
-  Query<(Expr<PackageVersionAssetRow>, Expr<PackageVersionRow>)>
-  usingParent() => on(
+  /// This will match rows where [PackageVersionAsset.package] = [PackageVersion.package] and [PackageVersionAsset.version] = [PackageVersion.version].
+  Query<(Expr<PackageVersionAsset>, Expr<PackageVersion>)> usingParent() => on(
     (a, b) =>
         b.package.equalsUnlessNull(a.package) &
         b.version.equalsUnlessNull(a.version),
   );
 }
 
-extension LeftJoinPackageVersionAssetRowPackageVersionRowExt
-    on LeftJoin<(Expr<PackageVersionAssetRow>,), (Expr<PackageVersionRow>,)> {
+extension LeftJoinPackageVersionAssetPackageVersionExt
+    on LeftJoin<(Expr<PackageVersionAsset>,), (Expr<PackageVersion>,)> {
   /// Join using the `parent` _foreign key_.
   ///
-  /// This will match rows where [PackageVersionAssetRow.package] = [PackageVersionRow.package] and [PackageVersionAssetRow.version] = [PackageVersionRow.version].
-  Query<(Expr<PackageVersionAssetRow>, Expr<PackageVersionRow?>)>
-  usingParent() => on(
+  /// This will match rows where [PackageVersionAsset.package] = [PackageVersion.package] and [PackageVersionAsset.version] = [PackageVersion.version].
+  Query<(Expr<PackageVersionAsset>, Expr<PackageVersion?>)> usingParent() => on(
     (a, b) =>
         b.package.equalsUnlessNull(a.package) &
         b.version.equalsUnlessNull(a.version),
   );
 }
 
-extension RightJoinPackageVersionAssetRowPackageVersionRowExt
-    on RightJoin<(Expr<PackageVersionAssetRow>,), (Expr<PackageVersionRow>,)> {
+extension RightJoinPackageVersionAssetPackageVersionExt
+    on RightJoin<(Expr<PackageVersionAsset>,), (Expr<PackageVersion>,)> {
   /// Join using the `parent` _foreign key_.
   ///
-  /// This will match rows where [PackageVersionAssetRow.package] = [PackageVersionRow.package] and [PackageVersionAssetRow.version] = [PackageVersionRow.version].
-  Query<(Expr<PackageVersionAssetRow?>, Expr<PackageVersionRow>)>
-  usingParent() => on(
+  /// This will match rows where [PackageVersionAsset.package] = [PackageVersion.package] and [PackageVersionAsset.version] = [PackageVersion.version].
+  Query<(Expr<PackageVersionAsset?>, Expr<PackageVersion>)> usingParent() => on(
     (a, b) =>
         b.package.equalsUnlessNull(a.package) &
         b.version.equalsUnlessNull(a.version),
   );
 }
 
-/// `Table<PackageVersionAssetRow>` conflict targets for use with `.onConflict`.
-enum PackageVersionAssetRowConflict {
+/// `Table<PackageVersionAsset>` conflict targets for use with `.onConflict`.
+enum PackageVersionAssetConflict {
   /// Conflict with an existing row that has a matching primary key.
   ///
   /// Thus, the other row has matching values for:
   /// `package`, `version`, `kind`.
   primaryKey(['package', 'version', 'kind']);
 
-  const PackageVersionAssetRowConflict(this._fields);
+  const PackageVersionAssetConflict(this._fields);
 
   final List<String> _fields;
 }
 
-extension InsertPackageVersionAssetRowExt on Insert<PackageVersionAssetRow> {
+extension InsertPackageVersionAssetExt on Insert<PackageVersionAsset> {
   /// Build an `INSERT` statement with an `ON CONFLICT` clause.
   ///
   /// The [target] argument specifies the _conflict target_ to be
@@ -13956,7 +13938,7 @@ extension InsertPackageVersionAssetRowExt on Insert<PackageVersionAssetRow> {
   /// If a row to be inserted violates the _conflict target_ constraint,
   /// then the conflict action is triggered:
   /// * `.doNothing()` to skip insertion of the new row, and,
-  /// * `.update((packageVersionAssetRow, excluded, set) => set(...))` to
+  /// * `.update((packageVersionAsset, excluded, set) => set(...))` to
   ///   update the conflicting row.
   ///
   /// If a row to be inserted violates a constraint other than the one
@@ -13964,20 +13946,20 @@ extension InsertPackageVersionAssetRowExt on Insert<PackageVersionAssetRow> {
   /// will fail.
   ///
   /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
-  InsertOnConflict<PackageVersionAssetRow> onConflict(
-    PackageVersionAssetRowConflict target,
+  InsertOnConflict<PackageVersionAsset> onConflict(
+    PackageVersionAssetConflict target,
   ) => $ForGeneratedCode.insertOnConflict(this, target._fields);
 }
 
-extension InsertOnConflictPackageVersionAssetRowExt
-    on InsertOnConflict<PackageVersionAssetRow> {
+extension InsertOnConflictPackageVersionAssetExt
+    on InsertOnConflict<PackageVersionAsset> {
   /// Build an `INSERT` statement an [upsert-clause][1].
   ///
   /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
   /// constraint previously specified as _conflict target_, the existing
   /// row is updated using the expressions defined with the
   /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
-  ///   * `packageVersionAssetRow` an [Expr] representing the existing row in
+  ///   * `packageVersionAsset` an [Expr] representing the existing row in
   ///     the database,
   ///   * `excluded` an [Expr] representing the row to be inserted in the
   ///     database, and,
@@ -14011,11 +13993,11 @@ extension InsertOnConflictPackageVersionAssetRowExt
   /// > be returned immediately.
   ///
   /// [1]: https://www.sqlite.org/lang_upsert.html
-  Upsert<PackageVersionAssetRow> update(
-    UpdateSet<PackageVersionAssetRow> Function(
-      Expr<PackageVersionAssetRow> packageVersionAssetRow,
-      Expr<PackageVersionAssetRow> excluded,
-      UpdateSet<PackageVersionAssetRow> Function({
+  Upsert<PackageVersionAsset> update(
+    UpdateSet<PackageVersionAsset> Function(
+      Expr<PackageVersionAsset> packageVersionAsset,
+      Expr<PackageVersionAsset> excluded,
+      UpdateSet<PackageVersionAsset> Function({
         Expr<String> package,
         Expr<String> version,
         Expr<String> kind,
@@ -14026,10 +14008,10 @@ extension InsertOnConflictPackageVersionAssetRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateOnConflict<PackageVersionAssetRow>(
+  ) => $ForGeneratedCode.updateOnConflict<PackageVersionAsset>(
     this,
-    (packageVersionAssetRow, excluded) => updateBuilder(
-      packageVersionAssetRow,
+    (packageVersionAsset, excluded) => updateBuilder(
+      packageVersionAsset,
       excluded,
       ({
         Expr<String>? package,
@@ -14038,7 +14020,7 @@ extension InsertOnConflictPackageVersionAssetRowExt
         Expr<DateTime>? updatedAt,
         Expr<String>? path,
         Expr<String>? textContent,
-      }) => $ForGeneratedCode.buildUpdate<PackageVersionAssetRow>([
+      }) => $ForGeneratedCode.buildUpdate<PackageVersionAsset>([
         package,
         version,
         kind,
@@ -14050,8 +14032,8 @@ extension InsertOnConflictPackageVersionAssetRowExt
   );
 }
 
-extension InsertSinglePackageVersionAssetRowExt
-    on InsertSingle<PackageVersionAssetRow> {
+extension InsertSinglePackageVersionAssetExt
+    on InsertSingle<PackageVersionAsset> {
   /// Build an `INSERT` statement with an `ON CONFLICT` clause.
   ///
   /// The [target] argument specifies the _conflict target_ to be
@@ -14061,7 +14043,7 @@ extension InsertSinglePackageVersionAssetRowExt
   /// If a row to be inserted violates the _conflict target_ constraint,
   /// then the conflict action is triggered:
   /// * `.doNothing()` to skip insertion of the new row, and,
-  /// * `.update((packageVersionAssetRow, excluded, set) => set(...))` to
+  /// * `.update((packageVersionAsset, excluded, set) => set(...))` to
   ///   update the conflicting row.
   ///
   /// If a row to be inserted violates a constraint other than the one
@@ -14069,20 +14051,20 @@ extension InsertSinglePackageVersionAssetRowExt
   /// will fail.
   ///
   /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
-  InsertOnConflictSingle<PackageVersionAssetRow> onConflict(
-    PackageVersionAssetRowConflict target,
+  InsertOnConflictSingle<PackageVersionAsset> onConflict(
+    PackageVersionAssetConflict target,
   ) => $ForGeneratedCode.insertOnConflictSingle(this, target._fields);
 }
 
-extension InsertOnConflictSinglePackageVersionAssetRowExt
-    on InsertOnConflictSingle<PackageVersionAssetRow> {
+extension InsertOnConflictSinglePackageVersionAssetExt
+    on InsertOnConflictSingle<PackageVersionAsset> {
   /// Build an `INSERT` statement an [upsert-clause][1].
   ///
   /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
   /// constraint previously specified as _conflict target_, the existing
   /// row is updated using the expressions defined with the
   /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
-  ///   * `packageVersionAssetRow` an [Expr] representing the existing row in
+  ///   * `packageVersionAsset` an [Expr] representing the existing row in
   ///     the database,
   ///   * `excluded` an [Expr] representing the row to be inserted in the
   ///     database, and,
@@ -14116,11 +14098,11 @@ extension InsertOnConflictSinglePackageVersionAssetRowExt
   /// > be returned immediately.
   ///
   /// [1]: https://www.sqlite.org/lang_upsert.html
-  UpsertSingle<PackageVersionAssetRow> update(
-    UpdateSet<PackageVersionAssetRow> Function(
-      Expr<PackageVersionAssetRow> packageVersionAssetRow,
-      Expr<PackageVersionAssetRow> excluded,
-      UpdateSet<PackageVersionAssetRow> Function({
+  UpsertSingle<PackageVersionAsset> update(
+    UpdateSet<PackageVersionAsset> Function(
+      Expr<PackageVersionAsset> packageVersionAsset,
+      Expr<PackageVersionAsset> excluded,
+      UpdateSet<PackageVersionAsset> Function({
         Expr<String> package,
         Expr<String> version,
         Expr<String> kind,
@@ -14131,10 +14113,10 @@ extension InsertOnConflictSinglePackageVersionAssetRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateOnConflictSingle<PackageVersionAssetRow>(
+  ) => $ForGeneratedCode.updateOnConflictSingle<PackageVersionAsset>(
     this,
-    (packageVersionAssetRow, excluded) => updateBuilder(
-      packageVersionAssetRow,
+    (packageVersionAsset, excluded) => updateBuilder(
+      packageVersionAsset,
       excluded,
       ({
         Expr<String>? package,
@@ -14143,7 +14125,7 @@ extension InsertOnConflictSinglePackageVersionAssetRowExt
         Expr<DateTime>? updatedAt,
         Expr<String>? path,
         Expr<String>? textContent,
-      }) => $ForGeneratedCode.buildUpdate<PackageVersionAssetRow>([
+      }) => $ForGeneratedCode.buildUpdate<PackageVersionAsset>([
         package,
         version,
         kind,
@@ -15962,8 +15944,8 @@ extension InsertOnConflictSingleDownloadCountExt
   );
 }
 
-final class _$PublisherRow extends PublisherRow {
-  _$PublisherRow._(
+final class _$Publisher extends Publisher {
+  _$Publisher._(
     this.publisherId,
     this.description,
     this.websiteUrl,
@@ -16084,10 +16066,10 @@ final class _$PublisherRow extends PublisherRow {
     unique: <List<String>>[],
     foreignKeys: [],
     indexes: [],
-    readRow: _$PublisherRow._$fromDatabase,
+    readRow: _$Publisher._$fromDatabase,
   );
 
-  static PublisherRow? _$fromDatabase(RowReader row) {
+  static Publisher? _$fromDatabase(RowReader row) {
     final publisherId = row.readString();
     final description = row.readString();
     final websiteUrl = row.readString();
@@ -16108,7 +16090,7 @@ final class _$PublisherRow extends PublisherRow {
         moderatedAt == null) {
       return null;
     }
-    return _$PublisherRow._(
+    return _$Publisher._(
       publisherId!,
       description,
       websiteUrl,
@@ -16123,16 +16105,16 @@ final class _$PublisherRow extends PublisherRow {
 
   @override
   String toString() =>
-      'PublisherRow(publisherId: "$publisherId", description: "$description", websiteUrl: "$websiteUrl", contactEmail: "$contactEmail", createdAt: "$createdAt", updatedAt: "$updatedAt", isAbandoned: "$isAbandoned", isModerated: "$isModerated", moderatedAt: "$moderatedAt")';
+      'Publisher(publisherId: "$publisherId", description: "$description", websiteUrl: "$websiteUrl", contactEmail: "$contactEmail", createdAt: "$createdAt", updatedAt: "$updatedAt", isAbandoned: "$isAbandoned", isModerated: "$isModerated", moderatedAt: "$moderatedAt")';
 }
 
-/// Extension methods for table defined in [PublisherRow].
-extension TablePublisherRowExt on Table<PublisherRow> {
+/// Extension methods for table defined in [Publisher].
+extension TablePublisherExt on Table<Publisher> {
   /// Insert row into the `publishers` table.
   ///
   /// Returns a [InsertSingle] statement on which `.execute` must be
   /// called for the row to be inserted.
-  InsertSingle<PublisherRow> insert({
+  InsertSingle<Publisher> insert({
     required Expr<String> publisherId,
     Expr<String?>? description,
     Expr<String?>? websiteUrl,
@@ -16167,7 +16149,7 @@ extension TablePublisherRowExt on Table<PublisherRow> {
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
   /// called for the row to be inserted or updated.
-  UpsertSingle<PublisherRow> upsert({
+  UpsertSingle<Publisher> upsert({
     required Expr<String> publisherId,
     Expr<String?>? description,
     Expr<String?>? websiteUrl,
@@ -16207,7 +16189,7 @@ extension TablePublisherRowExt on Table<PublisherRow> {
   ///
   /// Returns a [InsertSingle] statement on which `.execute` must be
   /// called for the row to be inserted.
-  InsertSingle<PublisherRow> insertValue({
+  InsertSingle<Publisher> insertValue({
     required String publisherId,
     String? description,
     String? websiteUrl,
@@ -16242,7 +16224,7 @@ extension TablePublisherRowExt on Table<PublisherRow> {
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
   /// called for the row to be inserted or updated.
-  UpsertSingle<PublisherRow> upsertValue({
+  UpsertSingle<Publisher> upsertValue({
     required String publisherId,
     String? description,
     String? websiteUrl,
@@ -16295,7 +16277,7 @@ extension TablePublisherRowExt on Table<PublisherRow> {
   ///
   /// Returns a [Insert] statement on which `.execute` must be
   /// called for the rows to be inserted.
-  Insert<PublisherRow> insertValuesMapped<T>(
+  Insert<Publisher> insertValuesMapped<T>(
     Iterable<T> rows, {
     required String Function(T row) publisherId,
     String? Function(T row)? description,
@@ -16331,18 +16313,18 @@ extension TablePublisherRowExt on Table<PublisherRow> {
   /// To delete multiple rows, using `.where()` to filter which rows
   /// should be deleted. If you wish to delete all rows, use
   /// `.where((_) => toExpr(true)).delete()`.
-  DeleteSingle<PublisherRow> delete(String publisherId) => $ForGeneratedCode
-      .deleteSingle(byKey(publisherId), _$PublisherRow._$table);
+  DeleteSingle<Publisher> delete(String publisherId) =>
+      $ForGeneratedCode.deleteSingle(byKey(publisherId), _$Publisher._$table);
 }
 
 /// Extension methods for building queries against the `publishers` table.
-extension QueryPublisherRowExt on Query<(Expr<PublisherRow>,)> {
+extension QueryPublisherExt on Query<(Expr<Publisher>,)> {
   /// Lookup a single row in `publishers` table using the _primary key_.
   ///
   /// Returns a [QuerySingle] object, which returns at-most one row,
   /// when `.fetch()` is called.
-  QuerySingle<(Expr<PublisherRow>,)> byKey(String publisherId) => where(
-    (publisherRow) => publisherRow.publisherId.equalsValue(publisherId),
+  QuerySingle<(Expr<Publisher>,)> byKey(String publisherId) => where(
+    (publisher) => publisher.publisherId.equalsValue(publisherId),
   ).first;
 
   /// Update all rows in the `publishers` table matching this [Query].
@@ -16372,10 +16354,10 @@ extension QueryPublisherRowExt on Query<(Expr<PublisherRow>,)> {
   /// > the expressions for updating the rows. You should **never** invoke
   /// > the `set` function more than once, and the result should always
   /// > be returned immediately.
-  Update<PublisherRow> update(
-    UpdateSet<PublisherRow> Function(
-      Expr<PublisherRow> publisherRow,
-      UpdateSet<PublisherRow> Function({
+  Update<Publisher> update(
+    UpdateSet<Publisher> Function(
+      Expr<Publisher> publisher,
+      UpdateSet<Publisher> Function({
         Expr<String> publisherId,
         Expr<String?> description,
         Expr<String?> websiteUrl,
@@ -16389,11 +16371,11 @@ extension QueryPublisherRowExt on Query<(Expr<PublisherRow>,)> {
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.update<PublisherRow>(
+  ) => $ForGeneratedCode.update<Publisher>(
     this,
-    _$PublisherRow._$table,
-    (publisherRow) => updateBuilder(
-      publisherRow,
+    _$Publisher._$table,
+    (publisher) => updateBuilder(
+      publisher,
       ({
         Expr<String>? publisherId,
         Expr<String?>? description,
@@ -16404,7 +16386,7 @@ extension QueryPublisherRowExt on Query<(Expr<PublisherRow>,)> {
         Expr<bool>? isAbandoned,
         Expr<bool>? isModerated,
         Expr<DateTime?>? moderatedAt,
-      }) => $ForGeneratedCode.buildUpdate<PublisherRow>([
+      }) => $ForGeneratedCode.buildUpdate<Publisher>([
         publisherId,
         description,
         websiteUrl,
@@ -16422,12 +16404,12 @@ extension QueryPublisherRowExt on Query<(Expr<PublisherRow>,)> {
   ///
   /// Returns a [Delete] statement on which `.execute()` must be called
   /// for the rows to be deleted.
-  Delete<PublisherRow> delete() =>
-      $ForGeneratedCode.delete(this, _$PublisherRow._$table);
+  Delete<Publisher> delete() =>
+      $ForGeneratedCode.delete(this, _$Publisher._$table);
 }
 
 /// Extension methods for building point queries against the `publishers` table.
-extension QuerySinglePublisherRowExt on QuerySingle<(Expr<PublisherRow>,)> {
+extension QuerySinglePublisherExt on QuerySingle<(Expr<Publisher>,)> {
   /// Update the row (if any) in the `publishers` table matching this
   /// [QuerySingle].
   ///
@@ -16457,10 +16439,10 @@ extension QuerySinglePublisherRowExt on QuerySingle<(Expr<PublisherRow>,)> {
   /// > the expressions for updating the rows. You should **never** invoke
   /// > the `set` function more than once, and the result should always
   /// > be returned immediately.
-  UpdateSingle<PublisherRow> update(
-    UpdateSet<PublisherRow> Function(
-      Expr<PublisherRow> publisherRow,
-      UpdateSet<PublisherRow> Function({
+  UpdateSingle<Publisher> update(
+    UpdateSet<Publisher> Function(
+      Expr<Publisher> publisher,
+      UpdateSet<Publisher> Function({
         Expr<String> publisherId,
         Expr<String?> description,
         Expr<String?> websiteUrl,
@@ -16474,11 +16456,11 @@ extension QuerySinglePublisherRowExt on QuerySingle<(Expr<PublisherRow>,)> {
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateSingle<PublisherRow>(
+  ) => $ForGeneratedCode.updateSingle<Publisher>(
     this,
-    _$PublisherRow._$table,
-    (publisherRow) => updateBuilder(
-      publisherRow,
+    _$Publisher._$table,
+    (publisher) => updateBuilder(
+      publisher,
       ({
         Expr<String>? publisherId,
         Expr<String?>? description,
@@ -16489,7 +16471,7 @@ extension QuerySinglePublisherRowExt on QuerySingle<(Expr<PublisherRow>,)> {
         Expr<bool>? isAbandoned,
         Expr<bool>? isModerated,
         Expr<DateTime?>? moderatedAt,
-      }) => $ForGeneratedCode.buildUpdate<PublisherRow>([
+      }) => $ForGeneratedCode.buildUpdate<Publisher>([
         publisherId,
         description,
         websiteUrl,
@@ -16508,12 +16490,12 @@ extension QuerySinglePublisherRowExt on QuerySingle<(Expr<PublisherRow>,)> {
   /// Returns a [DeleteSingle] statement on which `.execute()` must be called
   /// for the row to be deleted. The resulting statement will **not**
   /// fail, if there are no rows matching this query exists.
-  DeleteSingle<PublisherRow> delete() =>
-      $ForGeneratedCode.deleteSingle(this, _$PublisherRow._$table);
+  DeleteSingle<Publisher> delete() =>
+      $ForGeneratedCode.deleteSingle(this, _$Publisher._$table);
 }
 
 /// Extension methods for expressions on a row in the `publishers` table.
-extension ExpressionPublisherRowExt on Expr<PublisherRow> {
+extension ExpressionPublisherExt on Expr<Publisher> {
   /// The domain name of the publisher.
   Expr<String> get publisherId =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
@@ -16547,27 +16529,27 @@ extension ExpressionPublisherRowExt on Expr<PublisherRow> {
   /// Get [SubQuery] of rows from the `packages` table which
   /// reference this row.
   ///
-  /// This returns a [SubQuery] of [PackageRow] rows,
-  /// where [PackageRow.publisherId]
-  /// references [PublisherRow.publisherId]
+  /// This returns a [SubQuery] of [Package] rows,
+  /// where [Package.publisherId]
+  /// references [Publisher.publisherId]
   /// in this row.
-  SubQuery<(Expr<PackageRow>,)> get packages => $ForGeneratedCode
-      .subqueryTable(_$PackageRow._$table)
+  SubQuery<(Expr<Package>,)> get packages => $ForGeneratedCode
+      .subqueryTable(_$Package._$table)
       .where((r) => r.publisherId.equalsUnlessNull(publisherId));
 
   /// Get [SubQuery] of rows from the `publisherMembers` table which
   /// reference this row.
   ///
-  /// This returns a [SubQuery] of [PublisherMemberRow] rows,
-  /// where [PublisherMemberRow.publisherId]
-  /// references [PublisherRow.publisherId]
+  /// This returns a [SubQuery] of [PublisherMember] rows,
+  /// where [PublisherMember.publisherId]
+  /// references [Publisher.publisherId]
   /// in this row.
-  SubQuery<(Expr<PublisherMemberRow>,)> get members => $ForGeneratedCode
-      .subqueryTable(_$PublisherMemberRow._$table)
+  SubQuery<(Expr<PublisherMember>,)> get members => $ForGeneratedCode
+      .subqueryTable(_$PublisherMember._$table)
       .where((r) => r.publisherId.equalsUnlessNull(publisherId));
 }
 
-extension ExpressionNullablePublisherRowExt on Expr<PublisherRow?> {
+extension ExpressionNullablePublisherExt on Expr<Publisher?> {
   /// The domain name of the publisher.
   Expr<String?> get publisherId =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
@@ -16601,27 +16583,27 @@ extension ExpressionNullablePublisherRowExt on Expr<PublisherRow?> {
   /// Get [SubQuery] of rows from the `packages` table which
   /// reference this row.
   ///
-  /// This returns a [SubQuery] of [PackageRow] rows,
-  /// where [PackageRow.publisherId]
-  /// references [PublisherRow.publisherId]
+  /// This returns a [SubQuery] of [Package] rows,
+  /// where [Package.publisherId]
+  /// references [Publisher.publisherId]
   /// in this row, if any.
   ///
   /// If this row is `NULL` the subquery is always be empty.
-  SubQuery<(Expr<PackageRow>,)> get packages => $ForGeneratedCode
-      .subqueryTable(_$PackageRow._$table)
+  SubQuery<(Expr<Package>,)> get packages => $ForGeneratedCode
+      .subqueryTable(_$Package._$table)
       .where((r) => r.publisherId.equalsUnlessNull(publisherId));
 
   /// Get [SubQuery] of rows from the `publisherMembers` table which
   /// reference this row.
   ///
-  /// This returns a [SubQuery] of [PublisherMemberRow] rows,
-  /// where [PublisherMemberRow.publisherId]
-  /// references [PublisherRow.publisherId]
+  /// This returns a [SubQuery] of [PublisherMember] rows,
+  /// where [PublisherMember.publisherId]
+  /// references [Publisher.publisherId]
   /// in this row, if any.
   ///
   /// If this row is `NULL` the subquery is always be empty.
-  SubQuery<(Expr<PublisherMemberRow>,)> get members => $ForGeneratedCode
-      .subqueryTable(_$PublisherMemberRow._$table)
+  SubQuery<(Expr<PublisherMember>,)> get members => $ForGeneratedCode
+      .subqueryTable(_$PublisherMember._$table)
       .where((r) => r.publisherId.equalsUnlessNull(publisherId));
 
   /// Check if the row is not `NULL`.
@@ -16641,74 +16623,74 @@ extension ExpressionNullablePublisherRowExt on Expr<PublisherRow?> {
   Expr<bool> isNull() => isNotNull().not();
 }
 
-extension InnerJoinPublisherRowPackageRowExt
-    on InnerJoin<(Expr<PublisherRow>,), (Expr<PackageRow>,)> {
+extension InnerJoinPublisherPackageExt
+    on InnerJoin<(Expr<Publisher>,), (Expr<Package>,)> {
   /// Join using the `publisher` _foreign key_.
   ///
-  /// This will match rows where [PublisherRow.publisherId] = [PackageRow.publisherId].
-  Query<(Expr<PublisherRow>, Expr<PackageRow>)> usingPublisher() =>
+  /// This will match rows where [Publisher.publisherId] = [Package.publisherId].
+  Query<(Expr<Publisher>, Expr<Package>)> usingPublisher() =>
       on((a, b) => a.publisherId.equalsUnlessNull(b.publisherId));
 }
 
-extension LeftJoinPublisherRowPackageRowExt
-    on LeftJoin<(Expr<PublisherRow>,), (Expr<PackageRow>,)> {
+extension LeftJoinPublisherPackageExt
+    on LeftJoin<(Expr<Publisher>,), (Expr<Package>,)> {
   /// Join using the `publisher` _foreign key_.
   ///
-  /// This will match rows where [PublisherRow.publisherId] = [PackageRow.publisherId].
-  Query<(Expr<PublisherRow>, Expr<PackageRow?>)> usingPublisher() =>
+  /// This will match rows where [Publisher.publisherId] = [Package.publisherId].
+  Query<(Expr<Publisher>, Expr<Package?>)> usingPublisher() =>
       on((a, b) => a.publisherId.equalsUnlessNull(b.publisherId));
 }
 
-extension RightJoinPublisherRowPackageRowExt
-    on RightJoin<(Expr<PublisherRow>,), (Expr<PackageRow>,)> {
+extension RightJoinPublisherPackageExt
+    on RightJoin<(Expr<Publisher>,), (Expr<Package>,)> {
   /// Join using the `publisher` _foreign key_.
   ///
-  /// This will match rows where [PublisherRow.publisherId] = [PackageRow.publisherId].
-  Query<(Expr<PublisherRow?>, Expr<PackageRow>)> usingPublisher() =>
+  /// This will match rows where [Publisher.publisherId] = [Package.publisherId].
+  Query<(Expr<Publisher?>, Expr<Package>)> usingPublisher() =>
       on((a, b) => a.publisherId.equalsUnlessNull(b.publisherId));
 }
 
-extension InnerJoinPublisherRowPublisherMemberRowExt
-    on InnerJoin<(Expr<PublisherRow>,), (Expr<PublisherMemberRow>,)> {
+extension InnerJoinPublisherPublisherMemberExt
+    on InnerJoin<(Expr<Publisher>,), (Expr<PublisherMember>,)> {
   /// Join using the `publisher` _foreign key_.
   ///
-  /// This will match rows where [PublisherRow.publisherId] = [PublisherMemberRow.publisherId].
-  Query<(Expr<PublisherRow>, Expr<PublisherMemberRow>)> usingPublisher() =>
+  /// This will match rows where [Publisher.publisherId] = [PublisherMember.publisherId].
+  Query<(Expr<Publisher>, Expr<PublisherMember>)> usingPublisher() =>
       on((a, b) => a.publisherId.equalsUnlessNull(b.publisherId));
 }
 
-extension LeftJoinPublisherRowPublisherMemberRowExt
-    on LeftJoin<(Expr<PublisherRow>,), (Expr<PublisherMemberRow>,)> {
+extension LeftJoinPublisherPublisherMemberExt
+    on LeftJoin<(Expr<Publisher>,), (Expr<PublisherMember>,)> {
   /// Join using the `publisher` _foreign key_.
   ///
-  /// This will match rows where [PublisherRow.publisherId] = [PublisherMemberRow.publisherId].
-  Query<(Expr<PublisherRow>, Expr<PublisherMemberRow?>)> usingPublisher() =>
+  /// This will match rows where [Publisher.publisherId] = [PublisherMember.publisherId].
+  Query<(Expr<Publisher>, Expr<PublisherMember?>)> usingPublisher() =>
       on((a, b) => a.publisherId.equalsUnlessNull(b.publisherId));
 }
 
-extension RightJoinPublisherRowPublisherMemberRowExt
-    on RightJoin<(Expr<PublisherRow>,), (Expr<PublisherMemberRow>,)> {
+extension RightJoinPublisherPublisherMemberExt
+    on RightJoin<(Expr<Publisher>,), (Expr<PublisherMember>,)> {
   /// Join using the `publisher` _foreign key_.
   ///
-  /// This will match rows where [PublisherRow.publisherId] = [PublisherMemberRow.publisherId].
-  Query<(Expr<PublisherRow?>, Expr<PublisherMemberRow>)> usingPublisher() =>
+  /// This will match rows where [Publisher.publisherId] = [PublisherMember.publisherId].
+  Query<(Expr<Publisher?>, Expr<PublisherMember>)> usingPublisher() =>
       on((a, b) => a.publisherId.equalsUnlessNull(b.publisherId));
 }
 
-/// `Table<PublisherRow>` conflict targets for use with `.onConflict`.
-enum PublisherRowConflict {
+/// `Table<Publisher>` conflict targets for use with `.onConflict`.
+enum PublisherConflict {
   /// Conflict with an existing row that has a matching primary key.
   ///
   /// Thus, the other row has matching values for:
   /// `publisherId`.
   primaryKey(['publisher_id']);
 
-  const PublisherRowConflict(this._fields);
+  const PublisherConflict(this._fields);
 
   final List<String> _fields;
 }
 
-extension InsertPublisherRowExt on Insert<PublisherRow> {
+extension InsertPublisherExt on Insert<Publisher> {
   /// Build an `INSERT` statement with an `ON CONFLICT` clause.
   ///
   /// The [target] argument specifies the _conflict target_ to be
@@ -16718,7 +16700,7 @@ extension InsertPublisherRowExt on Insert<PublisherRow> {
   /// If a row to be inserted violates the _conflict target_ constraint,
   /// then the conflict action is triggered:
   /// * `.doNothing()` to skip insertion of the new row, and,
-  /// * `.update((publisherRow, excluded, set) => set(...))` to
+  /// * `.update((publisher, excluded, set) => set(...))` to
   ///   update the conflicting row.
   ///
   /// If a row to be inserted violates a constraint other than the one
@@ -16726,18 +16708,18 @@ extension InsertPublisherRowExt on Insert<PublisherRow> {
   /// will fail.
   ///
   /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
-  InsertOnConflict<PublisherRow> onConflict(PublisherRowConflict target) =>
+  InsertOnConflict<Publisher> onConflict(PublisherConflict target) =>
       $ForGeneratedCode.insertOnConflict(this, target._fields);
 }
 
-extension InsertOnConflictPublisherRowExt on InsertOnConflict<PublisherRow> {
+extension InsertOnConflictPublisherExt on InsertOnConflict<Publisher> {
   /// Build an `INSERT` statement an [upsert-clause][1].
   ///
   /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
   /// constraint previously specified as _conflict target_, the existing
   /// row is updated using the expressions defined with the
   /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
-  ///   * `publisherRow` an [Expr] representing the existing row in
+  ///   * `publisher` an [Expr] representing the existing row in
   ///     the database,
   ///   * `excluded` an [Expr] representing the row to be inserted in the
   ///     database, and,
@@ -16771,11 +16753,11 @@ extension InsertOnConflictPublisherRowExt on InsertOnConflict<PublisherRow> {
   /// > be returned immediately.
   ///
   /// [1]: https://www.sqlite.org/lang_upsert.html
-  Upsert<PublisherRow> update(
-    UpdateSet<PublisherRow> Function(
-      Expr<PublisherRow> publisherRow,
-      Expr<PublisherRow> excluded,
-      UpdateSet<PublisherRow> Function({
+  Upsert<Publisher> update(
+    UpdateSet<Publisher> Function(
+      Expr<Publisher> publisher,
+      Expr<Publisher> excluded,
+      UpdateSet<Publisher> Function({
         Expr<String> publisherId,
         Expr<String?> description,
         Expr<String?> websiteUrl,
@@ -16789,10 +16771,10 @@ extension InsertOnConflictPublisherRowExt on InsertOnConflict<PublisherRow> {
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateOnConflict<PublisherRow>(
+  ) => $ForGeneratedCode.updateOnConflict<Publisher>(
     this,
-    (publisherRow, excluded) => updateBuilder(
-      publisherRow,
+    (publisher, excluded) => updateBuilder(
+      publisher,
       excluded,
       ({
         Expr<String>? publisherId,
@@ -16804,7 +16786,7 @@ extension InsertOnConflictPublisherRowExt on InsertOnConflict<PublisherRow> {
         Expr<bool>? isAbandoned,
         Expr<bool>? isModerated,
         Expr<DateTime?>? moderatedAt,
-      }) => $ForGeneratedCode.buildUpdate<PublisherRow>([
+      }) => $ForGeneratedCode.buildUpdate<Publisher>([
         publisherId,
         description,
         websiteUrl,
@@ -16819,7 +16801,7 @@ extension InsertOnConflictPublisherRowExt on InsertOnConflict<PublisherRow> {
   );
 }
 
-extension InsertSinglePublisherRowExt on InsertSingle<PublisherRow> {
+extension InsertSinglePublisherExt on InsertSingle<Publisher> {
   /// Build an `INSERT` statement with an `ON CONFLICT` clause.
   ///
   /// The [target] argument specifies the _conflict target_ to be
@@ -16829,7 +16811,7 @@ extension InsertSinglePublisherRowExt on InsertSingle<PublisherRow> {
   /// If a row to be inserted violates the _conflict target_ constraint,
   /// then the conflict action is triggered:
   /// * `.doNothing()` to skip insertion of the new row, and,
-  /// * `.update((publisherRow, excluded, set) => set(...))` to
+  /// * `.update((publisher, excluded, set) => set(...))` to
   ///   update the conflicting row.
   ///
   /// If a row to be inserted violates a constraint other than the one
@@ -16837,20 +16819,19 @@ extension InsertSinglePublisherRowExt on InsertSingle<PublisherRow> {
   /// will fail.
   ///
   /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
-  InsertOnConflictSingle<PublisherRow> onConflict(
-    PublisherRowConflict target,
-  ) => $ForGeneratedCode.insertOnConflictSingle(this, target._fields);
+  InsertOnConflictSingle<Publisher> onConflict(PublisherConflict target) =>
+      $ForGeneratedCode.insertOnConflictSingle(this, target._fields);
 }
 
-extension InsertOnConflictSinglePublisherRowExt
-    on InsertOnConflictSingle<PublisherRow> {
+extension InsertOnConflictSinglePublisherExt
+    on InsertOnConflictSingle<Publisher> {
   /// Build an `INSERT` statement an [upsert-clause][1].
   ///
   /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
   /// constraint previously specified as _conflict target_, the existing
   /// row is updated using the expressions defined with the
   /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
-  ///   * `publisherRow` an [Expr] representing the existing row in
+  ///   * `publisher` an [Expr] representing the existing row in
   ///     the database,
   ///   * `excluded` an [Expr] representing the row to be inserted in the
   ///     database, and,
@@ -16884,11 +16865,11 @@ extension InsertOnConflictSinglePublisherRowExt
   /// > be returned immediately.
   ///
   /// [1]: https://www.sqlite.org/lang_upsert.html
-  UpsertSingle<PublisherRow> update(
-    UpdateSet<PublisherRow> Function(
-      Expr<PublisherRow> publisherRow,
-      Expr<PublisherRow> excluded,
-      UpdateSet<PublisherRow> Function({
+  UpsertSingle<Publisher> update(
+    UpdateSet<Publisher> Function(
+      Expr<Publisher> publisher,
+      Expr<Publisher> excluded,
+      UpdateSet<Publisher> Function({
         Expr<String> publisherId,
         Expr<String?> description,
         Expr<String?> websiteUrl,
@@ -16902,10 +16883,10 @@ extension InsertOnConflictSinglePublisherRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateOnConflictSingle<PublisherRow>(
+  ) => $ForGeneratedCode.updateOnConflictSingle<Publisher>(
     this,
-    (publisherRow, excluded) => updateBuilder(
-      publisherRow,
+    (publisher, excluded) => updateBuilder(
+      publisher,
       excluded,
       ({
         Expr<String>? publisherId,
@@ -16917,7 +16898,7 @@ extension InsertOnConflictSinglePublisherRowExt
         Expr<bool>? isAbandoned,
         Expr<bool>? isModerated,
         Expr<DateTime?>? moderatedAt,
-      }) => $ForGeneratedCode.buildUpdate<PublisherRow>([
+      }) => $ForGeneratedCode.buildUpdate<Publisher>([
         publisherId,
         description,
         websiteUrl,
@@ -16932,8 +16913,8 @@ extension InsertOnConflictSinglePublisherRowExt
   );
 }
 
-final class _$PublisherMemberRow extends PublisherMemberRow {
-  _$PublisherMemberRow._(
+final class _$PublisherMember extends PublisherMember {
+  _$PublisherMember._(
     this.publisherId,
     this.userId,
     this.createdAt,
@@ -17029,10 +17010,10 @@ final class _$PublisherMemberRow extends PublisherMemberRow {
         columns: ['user_id', 'publisher_id'],
       ),
     ],
-    readRow: _$PublisherMemberRow._$fromDatabase,
+    readRow: _$PublisherMember._$fromDatabase,
   );
 
-  static PublisherMemberRow? _$fromDatabase(RowReader row) {
+  static PublisherMember? _$fromDatabase(RowReader row) {
     final publisherId = row.readString();
     final userId = row.readString();
     final createdAt = row.readDateTime();
@@ -17045,7 +17026,7 @@ final class _$PublisherMemberRow extends PublisherMemberRow {
         role == null) {
       return null;
     }
-    return _$PublisherMemberRow._(
+    return _$PublisherMember._(
       publisherId!,
       userId!,
       createdAt!,
@@ -17056,16 +17037,16 @@ final class _$PublisherMemberRow extends PublisherMemberRow {
 
   @override
   String toString() =>
-      'PublisherMemberRow(publisherId: "$publisherId", userId: "$userId", createdAt: "$createdAt", updatedAt: "$updatedAt", role: "$role")';
+      'PublisherMember(publisherId: "$publisherId", userId: "$userId", createdAt: "$createdAt", updatedAt: "$updatedAt", role: "$role")';
 }
 
-/// Extension methods for table defined in [PublisherMemberRow].
-extension TablePublisherMemberRowExt on Table<PublisherMemberRow> {
+/// Extension methods for table defined in [PublisherMember].
+extension TablePublisherMemberExt on Table<PublisherMember> {
   /// Insert row into the `publisherMembers` table.
   ///
   /// Returns a [InsertSingle] statement on which `.execute` must be
   /// called for the row to be inserted.
-  InsertSingle<PublisherMemberRow> insert({
+  InsertSingle<PublisherMember> insert({
     required Expr<String> publisherId,
     required Expr<String> userId,
     required Expr<DateTime> createdAt,
@@ -17086,7 +17067,7 @@ extension TablePublisherMemberRowExt on Table<PublisherMemberRow> {
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
   /// called for the row to be inserted or updated.
-  UpsertSingle<PublisherMemberRow> upsert({
+  UpsertSingle<PublisherMember> upsert({
     required Expr<String> publisherId,
     required Expr<String> userId,
     required Expr<DateTime> createdAt,
@@ -17113,7 +17094,7 @@ extension TablePublisherMemberRowExt on Table<PublisherMemberRow> {
   ///
   /// Returns a [InsertSingle] statement on which `.execute` must be
   /// called for the row to be inserted.
-  InsertSingle<PublisherMemberRow> insertValue({
+  InsertSingle<PublisherMember> insertValue({
     required String publisherId,
     required String userId,
     required DateTime createdAt,
@@ -17140,7 +17121,7 @@ extension TablePublisherMemberRowExt on Table<PublisherMemberRow> {
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
   /// called for the row to be inserted or updated.
-  UpsertSingle<PublisherMemberRow> upsertValue({
+  UpsertSingle<PublisherMember> upsertValue({
     required String publisherId,
     required String userId,
     required DateTime createdAt,
@@ -17180,7 +17161,7 @@ extension TablePublisherMemberRowExt on Table<PublisherMemberRow> {
   ///
   /// Returns a [Insert] statement on which `.execute` must be
   /// called for the rows to be inserted.
-  Insert<PublisherMemberRow> insertValuesMapped<T>(
+  Insert<PublisherMember> insertValuesMapped<T>(
     Iterable<T> rows, {
     required String Function(T row) publisherId,
     required String Function(T row) userId,
@@ -17202,26 +17183,26 @@ extension TablePublisherMemberRowExt on Table<PublisherMemberRow> {
   /// To delete multiple rows, using `.where()` to filter which rows
   /// should be deleted. If you wish to delete all rows, use
   /// `.where((_) => toExpr(true)).delete()`.
-  DeleteSingle<PublisherMemberRow> delete(String publisherId, String userId) =>
+  DeleteSingle<PublisherMember> delete(String publisherId, String userId) =>
       $ForGeneratedCode.deleteSingle(
         byKey(publisherId, userId),
-        _$PublisherMemberRow._$table,
+        _$PublisherMember._$table,
       );
 }
 
 /// Extension methods for building queries against the `publisherMembers` table.
-extension QueryPublisherMemberRowExt on Query<(Expr<PublisherMemberRow>,)> {
+extension QueryPublisherMemberExt on Query<(Expr<PublisherMember>,)> {
   /// Lookup a single row in `publisherMembers` table using the _primary key_.
   ///
   /// Returns a [QuerySingle] object, which returns at-most one row,
   /// when `.fetch()` is called.
-  QuerySingle<(Expr<PublisherMemberRow>,)> byKey(
+  QuerySingle<(Expr<PublisherMember>,)> byKey(
     String publisherId,
     String userId,
   ) => where(
-    (publisherMemberRow) =>
-        publisherMemberRow.publisherId.equalsValue(publisherId) &
-        publisherMemberRow.userId.equalsValue(userId),
+    (publisherMember) =>
+        publisherMember.publisherId.equalsValue(publisherId) &
+        publisherMember.userId.equalsValue(userId),
   ).first;
 
   /// Update all rows in the `publisherMembers` table matching this [Query].
@@ -17251,10 +17232,10 @@ extension QueryPublisherMemberRowExt on Query<(Expr<PublisherMemberRow>,)> {
   /// > the expressions for updating the rows. You should **never** invoke
   /// > the `set` function more than once, and the result should always
   /// > be returned immediately.
-  Update<PublisherMemberRow> update(
-    UpdateSet<PublisherMemberRow> Function(
-      Expr<PublisherMemberRow> publisherMemberRow,
-      UpdateSet<PublisherMemberRow> Function({
+  Update<PublisherMember> update(
+    UpdateSet<PublisherMember> Function(
+      Expr<PublisherMember> publisherMember,
+      UpdateSet<PublisherMember> Function({
         Expr<String> publisherId,
         Expr<String> userId,
         Expr<DateTime> createdAt,
@@ -17264,18 +17245,18 @@ extension QueryPublisherMemberRowExt on Query<(Expr<PublisherMemberRow>,)> {
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.update<PublisherMemberRow>(
+  ) => $ForGeneratedCode.update<PublisherMember>(
     this,
-    _$PublisherMemberRow._$table,
-    (publisherMemberRow) => updateBuilder(
-      publisherMemberRow,
+    _$PublisherMember._$table,
+    (publisherMember) => updateBuilder(
+      publisherMember,
       ({
         Expr<String>? publisherId,
         Expr<String>? userId,
         Expr<DateTime>? createdAt,
         Expr<DateTime>? updatedAt,
         Expr<String>? role,
-      }) => $ForGeneratedCode.buildUpdate<PublisherMemberRow>([
+      }) => $ForGeneratedCode.buildUpdate<PublisherMember>([
         publisherId,
         userId,
         createdAt,
@@ -17289,13 +17270,13 @@ extension QueryPublisherMemberRowExt on Query<(Expr<PublisherMemberRow>,)> {
   ///
   /// Returns a [Delete] statement on which `.execute()` must be called
   /// for the rows to be deleted.
-  Delete<PublisherMemberRow> delete() =>
-      $ForGeneratedCode.delete(this, _$PublisherMemberRow._$table);
+  Delete<PublisherMember> delete() =>
+      $ForGeneratedCode.delete(this, _$PublisherMember._$table);
 }
 
 /// Extension methods for building point queries against the `publisherMembers` table.
-extension QuerySinglePublisherMemberRowExt
-    on QuerySingle<(Expr<PublisherMemberRow>,)> {
+extension QuerySinglePublisherMemberExt
+    on QuerySingle<(Expr<PublisherMember>,)> {
   /// Update the row (if any) in the `publisherMembers` table matching this
   /// [QuerySingle].
   ///
@@ -17325,10 +17306,10 @@ extension QuerySinglePublisherMemberRowExt
   /// > the expressions for updating the rows. You should **never** invoke
   /// > the `set` function more than once, and the result should always
   /// > be returned immediately.
-  UpdateSingle<PublisherMemberRow> update(
-    UpdateSet<PublisherMemberRow> Function(
-      Expr<PublisherMemberRow> publisherMemberRow,
-      UpdateSet<PublisherMemberRow> Function({
+  UpdateSingle<PublisherMember> update(
+    UpdateSet<PublisherMember> Function(
+      Expr<PublisherMember> publisherMember,
+      UpdateSet<PublisherMember> Function({
         Expr<String> publisherId,
         Expr<String> userId,
         Expr<DateTime> createdAt,
@@ -17338,18 +17319,18 @@ extension QuerySinglePublisherMemberRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateSingle<PublisherMemberRow>(
+  ) => $ForGeneratedCode.updateSingle<PublisherMember>(
     this,
-    _$PublisherMemberRow._$table,
-    (publisherMemberRow) => updateBuilder(
-      publisherMemberRow,
+    _$PublisherMember._$table,
+    (publisherMember) => updateBuilder(
+      publisherMember,
       ({
         Expr<String>? publisherId,
         Expr<String>? userId,
         Expr<DateTime>? createdAt,
         Expr<DateTime>? updatedAt,
         Expr<String>? role,
-      }) => $ForGeneratedCode.buildUpdate<PublisherMemberRow>([
+      }) => $ForGeneratedCode.buildUpdate<PublisherMember>([
         publisherId,
         userId,
         createdAt,
@@ -17364,12 +17345,12 @@ extension QuerySinglePublisherMemberRowExt
   /// Returns a [DeleteSingle] statement on which `.execute()` must be called
   /// for the row to be deleted. The resulting statement will **not**
   /// fail, if there are no rows matching this query exists.
-  DeleteSingle<PublisherMemberRow> delete() =>
-      $ForGeneratedCode.deleteSingle(this, _$PublisherMemberRow._$table);
+  DeleteSingle<PublisherMember> delete() =>
+      $ForGeneratedCode.deleteSingle(this, _$PublisherMember._$table);
 }
 
 /// Extension methods for expressions on a row in the `publisherMembers` table.
-extension ExpressionPublisherMemberRowExt on Expr<PublisherMemberRow> {
+extension ExpressionPublisherMemberExt on Expr<PublisherMember> {
   Expr<String> get publisherId =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
 
@@ -17391,10 +17372,10 @@ extension ExpressionPublisherMemberRowExt on Expr<PublisherMemberRow> {
   /// [publisherId].
   ///
   /// The gets the row from table `publishers` where
-  /// [PublisherRow.publisherId]
+  /// [Publisher.publisherId]
   /// is equal to [publisherId].
-  Expr<PublisherRow> get publisher => $ForGeneratedCode
-      .subqueryTable(_$PublisherRow._$table)
+  Expr<Publisher> get publisher => $ForGeneratedCode
+      .subqueryTable(_$Publisher._$table)
       .where((r) => r.publisherId.equalsUnlessNull(publisherId))
       .first
       .asNotNull();
@@ -17404,16 +17385,16 @@ extension ExpressionPublisherMemberRowExt on Expr<PublisherMemberRow> {
   /// [userId].
   ///
   /// The gets the row from table `users` where
-  /// [UserRow.userId]
+  /// [User.userId]
   /// is equal to [userId].
-  Expr<UserRow> get user => $ForGeneratedCode
-      .subqueryTable(_$UserRow._$table)
+  Expr<User> get user => $ForGeneratedCode
+      .subqueryTable(_$User._$table)
       .where((r) => r.userId.equalsUnlessNull(userId))
       .first
       .asNotNull();
 }
 
-extension ExpressionNullablePublisherMemberRowExt on Expr<PublisherMemberRow?> {
+extension ExpressionNullablePublisherMemberExt on Expr<PublisherMember?> {
   Expr<String?> get publisherId =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
 
@@ -17435,12 +17416,12 @@ extension ExpressionNullablePublisherMemberRowExt on Expr<PublisherMemberRow?> {
   /// [publisherId].
   ///
   /// The gets the row from table `publishers` where
-  /// [PublisherRow.publisherId]
+  /// [Publisher.publisherId]
   /// is equal to [publisherId], if any.
   ///
   /// If this row is `NULL` the subquery is always return `NULL`.
-  Expr<PublisherRow?> get publisher => $ForGeneratedCode
-      .subqueryTable(_$PublisherRow._$table)
+  Expr<Publisher?> get publisher => $ForGeneratedCode
+      .subqueryTable(_$Publisher._$table)
       .where((r) => r.publisherId.equalsUnlessNull(publisherId))
       .first;
 
@@ -17449,12 +17430,12 @@ extension ExpressionNullablePublisherMemberRowExt on Expr<PublisherMemberRow?> {
   /// [userId].
   ///
   /// The gets the row from table `users` where
-  /// [UserRow.userId]
+  /// [User.userId]
   /// is equal to [userId], if any.
   ///
   /// If this row is `NULL` the subquery is always return `NULL`.
-  Expr<UserRow?> get user => $ForGeneratedCode
-      .subqueryTable(_$UserRow._$table)
+  Expr<User?> get user => $ForGeneratedCode
+      .subqueryTable(_$User._$table)
       .where((r) => r.userId.equalsUnlessNull(userId))
       .first;
 
@@ -17475,74 +17456,74 @@ extension ExpressionNullablePublisherMemberRowExt on Expr<PublisherMemberRow?> {
   Expr<bool> isNull() => isNotNull().not();
 }
 
-extension InnerJoinPublisherMemberRowPublisherRowExt
-    on InnerJoin<(Expr<PublisherMemberRow>,), (Expr<PublisherRow>,)> {
+extension InnerJoinPublisherMemberPublisherExt
+    on InnerJoin<(Expr<PublisherMember>,), (Expr<Publisher>,)> {
   /// Join using the `publisher` _foreign key_.
   ///
-  /// This will match rows where [PublisherMemberRow.publisherId] = [PublisherRow.publisherId].
-  Query<(Expr<PublisherMemberRow>, Expr<PublisherRow>)> usingPublisher() =>
+  /// This will match rows where [PublisherMember.publisherId] = [Publisher.publisherId].
+  Query<(Expr<PublisherMember>, Expr<Publisher>)> usingPublisher() =>
       on((a, b) => b.publisherId.equalsUnlessNull(a.publisherId));
 }
 
-extension LeftJoinPublisherMemberRowPublisherRowExt
-    on LeftJoin<(Expr<PublisherMemberRow>,), (Expr<PublisherRow>,)> {
+extension LeftJoinPublisherMemberPublisherExt
+    on LeftJoin<(Expr<PublisherMember>,), (Expr<Publisher>,)> {
   /// Join using the `publisher` _foreign key_.
   ///
-  /// This will match rows where [PublisherMemberRow.publisherId] = [PublisherRow.publisherId].
-  Query<(Expr<PublisherMemberRow>, Expr<PublisherRow?>)> usingPublisher() =>
+  /// This will match rows where [PublisherMember.publisherId] = [Publisher.publisherId].
+  Query<(Expr<PublisherMember>, Expr<Publisher?>)> usingPublisher() =>
       on((a, b) => b.publisherId.equalsUnlessNull(a.publisherId));
 }
 
-extension RightJoinPublisherMemberRowPublisherRowExt
-    on RightJoin<(Expr<PublisherMemberRow>,), (Expr<PublisherRow>,)> {
+extension RightJoinPublisherMemberPublisherExt
+    on RightJoin<(Expr<PublisherMember>,), (Expr<Publisher>,)> {
   /// Join using the `publisher` _foreign key_.
   ///
-  /// This will match rows where [PublisherMemberRow.publisherId] = [PublisherRow.publisherId].
-  Query<(Expr<PublisherMemberRow?>, Expr<PublisherRow>)> usingPublisher() =>
+  /// This will match rows where [PublisherMember.publisherId] = [Publisher.publisherId].
+  Query<(Expr<PublisherMember?>, Expr<Publisher>)> usingPublisher() =>
       on((a, b) => b.publisherId.equalsUnlessNull(a.publisherId));
 }
 
-extension InnerJoinPublisherMemberRowUserRowExt
-    on InnerJoin<(Expr<PublisherMemberRow>,), (Expr<UserRow>,)> {
+extension InnerJoinPublisherMemberUserExt
+    on InnerJoin<(Expr<PublisherMember>,), (Expr<User>,)> {
   /// Join using the `user` _foreign key_.
   ///
-  /// This will match rows where [PublisherMemberRow.userId] = [UserRow.userId].
-  Query<(Expr<PublisherMemberRow>, Expr<UserRow>)> usingUser() =>
+  /// This will match rows where [PublisherMember.userId] = [User.userId].
+  Query<(Expr<PublisherMember>, Expr<User>)> usingUser() =>
       on((a, b) => b.userId.equalsUnlessNull(a.userId));
 }
 
-extension LeftJoinPublisherMemberRowUserRowExt
-    on LeftJoin<(Expr<PublisherMemberRow>,), (Expr<UserRow>,)> {
+extension LeftJoinPublisherMemberUserExt
+    on LeftJoin<(Expr<PublisherMember>,), (Expr<User>,)> {
   /// Join using the `user` _foreign key_.
   ///
-  /// This will match rows where [PublisherMemberRow.userId] = [UserRow.userId].
-  Query<(Expr<PublisherMemberRow>, Expr<UserRow?>)> usingUser() =>
+  /// This will match rows where [PublisherMember.userId] = [User.userId].
+  Query<(Expr<PublisherMember>, Expr<User?>)> usingUser() =>
       on((a, b) => b.userId.equalsUnlessNull(a.userId));
 }
 
-extension RightJoinPublisherMemberRowUserRowExt
-    on RightJoin<(Expr<PublisherMemberRow>,), (Expr<UserRow>,)> {
+extension RightJoinPublisherMemberUserExt
+    on RightJoin<(Expr<PublisherMember>,), (Expr<User>,)> {
   /// Join using the `user` _foreign key_.
   ///
-  /// This will match rows where [PublisherMemberRow.userId] = [UserRow.userId].
-  Query<(Expr<PublisherMemberRow?>, Expr<UserRow>)> usingUser() =>
+  /// This will match rows where [PublisherMember.userId] = [User.userId].
+  Query<(Expr<PublisherMember?>, Expr<User>)> usingUser() =>
       on((a, b) => b.userId.equalsUnlessNull(a.userId));
 }
 
-/// `Table<PublisherMemberRow>` conflict targets for use with `.onConflict`.
-enum PublisherMemberRowConflict {
+/// `Table<PublisherMember>` conflict targets for use with `.onConflict`.
+enum PublisherMemberConflict {
   /// Conflict with an existing row that has a matching primary key.
   ///
   /// Thus, the other row has matching values for:
   /// `publisherId`, `userId`.
   primaryKey(['publisher_id', 'user_id']);
 
-  const PublisherMemberRowConflict(this._fields);
+  const PublisherMemberConflict(this._fields);
 
   final List<String> _fields;
 }
 
-extension InsertPublisherMemberRowExt on Insert<PublisherMemberRow> {
+extension InsertPublisherMemberExt on Insert<PublisherMember> {
   /// Build an `INSERT` statement with an `ON CONFLICT` clause.
   ///
   /// The [target] argument specifies the _conflict target_ to be
@@ -17552,7 +17533,7 @@ extension InsertPublisherMemberRowExt on Insert<PublisherMemberRow> {
   /// If a row to be inserted violates the _conflict target_ constraint,
   /// then the conflict action is triggered:
   /// * `.doNothing()` to skip insertion of the new row, and,
-  /// * `.update((publisherMemberRow, excluded, set) => set(...))` to
+  /// * `.update((publisherMember, excluded, set) => set(...))` to
   ///   update the conflicting row.
   ///
   /// If a row to be inserted violates a constraint other than the one
@@ -17560,20 +17541,20 @@ extension InsertPublisherMemberRowExt on Insert<PublisherMemberRow> {
   /// will fail.
   ///
   /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
-  InsertOnConflict<PublisherMemberRow> onConflict(
-    PublisherMemberRowConflict target,
+  InsertOnConflict<PublisherMember> onConflict(
+    PublisherMemberConflict target,
   ) => $ForGeneratedCode.insertOnConflict(this, target._fields);
 }
 
-extension InsertOnConflictPublisherMemberRowExt
-    on InsertOnConflict<PublisherMemberRow> {
+extension InsertOnConflictPublisherMemberExt
+    on InsertOnConflict<PublisherMember> {
   /// Build an `INSERT` statement an [upsert-clause][1].
   ///
   /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
   /// constraint previously specified as _conflict target_, the existing
   /// row is updated using the expressions defined with the
   /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
-  ///   * `publisherMemberRow` an [Expr] representing the existing row in
+  ///   * `publisherMember` an [Expr] representing the existing row in
   ///     the database,
   ///   * `excluded` an [Expr] representing the row to be inserted in the
   ///     database, and,
@@ -17607,11 +17588,11 @@ extension InsertOnConflictPublisherMemberRowExt
   /// > be returned immediately.
   ///
   /// [1]: https://www.sqlite.org/lang_upsert.html
-  Upsert<PublisherMemberRow> update(
-    UpdateSet<PublisherMemberRow> Function(
-      Expr<PublisherMemberRow> publisherMemberRow,
-      Expr<PublisherMemberRow> excluded,
-      UpdateSet<PublisherMemberRow> Function({
+  Upsert<PublisherMember> update(
+    UpdateSet<PublisherMember> Function(
+      Expr<PublisherMember> publisherMember,
+      Expr<PublisherMember> excluded,
+      UpdateSet<PublisherMember> Function({
         Expr<String> publisherId,
         Expr<String> userId,
         Expr<DateTime> createdAt,
@@ -17621,10 +17602,10 @@ extension InsertOnConflictPublisherMemberRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateOnConflict<PublisherMemberRow>(
+  ) => $ForGeneratedCode.updateOnConflict<PublisherMember>(
     this,
-    (publisherMemberRow, excluded) => updateBuilder(
-      publisherMemberRow,
+    (publisherMember, excluded) => updateBuilder(
+      publisherMember,
       excluded,
       ({
         Expr<String>? publisherId,
@@ -17632,7 +17613,7 @@ extension InsertOnConflictPublisherMemberRowExt
         Expr<DateTime>? createdAt,
         Expr<DateTime>? updatedAt,
         Expr<String>? role,
-      }) => $ForGeneratedCode.buildUpdate<PublisherMemberRow>([
+      }) => $ForGeneratedCode.buildUpdate<PublisherMember>([
         publisherId,
         userId,
         createdAt,
@@ -17643,8 +17624,7 @@ extension InsertOnConflictPublisherMemberRowExt
   );
 }
 
-extension InsertSinglePublisherMemberRowExt
-    on InsertSingle<PublisherMemberRow> {
+extension InsertSinglePublisherMemberExt on InsertSingle<PublisherMember> {
   /// Build an `INSERT` statement with an `ON CONFLICT` clause.
   ///
   /// The [target] argument specifies the _conflict target_ to be
@@ -17654,7 +17634,7 @@ extension InsertSinglePublisherMemberRowExt
   /// If a row to be inserted violates the _conflict target_ constraint,
   /// then the conflict action is triggered:
   /// * `.doNothing()` to skip insertion of the new row, and,
-  /// * `.update((publisherMemberRow, excluded, set) => set(...))` to
+  /// * `.update((publisherMember, excluded, set) => set(...))` to
   ///   update the conflicting row.
   ///
   /// If a row to be inserted violates a constraint other than the one
@@ -17662,20 +17642,20 @@ extension InsertSinglePublisherMemberRowExt
   /// will fail.
   ///
   /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
-  InsertOnConflictSingle<PublisherMemberRow> onConflict(
-    PublisherMemberRowConflict target,
+  InsertOnConflictSingle<PublisherMember> onConflict(
+    PublisherMemberConflict target,
   ) => $ForGeneratedCode.insertOnConflictSingle(this, target._fields);
 }
 
-extension InsertOnConflictSinglePublisherMemberRowExt
-    on InsertOnConflictSingle<PublisherMemberRow> {
+extension InsertOnConflictSinglePublisherMemberExt
+    on InsertOnConflictSingle<PublisherMember> {
   /// Build an `INSERT` statement an [upsert-clause][1].
   ///
   /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
   /// constraint previously specified as _conflict target_, the existing
   /// row is updated using the expressions defined with the
   /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
-  ///   * `publisherMemberRow` an [Expr] representing the existing row in
+  ///   * `publisherMember` an [Expr] representing the existing row in
   ///     the database,
   ///   * `excluded` an [Expr] representing the row to be inserted in the
   ///     database, and,
@@ -17709,11 +17689,11 @@ extension InsertOnConflictSinglePublisherMemberRowExt
   /// > be returned immediately.
   ///
   /// [1]: https://www.sqlite.org/lang_upsert.html
-  UpsertSingle<PublisherMemberRow> update(
-    UpdateSet<PublisherMemberRow> Function(
-      Expr<PublisherMemberRow> publisherMemberRow,
-      Expr<PublisherMemberRow> excluded,
-      UpdateSet<PublisherMemberRow> Function({
+  UpsertSingle<PublisherMember> update(
+    UpdateSet<PublisherMember> Function(
+      Expr<PublisherMember> publisherMember,
+      Expr<PublisherMember> excluded,
+      UpdateSet<PublisherMember> Function({
         Expr<String> publisherId,
         Expr<String> userId,
         Expr<DateTime> createdAt,
@@ -17723,10 +17703,10 @@ extension InsertOnConflictSinglePublisherMemberRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateOnConflictSingle<PublisherMemberRow>(
+  ) => $ForGeneratedCode.updateOnConflictSingle<PublisherMember>(
     this,
-    (publisherMemberRow, excluded) => updateBuilder(
-      publisherMemberRow,
+    (publisherMember, excluded) => updateBuilder(
+      publisherMember,
       excluded,
       ({
         Expr<String>? publisherId,
@@ -17734,7 +17714,7 @@ extension InsertOnConflictSinglePublisherMemberRowExt
         Expr<DateTime>? createdAt,
         Expr<DateTime>? updatedAt,
         Expr<String>? role,
-      }) => $ForGeneratedCode.buildUpdate<PublisherMemberRow>([
+      }) => $ForGeneratedCode.buildUpdate<PublisherMember>([
         publisherId,
         userId,
         createdAt,
@@ -17745,8 +17725,8 @@ extension InsertOnConflictSinglePublisherMemberRowExt
   );
 }
 
-final class _$SecurityAdvisoryRow extends SecurityAdvisoryRow {
-  _$SecurityAdvisoryRow._(
+final class _$SecurityAdvisory extends SecurityAdvisory {
+  _$SecurityAdvisory._(
     this.advisoryId,
     this.publishedAt,
     this.modifiedAt,
@@ -17819,10 +17799,10 @@ final class _$SecurityAdvisoryRow extends SecurityAdvisoryRow {
     unique: <List<String>>[],
     foreignKeys: [],
     indexes: [],
-    readRow: _$SecurityAdvisoryRow._$fromDatabase,
+    readRow: _$SecurityAdvisory._$fromDatabase,
   );
 
-  static SecurityAdvisoryRow? _$fromDatabase(RowReader row) {
+  static SecurityAdvisory? _$fromDatabase(RowReader row) {
     final advisoryId = row.readString();
     final publishedAt = row.readDateTime();
     final modifiedAt = row.readDateTime();
@@ -17835,7 +17815,7 @@ final class _$SecurityAdvisoryRow extends SecurityAdvisoryRow {
         osvJson == null) {
       return null;
     }
-    return _$SecurityAdvisoryRow._(
+    return _$SecurityAdvisory._(
       advisoryId!,
       publishedAt!,
       modifiedAt!,
@@ -17846,16 +17826,16 @@ final class _$SecurityAdvisoryRow extends SecurityAdvisoryRow {
 
   @override
   String toString() =>
-      'SecurityAdvisoryRow(advisoryId: "$advisoryId", publishedAt: "$publishedAt", modifiedAt: "$modifiedAt", syncedAt: "$syncedAt", osvJson: "$osvJson")';
+      'SecurityAdvisory(advisoryId: "$advisoryId", publishedAt: "$publishedAt", modifiedAt: "$modifiedAt", syncedAt: "$syncedAt", osvJson: "$osvJson")';
 }
 
-/// Extension methods for table defined in [SecurityAdvisoryRow].
-extension TableSecurityAdvisoryRowExt on Table<SecurityAdvisoryRow> {
+/// Extension methods for table defined in [SecurityAdvisory].
+extension TableSecurityAdvisoryExt on Table<SecurityAdvisory> {
   /// Insert row into the `securityAdvisories` table.
   ///
   /// Returns a [InsertSingle] statement on which `.execute` must be
   /// called for the row to be inserted.
-  InsertSingle<SecurityAdvisoryRow> insert({
+  InsertSingle<SecurityAdvisory> insert({
     required Expr<String> advisoryId,
     required Expr<DateTime> publishedAt,
     required Expr<DateTime> modifiedAt,
@@ -17876,7 +17856,7 @@ extension TableSecurityAdvisoryRowExt on Table<SecurityAdvisoryRow> {
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
   /// called for the row to be inserted or updated.
-  UpsertSingle<SecurityAdvisoryRow> upsert({
+  UpsertSingle<SecurityAdvisory> upsert({
     required Expr<String> advisoryId,
     required Expr<DateTime> publishedAt,
     required Expr<DateTime> modifiedAt,
@@ -17904,7 +17884,7 @@ extension TableSecurityAdvisoryRowExt on Table<SecurityAdvisoryRow> {
   ///
   /// Returns a [InsertSingle] statement on which `.execute` must be
   /// called for the row to be inserted.
-  InsertSingle<SecurityAdvisoryRow> insertValue({
+  InsertSingle<SecurityAdvisory> insertValue({
     required String advisoryId,
     required DateTime publishedAt,
     required DateTime modifiedAt,
@@ -17931,7 +17911,7 @@ extension TableSecurityAdvisoryRowExt on Table<SecurityAdvisoryRow> {
   ///
   /// Returns an [UpsertSingle] statement on which `.execute()` must be
   /// called for the row to be inserted or updated.
-  UpsertSingle<SecurityAdvisoryRow> upsertValue({
+  UpsertSingle<SecurityAdvisory> upsertValue({
     required String advisoryId,
     required DateTime publishedAt,
     required DateTime modifiedAt,
@@ -17972,7 +17952,7 @@ extension TableSecurityAdvisoryRowExt on Table<SecurityAdvisoryRow> {
   ///
   /// Returns a [Insert] statement on which `.execute` must be
   /// called for the rows to be inserted.
-  Insert<SecurityAdvisoryRow> insertValuesMapped<T>(
+  Insert<SecurityAdvisory> insertValuesMapped<T>(
     Iterable<T> rows, {
     required String Function(T row) advisoryId,
     required DateTime Function(T row) publishedAt,
@@ -17994,22 +17974,18 @@ extension TableSecurityAdvisoryRowExt on Table<SecurityAdvisoryRow> {
   /// To delete multiple rows, using `.where()` to filter which rows
   /// should be deleted. If you wish to delete all rows, use
   /// `.where((_) => toExpr(true)).delete()`.
-  DeleteSingle<SecurityAdvisoryRow> delete(String advisoryId) =>
-      $ForGeneratedCode.deleteSingle(
-        byKey(advisoryId),
-        _$SecurityAdvisoryRow._$table,
-      );
+  DeleteSingle<SecurityAdvisory> delete(String advisoryId) => $ForGeneratedCode
+      .deleteSingle(byKey(advisoryId), _$SecurityAdvisory._$table);
 }
 
 /// Extension methods for building queries against the `securityAdvisories` table.
-extension QuerySecurityAdvisoryRowExt on Query<(Expr<SecurityAdvisoryRow>,)> {
+extension QuerySecurityAdvisoryExt on Query<(Expr<SecurityAdvisory>,)> {
   /// Lookup a single row in `securityAdvisories` table using the _primary key_.
   ///
   /// Returns a [QuerySingle] object, which returns at-most one row,
   /// when `.fetch()` is called.
-  QuerySingle<(Expr<SecurityAdvisoryRow>,)> byKey(String advisoryId) => where(
-    (securityAdvisoryRow) =>
-        securityAdvisoryRow.advisoryId.equalsValue(advisoryId),
+  QuerySingle<(Expr<SecurityAdvisory>,)> byKey(String advisoryId) => where(
+    (securityAdvisory) => securityAdvisory.advisoryId.equalsValue(advisoryId),
   ).first;
 
   /// Update all rows in the `securityAdvisories` table matching this [Query].
@@ -18039,10 +18015,10 @@ extension QuerySecurityAdvisoryRowExt on Query<(Expr<SecurityAdvisoryRow>,)> {
   /// > the expressions for updating the rows. You should **never** invoke
   /// > the `set` function more than once, and the result should always
   /// > be returned immediately.
-  Update<SecurityAdvisoryRow> update(
-    UpdateSet<SecurityAdvisoryRow> Function(
-      Expr<SecurityAdvisoryRow> securityAdvisoryRow,
-      UpdateSet<SecurityAdvisoryRow> Function({
+  Update<SecurityAdvisory> update(
+    UpdateSet<SecurityAdvisory> Function(
+      Expr<SecurityAdvisory> securityAdvisory,
+      UpdateSet<SecurityAdvisory> Function({
         Expr<String> advisoryId,
         Expr<DateTime> publishedAt,
         Expr<DateTime> modifiedAt,
@@ -18052,18 +18028,18 @@ extension QuerySecurityAdvisoryRowExt on Query<(Expr<SecurityAdvisoryRow>,)> {
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.update<SecurityAdvisoryRow>(
+  ) => $ForGeneratedCode.update<SecurityAdvisory>(
     this,
-    _$SecurityAdvisoryRow._$table,
-    (securityAdvisoryRow) => updateBuilder(
-      securityAdvisoryRow,
+    _$SecurityAdvisory._$table,
+    (securityAdvisory) => updateBuilder(
+      securityAdvisory,
       ({
         Expr<String>? advisoryId,
         Expr<DateTime>? publishedAt,
         Expr<DateTime>? modifiedAt,
         Expr<DateTime>? syncedAt,
         Expr<JsonValue>? osvJson,
-      }) => $ForGeneratedCode.buildUpdate<SecurityAdvisoryRow>([
+      }) => $ForGeneratedCode.buildUpdate<SecurityAdvisory>([
         advisoryId,
         publishedAt,
         modifiedAt,
@@ -18077,13 +18053,13 @@ extension QuerySecurityAdvisoryRowExt on Query<(Expr<SecurityAdvisoryRow>,)> {
   ///
   /// Returns a [Delete] statement on which `.execute()` must be called
   /// for the rows to be deleted.
-  Delete<SecurityAdvisoryRow> delete() =>
-      $ForGeneratedCode.delete(this, _$SecurityAdvisoryRow._$table);
+  Delete<SecurityAdvisory> delete() =>
+      $ForGeneratedCode.delete(this, _$SecurityAdvisory._$table);
 }
 
 /// Extension methods for building point queries against the `securityAdvisories` table.
-extension QuerySingleSecurityAdvisoryRowExt
-    on QuerySingle<(Expr<SecurityAdvisoryRow>,)> {
+extension QuerySingleSecurityAdvisoryExt
+    on QuerySingle<(Expr<SecurityAdvisory>,)> {
   /// Update the row (if any) in the `securityAdvisories` table matching this
   /// [QuerySingle].
   ///
@@ -18113,10 +18089,10 @@ extension QuerySingleSecurityAdvisoryRowExt
   /// > the expressions for updating the rows. You should **never** invoke
   /// > the `set` function more than once, and the result should always
   /// > be returned immediately.
-  UpdateSingle<SecurityAdvisoryRow> update(
-    UpdateSet<SecurityAdvisoryRow> Function(
-      Expr<SecurityAdvisoryRow> securityAdvisoryRow,
-      UpdateSet<SecurityAdvisoryRow> Function({
+  UpdateSingle<SecurityAdvisory> update(
+    UpdateSet<SecurityAdvisory> Function(
+      Expr<SecurityAdvisory> securityAdvisory,
+      UpdateSet<SecurityAdvisory> Function({
         Expr<String> advisoryId,
         Expr<DateTime> publishedAt,
         Expr<DateTime> modifiedAt,
@@ -18126,18 +18102,18 @@ extension QuerySingleSecurityAdvisoryRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateSingle<SecurityAdvisoryRow>(
+  ) => $ForGeneratedCode.updateSingle<SecurityAdvisory>(
     this,
-    _$SecurityAdvisoryRow._$table,
-    (securityAdvisoryRow) => updateBuilder(
-      securityAdvisoryRow,
+    _$SecurityAdvisory._$table,
+    (securityAdvisory) => updateBuilder(
+      securityAdvisory,
       ({
         Expr<String>? advisoryId,
         Expr<DateTime>? publishedAt,
         Expr<DateTime>? modifiedAt,
         Expr<DateTime>? syncedAt,
         Expr<JsonValue>? osvJson,
-      }) => $ForGeneratedCode.buildUpdate<SecurityAdvisoryRow>([
+      }) => $ForGeneratedCode.buildUpdate<SecurityAdvisory>([
         advisoryId,
         publishedAt,
         modifiedAt,
@@ -18152,12 +18128,12 @@ extension QuerySingleSecurityAdvisoryRowExt
   /// Returns a [DeleteSingle] statement on which `.execute()` must be called
   /// for the row to be deleted. The resulting statement will **not**
   /// fail, if there are no rows matching this query exists.
-  DeleteSingle<SecurityAdvisoryRow> delete() =>
-      $ForGeneratedCode.deleteSingle(this, _$SecurityAdvisoryRow._$table);
+  DeleteSingle<SecurityAdvisory> delete() =>
+      $ForGeneratedCode.deleteSingle(this, _$SecurityAdvisory._$table);
 }
 
 /// Extension methods for expressions on a row in the `securityAdvisories` table.
-extension ExpressionSecurityAdvisoryRowExt on Expr<SecurityAdvisoryRow> {
+extension ExpressionSecurityAdvisoryExt on Expr<SecurityAdvisory> {
   /// The OSV advisory id.
   Expr<String> get advisoryId =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
@@ -18183,7 +18159,7 @@ extension ExpressionSecurityAdvisoryRowExt on Expr<SecurityAdvisoryRow> {
   ///
   /// This returns a [SubQuery] of [SecurityAdvisoryPackage] rows,
   /// where [SecurityAdvisoryPackage.advisoryId]
-  /// references [SecurityAdvisoryRow.advisoryId]
+  /// references [SecurityAdvisory.advisoryId]
   /// in this row.
   SubQuery<(Expr<SecurityAdvisoryPackage>,)> get affectedPackages =>
       $ForGeneratedCode
@@ -18191,8 +18167,7 @@ extension ExpressionSecurityAdvisoryRowExt on Expr<SecurityAdvisoryRow> {
           .where((r) => r.advisoryId.equalsUnlessNull(advisoryId));
 }
 
-extension ExpressionNullableSecurityAdvisoryRowExt
-    on Expr<SecurityAdvisoryRow?> {
+extension ExpressionNullableSecurityAdvisoryExt on Expr<SecurityAdvisory?> {
   /// The OSV advisory id.
   Expr<String?> get advisoryId =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
@@ -18218,7 +18193,7 @@ extension ExpressionNullableSecurityAdvisoryRowExt
   ///
   /// This returns a [SubQuery] of [SecurityAdvisoryPackage] rows,
   /// where [SecurityAdvisoryPackage.advisoryId]
-  /// references [SecurityAdvisoryRow.advisoryId]
+  /// references [SecurityAdvisory.advisoryId]
   /// in this row, if any.
   ///
   /// If this row is `NULL` the subquery is always be empty.
@@ -18244,59 +18219,47 @@ extension ExpressionNullableSecurityAdvisoryRowExt
   Expr<bool> isNull() => isNotNull().not();
 }
 
-extension InnerJoinSecurityAdvisoryRowSecurityAdvisoryPackageExt
-    on
-        InnerJoin<
-          (Expr<SecurityAdvisoryRow>,),
-          (Expr<SecurityAdvisoryPackage>,)
-        > {
+extension InnerJoinSecurityAdvisorySecurityAdvisoryPackageExt
+    on InnerJoin<(Expr<SecurityAdvisory>,), (Expr<SecurityAdvisoryPackage>,)> {
   /// Join using the `advisory` _foreign key_.
   ///
-  /// This will match rows where [SecurityAdvisoryRow.advisoryId] = [SecurityAdvisoryPackage.advisoryId].
-  Query<(Expr<SecurityAdvisoryRow>, Expr<SecurityAdvisoryPackage>)>
+  /// This will match rows where [SecurityAdvisory.advisoryId] = [SecurityAdvisoryPackage.advisoryId].
+  Query<(Expr<SecurityAdvisory>, Expr<SecurityAdvisoryPackage>)>
   usingAdvisory() => on((a, b) => a.advisoryId.equalsUnlessNull(b.advisoryId));
 }
 
-extension LeftJoinSecurityAdvisoryRowSecurityAdvisoryPackageExt
-    on
-        LeftJoin<
-          (Expr<SecurityAdvisoryRow>,),
-          (Expr<SecurityAdvisoryPackage>,)
-        > {
+extension LeftJoinSecurityAdvisorySecurityAdvisoryPackageExt
+    on LeftJoin<(Expr<SecurityAdvisory>,), (Expr<SecurityAdvisoryPackage>,)> {
   /// Join using the `advisory` _foreign key_.
   ///
-  /// This will match rows where [SecurityAdvisoryRow.advisoryId] = [SecurityAdvisoryPackage.advisoryId].
-  Query<(Expr<SecurityAdvisoryRow>, Expr<SecurityAdvisoryPackage?>)>
+  /// This will match rows where [SecurityAdvisory.advisoryId] = [SecurityAdvisoryPackage.advisoryId].
+  Query<(Expr<SecurityAdvisory>, Expr<SecurityAdvisoryPackage?>)>
   usingAdvisory() => on((a, b) => a.advisoryId.equalsUnlessNull(b.advisoryId));
 }
 
-extension RightJoinSecurityAdvisoryRowSecurityAdvisoryPackageExt
-    on
-        RightJoin<
-          (Expr<SecurityAdvisoryRow>,),
-          (Expr<SecurityAdvisoryPackage>,)
-        > {
+extension RightJoinSecurityAdvisorySecurityAdvisoryPackageExt
+    on RightJoin<(Expr<SecurityAdvisory>,), (Expr<SecurityAdvisoryPackage>,)> {
   /// Join using the `advisory` _foreign key_.
   ///
-  /// This will match rows where [SecurityAdvisoryRow.advisoryId] = [SecurityAdvisoryPackage.advisoryId].
-  Query<(Expr<SecurityAdvisoryRow?>, Expr<SecurityAdvisoryPackage>)>
+  /// This will match rows where [SecurityAdvisory.advisoryId] = [SecurityAdvisoryPackage.advisoryId].
+  Query<(Expr<SecurityAdvisory?>, Expr<SecurityAdvisoryPackage>)>
   usingAdvisory() => on((a, b) => a.advisoryId.equalsUnlessNull(b.advisoryId));
 }
 
-/// `Table<SecurityAdvisoryRow>` conflict targets for use with `.onConflict`.
-enum SecurityAdvisoryRowConflict {
+/// `Table<SecurityAdvisory>` conflict targets for use with `.onConflict`.
+enum SecurityAdvisoryConflict {
   /// Conflict with an existing row that has a matching primary key.
   ///
   /// Thus, the other row has matching values for:
   /// `advisoryId`.
   primaryKey(['advisory_id']);
 
-  const SecurityAdvisoryRowConflict(this._fields);
+  const SecurityAdvisoryConflict(this._fields);
 
   final List<String> _fields;
 }
 
-extension InsertSecurityAdvisoryRowExt on Insert<SecurityAdvisoryRow> {
+extension InsertSecurityAdvisoryExt on Insert<SecurityAdvisory> {
   /// Build an `INSERT` statement with an `ON CONFLICT` clause.
   ///
   /// The [target] argument specifies the _conflict target_ to be
@@ -18306,7 +18269,7 @@ extension InsertSecurityAdvisoryRowExt on Insert<SecurityAdvisoryRow> {
   /// If a row to be inserted violates the _conflict target_ constraint,
   /// then the conflict action is triggered:
   /// * `.doNothing()` to skip insertion of the new row, and,
-  /// * `.update((securityAdvisoryRow, excluded, set) => set(...))` to
+  /// * `.update((securityAdvisory, excluded, set) => set(...))` to
   ///   update the conflicting row.
   ///
   /// If a row to be inserted violates a constraint other than the one
@@ -18314,20 +18277,20 @@ extension InsertSecurityAdvisoryRowExt on Insert<SecurityAdvisoryRow> {
   /// will fail.
   ///
   /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
-  InsertOnConflict<SecurityAdvisoryRow> onConflict(
-    SecurityAdvisoryRowConflict target,
+  InsertOnConflict<SecurityAdvisory> onConflict(
+    SecurityAdvisoryConflict target,
   ) => $ForGeneratedCode.insertOnConflict(this, target._fields);
 }
 
-extension InsertOnConflictSecurityAdvisoryRowExt
-    on InsertOnConflict<SecurityAdvisoryRow> {
+extension InsertOnConflictSecurityAdvisoryExt
+    on InsertOnConflict<SecurityAdvisory> {
   /// Build an `INSERT` statement an [upsert-clause][1].
   ///
   /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
   /// constraint previously specified as _conflict target_, the existing
   /// row is updated using the expressions defined with the
   /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
-  ///   * `securityAdvisoryRow` an [Expr] representing the existing row in
+  ///   * `securityAdvisory` an [Expr] representing the existing row in
   ///     the database,
   ///   * `excluded` an [Expr] representing the row to be inserted in the
   ///     database, and,
@@ -18361,11 +18324,11 @@ extension InsertOnConflictSecurityAdvisoryRowExt
   /// > be returned immediately.
   ///
   /// [1]: https://www.sqlite.org/lang_upsert.html
-  Upsert<SecurityAdvisoryRow> update(
-    UpdateSet<SecurityAdvisoryRow> Function(
-      Expr<SecurityAdvisoryRow> securityAdvisoryRow,
-      Expr<SecurityAdvisoryRow> excluded,
-      UpdateSet<SecurityAdvisoryRow> Function({
+  Upsert<SecurityAdvisory> update(
+    UpdateSet<SecurityAdvisory> Function(
+      Expr<SecurityAdvisory> securityAdvisory,
+      Expr<SecurityAdvisory> excluded,
+      UpdateSet<SecurityAdvisory> Function({
         Expr<String> advisoryId,
         Expr<DateTime> publishedAt,
         Expr<DateTime> modifiedAt,
@@ -18375,10 +18338,10 @@ extension InsertOnConflictSecurityAdvisoryRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateOnConflict<SecurityAdvisoryRow>(
+  ) => $ForGeneratedCode.updateOnConflict<SecurityAdvisory>(
     this,
-    (securityAdvisoryRow, excluded) => updateBuilder(
-      securityAdvisoryRow,
+    (securityAdvisory, excluded) => updateBuilder(
+      securityAdvisory,
       excluded,
       ({
         Expr<String>? advisoryId,
@@ -18386,7 +18349,7 @@ extension InsertOnConflictSecurityAdvisoryRowExt
         Expr<DateTime>? modifiedAt,
         Expr<DateTime>? syncedAt,
         Expr<JsonValue>? osvJson,
-      }) => $ForGeneratedCode.buildUpdate<SecurityAdvisoryRow>([
+      }) => $ForGeneratedCode.buildUpdate<SecurityAdvisory>([
         advisoryId,
         publishedAt,
         modifiedAt,
@@ -18397,8 +18360,7 @@ extension InsertOnConflictSecurityAdvisoryRowExt
   );
 }
 
-extension InsertSingleSecurityAdvisoryRowExt
-    on InsertSingle<SecurityAdvisoryRow> {
+extension InsertSingleSecurityAdvisoryExt on InsertSingle<SecurityAdvisory> {
   /// Build an `INSERT` statement with an `ON CONFLICT` clause.
   ///
   /// The [target] argument specifies the _conflict target_ to be
@@ -18408,7 +18370,7 @@ extension InsertSingleSecurityAdvisoryRowExt
   /// If a row to be inserted violates the _conflict target_ constraint,
   /// then the conflict action is triggered:
   /// * `.doNothing()` to skip insertion of the new row, and,
-  /// * `.update((securityAdvisoryRow, excluded, set) => set(...))` to
+  /// * `.update((securityAdvisory, excluded, set) => set(...))` to
   ///   update the conflicting row.
   ///
   /// If a row to be inserted violates a constraint other than the one
@@ -18416,20 +18378,20 @@ extension InsertSingleSecurityAdvisoryRowExt
   /// will fail.
   ///
   /// This is equivalent to `INSERT ... ON CONFLICT (...)` in SQL.
-  InsertOnConflictSingle<SecurityAdvisoryRow> onConflict(
-    SecurityAdvisoryRowConflict target,
+  InsertOnConflictSingle<SecurityAdvisory> onConflict(
+    SecurityAdvisoryConflict target,
   ) => $ForGeneratedCode.insertOnConflictSingle(this, target._fields);
 }
 
-extension InsertOnConflictSingleSecurityAdvisoryRowExt
-    on InsertOnConflictSingle<SecurityAdvisoryRow> {
+extension InsertOnConflictSingleSecurityAdvisoryExt
+    on InsertOnConflictSingle<SecurityAdvisory> {
   /// Build an `INSERT` statement an [upsert-clause][1].
   ///
   /// When a row to be inserted violates the `UNIQUE` or `PRIMARY KEY`
   /// constraint previously specified as _conflict target_, the existing
   /// row is updated using the expressions defined with the
   /// [updateBuilder]. The [updateBuilder] is given 3 parameters:
-  ///   * `securityAdvisoryRow` an [Expr] representing the existing row in
+  ///   * `securityAdvisory` an [Expr] representing the existing row in
   ///     the database,
   ///   * `excluded` an [Expr] representing the row to be inserted in the
   ///     database, and,
@@ -18463,11 +18425,11 @@ extension InsertOnConflictSingleSecurityAdvisoryRowExt
   /// > be returned immediately.
   ///
   /// [1]: https://www.sqlite.org/lang_upsert.html
-  UpsertSingle<SecurityAdvisoryRow> update(
-    UpdateSet<SecurityAdvisoryRow> Function(
-      Expr<SecurityAdvisoryRow> securityAdvisoryRow,
-      Expr<SecurityAdvisoryRow> excluded,
-      UpdateSet<SecurityAdvisoryRow> Function({
+  UpsertSingle<SecurityAdvisory> update(
+    UpdateSet<SecurityAdvisory> Function(
+      Expr<SecurityAdvisory> securityAdvisory,
+      Expr<SecurityAdvisory> excluded,
+      UpdateSet<SecurityAdvisory> Function({
         Expr<String> advisoryId,
         Expr<DateTime> publishedAt,
         Expr<DateTime> modifiedAt,
@@ -18477,10 +18439,10 @@ extension InsertOnConflictSingleSecurityAdvisoryRowExt
       set,
     )
     updateBuilder,
-  ) => $ForGeneratedCode.updateOnConflictSingle<SecurityAdvisoryRow>(
+  ) => $ForGeneratedCode.updateOnConflictSingle<SecurityAdvisory>(
     this,
-    (securityAdvisoryRow, excluded) => updateBuilder(
-      securityAdvisoryRow,
+    (securityAdvisory, excluded) => updateBuilder(
+      securityAdvisory,
       excluded,
       ({
         Expr<String>? advisoryId,
@@ -18488,7 +18450,7 @@ extension InsertOnConflictSingleSecurityAdvisoryRowExt
         Expr<DateTime>? modifiedAt,
         Expr<DateTime>? syncedAt,
         Expr<JsonValue>? osvJson,
-      }) => $ForGeneratedCode.buildUpdate<SecurityAdvisoryRow>([
+      }) => $ForGeneratedCode.buildUpdate<SecurityAdvisory>([
         advisoryId,
         publishedAt,
         modifiedAt,
@@ -18814,10 +18776,10 @@ extension ExpressionSecurityAdvisoryPackageExt
   /// [advisoryId].
   ///
   /// The gets the row from table `securityAdvisories` where
-  /// [SecurityAdvisoryRow.advisoryId]
+  /// [SecurityAdvisory.advisoryId]
   /// is equal to [advisoryId].
-  Expr<SecurityAdvisoryRow> get advisory => $ForGeneratedCode
-      .subqueryTable(_$SecurityAdvisoryRow._$table)
+  Expr<SecurityAdvisory> get advisory => $ForGeneratedCode
+      .subqueryTable(_$SecurityAdvisory._$table)
       .where((r) => r.advisoryId.equalsUnlessNull(advisoryId))
       .first
       .asNotNull();
@@ -18836,12 +18798,12 @@ extension ExpressionNullableSecurityAdvisoryPackageExt
   /// [advisoryId].
   ///
   /// The gets the row from table `securityAdvisories` where
-  /// [SecurityAdvisoryRow.advisoryId]
+  /// [SecurityAdvisory.advisoryId]
   /// is equal to [advisoryId], if any.
   ///
   /// If this row is `NULL` the subquery is always return `NULL`.
-  Expr<SecurityAdvisoryRow?> get advisory => $ForGeneratedCode
-      .subqueryTable(_$SecurityAdvisoryRow._$table)
+  Expr<SecurityAdvisory?> get advisory => $ForGeneratedCode
+      .subqueryTable(_$SecurityAdvisory._$table)
       .where((r) => r.advisoryId.equalsUnlessNull(advisoryId))
       .first;
 
@@ -18862,42 +18824,30 @@ extension ExpressionNullableSecurityAdvisoryPackageExt
   Expr<bool> isNull() => isNotNull().not();
 }
 
-extension InnerJoinSecurityAdvisoryPackageSecurityAdvisoryRowExt
-    on
-        InnerJoin<
-          (Expr<SecurityAdvisoryPackage>,),
-          (Expr<SecurityAdvisoryRow>,)
-        > {
+extension InnerJoinSecurityAdvisoryPackageSecurityAdvisoryExt
+    on InnerJoin<(Expr<SecurityAdvisoryPackage>,), (Expr<SecurityAdvisory>,)> {
   /// Join using the `advisory` _foreign key_.
   ///
-  /// This will match rows where [SecurityAdvisoryPackage.advisoryId] = [SecurityAdvisoryRow.advisoryId].
-  Query<(Expr<SecurityAdvisoryPackage>, Expr<SecurityAdvisoryRow>)>
+  /// This will match rows where [SecurityAdvisoryPackage.advisoryId] = [SecurityAdvisory.advisoryId].
+  Query<(Expr<SecurityAdvisoryPackage>, Expr<SecurityAdvisory>)>
   usingAdvisory() => on((a, b) => b.advisoryId.equalsUnlessNull(a.advisoryId));
 }
 
-extension LeftJoinSecurityAdvisoryPackageSecurityAdvisoryRowExt
-    on
-        LeftJoin<
-          (Expr<SecurityAdvisoryPackage>,),
-          (Expr<SecurityAdvisoryRow>,)
-        > {
+extension LeftJoinSecurityAdvisoryPackageSecurityAdvisoryExt
+    on LeftJoin<(Expr<SecurityAdvisoryPackage>,), (Expr<SecurityAdvisory>,)> {
   /// Join using the `advisory` _foreign key_.
   ///
-  /// This will match rows where [SecurityAdvisoryPackage.advisoryId] = [SecurityAdvisoryRow.advisoryId].
-  Query<(Expr<SecurityAdvisoryPackage>, Expr<SecurityAdvisoryRow?>)>
+  /// This will match rows where [SecurityAdvisoryPackage.advisoryId] = [SecurityAdvisory.advisoryId].
+  Query<(Expr<SecurityAdvisoryPackage>, Expr<SecurityAdvisory?>)>
   usingAdvisory() => on((a, b) => b.advisoryId.equalsUnlessNull(a.advisoryId));
 }
 
-extension RightJoinSecurityAdvisoryPackageSecurityAdvisoryRowExt
-    on
-        RightJoin<
-          (Expr<SecurityAdvisoryPackage>,),
-          (Expr<SecurityAdvisoryRow>,)
-        > {
+extension RightJoinSecurityAdvisoryPackageSecurityAdvisoryExt
+    on RightJoin<(Expr<SecurityAdvisoryPackage>,), (Expr<SecurityAdvisory>,)> {
   /// Join using the `advisory` _foreign key_.
   ///
-  /// This will match rows where [SecurityAdvisoryPackage.advisoryId] = [SecurityAdvisoryRow.advisoryId].
-  Query<(Expr<SecurityAdvisoryPackage?>, Expr<SecurityAdvisoryRow>)>
+  /// This will match rows where [SecurityAdvisoryPackage.advisoryId] = [SecurityAdvisory.advisoryId].
+  Query<(Expr<SecurityAdvisoryPackage?>, Expr<SecurityAdvisory>)>
   usingAdvisory() => on((a, b) => b.advisoryId.equalsUnlessNull(a.advisoryId));
 }
 

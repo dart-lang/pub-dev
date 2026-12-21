@@ -10,11 +10,10 @@ import 'package:_pub_shared/data/package_api.dart';
 import 'package:clock/clock.dart';
 import 'package:path/path.dart' as path;
 import 'package:pub_dev/database/database.dart';
-import 'package:pub_dev/database/schema.dart';
+import 'package:pub_dev/database/schema.dart' hide Package;
 import 'package:pub_dev/fake/backend/fake_auth_provider.dart';
 import 'package:pub_dev/service/security_advisories/backend.dart';
 import 'package:pub_dev/service/security_advisories/models.dart';
-import 'package:pub_dev/shared/datastore.dart';
 import 'package:pub_dev/shared/redis_cache.dart';
 import 'package:pub_dev/shared/utils.dart';
 import 'package:test/test.dart';
@@ -757,21 +756,6 @@ void main() {
               .fetch(),
         );
         expect(packages, isEmpty);
-      },
-    );
-
-    testWithProfile(
-      'ingestSecurityAdvisory does not write Datastore entity',
-      fn: () async {
-        await securityAdvisoryBackend.ingestSecurityAdvisory(
-          testOsv('123'),
-          clock.now(),
-        );
-        final entities = await dbService
-            .query<SecurityAdvisory>()
-            .run()
-            .toList();
-        expect(entities, isEmpty);
       },
     );
 

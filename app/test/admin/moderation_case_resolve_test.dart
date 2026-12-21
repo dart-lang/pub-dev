@@ -15,7 +15,7 @@ import '../shared/test_services.dart';
 
 void main() {
   group('resolve moderation case', () {
-    Future<ModerationCaseRow> _prepare({
+    Future<ModerationCase> _prepare({
       String? appealCaseId,
       required bool? apply,
     }) async {
@@ -48,7 +48,7 @@ void main() {
         );
       }
 
-      return (await adminBackend.lookupModerationCaseRow(mc.caseId))!;
+      return (await adminBackend.lookupModerationCase(mc.caseId))!;
     }
 
     Future<String> _close(
@@ -74,12 +74,12 @@ void main() {
           },
         ),
       );
-      final mc = await adminBackend.lookupModerationCaseRow(caseId);
+      final mc = await adminBackend.lookupModerationCase(caseId);
       return mc!.status;
     }
 
     Future<void> _verifyCaseExistence(String caseId, bool exists) async {
-      final mc = await adminBackend.lookupModerationCaseRow(caseId);
+      final mc = await adminBackend.lookupModerationCase(caseId);
       if (exists) {
         expect(mc, isNotNull);
       } else {
@@ -92,7 +92,7 @@ void main() {
       fn: () async {
         final mc = await _prepare(apply: null);
         expect(await _close(mc.caseId), 'no-action');
-        final closed = await adminBackend.lookupModerationCaseRow(mc.caseId);
+        final closed = await adminBackend.lookupModerationCase(mc.caseId);
         expect(closed!.grounds, ModerationGrounds.none);
       },
     );
@@ -123,7 +123,7 @@ void main() {
           await _close(mc.caseId, reason: 'The package violated our policy.'),
           'moderation-applied',
         );
-        final closed = await adminBackend.lookupModerationCaseRow(mc.caseId);
+        final closed = await adminBackend.lookupModerationCase(mc.caseId);
         expect(closed!.grounds, ModerationGrounds.policy);
         expect(closed.violation, 'scope_of_platform_service');
 

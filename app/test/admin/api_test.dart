@@ -194,7 +194,7 @@ void main() {
         ],
         fn: () async {
           final client = createPubApiClient(authToken: siteAdminToken);
-          final package = await packageBackend.lookupPackageRow('oxygen');
+          final package = await packageBackend.lookupPackage('oxygen');
           expect(package, isNotNull);
 
           // mark for deletion
@@ -225,9 +225,7 @@ void main() {
           );
 
           // package is no longer visible
-          final pkgAfterMarked = await packageBackend.lookupPackageRow(
-            'oxygen',
-          );
+          final pkgAfterMarked = await packageBackend.lookupPackage('oxygen');
           expect(pkgAfterMarked!.isVisible, false);
           final archiveAfterMarked = await packageBackend
               .getExportedArchiveInfo('oxygen', '1.2.0');
@@ -252,9 +250,7 @@ void main() {
           await asyncQueue.ongoingProcessing;
 
           // package is visible again
-          final pkgAfterReverted = await packageBackend.lookupPackageRow(
-            'oxygen',
-          );
+          final pkgAfterReverted = await packageBackend.lookupPackage('oxygen');
           expect(pkgAfterReverted!.isVisible, true);
           final archiveAfterReverted = await packageBackend
               .getExportedArchiveInfo('oxygen', '1.2.0');
@@ -282,7 +278,7 @@ void main() {
         fn: () async {
           final client = createPubApiClient(authToken: siteAdminToken);
 
-          final package = await packageBackend.lookupPackageRow('oxygen');
+          final package = await packageBackend.lookupPackage('oxygen');
           expect(package, isNotNull);
           final uploadersBefore = await packageUploaders('oxygen');
 
@@ -327,9 +323,7 @@ void main() {
           );
 
           // checks after actual removal
-          final pkgAfterRemoval = await packageBackend.lookupPackageRow(
-            'oxygen',
-          );
+          final pkgAfterRemoval = await packageBackend.lookupPackage('oxygen');
           expect(pkgAfterRemoval, isNull);
 
           final versionsAfterRemoval = await packageBackend.versionsOfPackage(
@@ -486,7 +480,7 @@ void main() {
           );
           expect(sc1.packageVersion, removeVersion);
 
-          final package = await packageBackend.lookupPackageRow('oxygen');
+          final package = await packageBackend.lookupPackage('oxygen');
           expect(package, isNotNull);
           expect(package!.deletedVersions, isEmpty);
 
@@ -557,7 +551,7 @@ void main() {
           );
 
           // checks after actual removal
-          final pkgAfter1stRemoval = await packageBackend.lookupPackageRow(
+          final pkgAfter1stRemoval = await packageBackend.lookupPackage(
             'oxygen',
           );
           expect(pkgAfter1stRemoval, isNotNull);
@@ -620,7 +614,7 @@ void main() {
           final rs = await client.adminRemoveUser(user.userId);
           expect(utf8.decode(rs), '{"status":"OK"}');
 
-          final oxygen = await packageBackend.lookupPackageRow('oxygen');
+          final oxygen = await packageBackend.lookupPackage('oxygen');
           expect(oxygen!.publisherId, isNull);
           expect((await packageUploaders(oxygen.name)), []);
           expect(oxygen.isDiscontinued, true);

@@ -75,13 +75,13 @@ Future<Map<String, dynamic>> adminMarkPackageVisibility(
   /// The updates to apply during the transaction.
   required Future<void> Function(
     Database<PrimarySchema> db,
-    PackageRow v,
+    Package v,
     bool valueToSet,
   )
   whenUpdating,
 
   /// The debug information to return.
-  required Map Function(PackageRow v) valueFn,
+  required Map Function(Package v) valueFn,
 
   /// Called right after the updated package is stored, before the post-update
   /// triggers.
@@ -102,12 +102,12 @@ Future<Map<String, dynamic>> adminMarkPackageVisibility(
       break;
   }
 
-  final p = await packageBackend.lookupPackageRow(package!);
+  final p = await packageBackend.lookupPackage(package!);
   if (p == null) {
     throw NotFoundException.resource(package);
   }
 
-  PackageRow? p2;
+  Package? p2;
   if (valueToSet != null) {
     p2 = await primaryDatabase.transactWithRetry(serializable: true, (
       db,

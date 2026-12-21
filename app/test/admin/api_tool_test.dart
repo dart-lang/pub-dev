@@ -78,7 +78,7 @@ void main() {
           final bodyText = utf8.decode(rs);
           expect(bodyText, 'Merged `${admin.userId}` into `${user.userId}`.');
 
-          final p = await packageBackend.lookupPackageRow('oxygen');
+          final p = await packageBackend.lookupPackage('oxygen');
           expect((await packageUploaders(p!.name)), [user.userId]);
         },
       );

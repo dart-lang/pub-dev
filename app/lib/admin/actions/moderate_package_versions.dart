@@ -88,13 +88,13 @@ Future<Map<String, dynamic>> adminMarkPackageVersionVisibility(
   /// The updates to apply during the transaction.
   required Future<void> Function(
     Database<PrimarySchema> db,
-    PackageVersionRow v,
+    PackageVersion v,
     bool valueToSet,
   )
   whenUpdating,
 
   /// The debug information to return.
-  required Map Function(PackageVersionRow v) valueFn,
+  required Map Function(PackageVersion v) valueFn,
 
   /// Called right after the updated package version is stored, before the
   /// post-update triggers.
@@ -130,7 +130,7 @@ Future<Map<String, dynamic>> adminMarkPackageVersionVisibility(
     throw NotFoundException.resource('$package $version');
   }
 
-  PackageVersionRow? pv2;
+  PackageVersion? pv2;
   if (valueToSet != null) {
     final currentDartSdk = await getCachedDartSdkVersion(
       lastKnownStable: toolStableDartSdkVersion,

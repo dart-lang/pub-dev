@@ -26,7 +26,6 @@ import 'package:pub_dev/database/database.dart';
 import 'package:pub_dev/database/schema.dart';
 import 'package:pub_dev/package/api_export/api_exporter.dart';
 import 'package:pub_dev/package/backend.dart';
-import 'package:pub_dev/package/models.dart';
 import 'package:pub_dev/package/upload_signer_service.dart';
 import 'package:pub_dev/scorecard/backend.dart';
 import 'package:pub_dev/shared/configuration.dart';
@@ -57,7 +56,7 @@ import 'package:pub_dev/task/models.dart'
         PackageStateInfo,
         PackageVersionStateInfo,
         PackageVersionStatus,
-        TaskVersionRowExt,
+        TaskVersionExt,
         derivePendingAt,
         initialTimestamp,
         maxTaskExecutionTime;

@@ -43,7 +43,7 @@ const _fakeExternalAudience = 'https://pub.dev';
 
 /// Class describing the configuration of running the pub site.
 ///
-/// The configuration define the location of the Datastore with the
+/// The configuration define the location of the database with the
 /// package metadata and the Cloud Storage bucket for the actual package
 /// tar files.
 @JsonSerializable(
@@ -90,8 +90,7 @@ final class Configuration {
   /// **Optional**, if omitted Cloud CDN cache invalidation is disabled.
   final String? cdnUrlMapName;
 
-  /// The Cloud project Id. This is only required when using Apiary to access
-  /// Datastore and/or Cloud Storage
+  /// The Cloud project Id. This is only required when using Apiary to access Cloud Storage.
   final String projectId;
 
   /// The scheme://host:port prefix for the search service.

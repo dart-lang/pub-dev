@@ -8,23 +8,8 @@ import 'package:pub_dev/admin/actions/actions.dart';
 
 import '../database/schema.dart';
 import '../frontend/static_files.dart';
-import '../shared/datastore.dart' as db;
 
 part 'models.g.dart';
-
-/// Legacy Datastore entity, no longer written or read.
-///
-/// Only the kind is kept, as the parent key of [Like] entities refers to it.
-///
-/// TODO: remove after the Datastore entities have been deleted
-@db.Kind(name: 'User', idType: db.IdType.String)
-class User extends db.ExpandoModel<String> {}
-
-/// Legacy Datastore entity, no longer written or read.
-///
-/// TODO: remove after the Datastore entities have been deleted
-@db.Kind(name: 'OAuthUserID', idType: db.IdType.String)
-class OAuthUserID extends db.ExpandoModel<String> {}
 
 /// Validates the moderation arguments of a user.
 void checkUserModeration({
@@ -42,13 +27,6 @@ void checkUserModeration({
     InvalidInputException.checkNull(moderatedReason, 'reason');
   }
 }
-
-/// Legacy Datastore entity, no longer written or read.
-///
-/// TODO: remove after the Datastore entities have been deleted by
-/// `backfill_new_fields`.
-@db.Kind(name: 'Like', idType: db.IdType.String)
-class Like extends db.Model {}
 
 /// The cacheable version of a package like.
 @JsonSerializable()

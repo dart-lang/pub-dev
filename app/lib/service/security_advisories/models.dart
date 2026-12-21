@@ -6,18 +6,10 @@ import 'package:_pub_shared/data/advisories_api.dart';
 import 'package:json_annotation/json_annotation.dart';
 
 import '../../database/schema.dart';
-import '../../shared/datastore.dart' as db;
 
 part 'models.g.dart';
 
-/// Legacy Datastore entity of the security advisory, now stored only in SQL.
-///
-/// TODO: Remove Datastore entity in a future release.
-@Deprecated('No longer in use.')
-@db.Kind(name: 'SecurityAdvisory', idType: db.IdType.String)
-class SecurityAdvisory extends db.ExpandoModel<String> {}
-
-/// The cacheable version of [SecurityAdvisory]
+/// The cacheable version of a security advisory.
 @JsonSerializable()
 class SecurityAdvisoryData {
   final OSV advisory;
@@ -31,11 +23,11 @@ class SecurityAdvisoryData {
       _$SecurityAdvisoryDataFromJson(json);
   Map<String, dynamic> toJson() => _$SecurityAdvisoryDataToJson(this);
 
-  factory SecurityAdvisoryData.fromRow(SecurityAdvisoryRow row) =>
+  factory SecurityAdvisoryData.fromRow(SecurityAdvisory row) =>
       SecurityAdvisoryData(row.osv, row.syncedAt);
 }
 
-extension SecurityAdvisoryRowExt on SecurityAdvisoryRow {
+extension SecurityAdvisoryExt on SecurityAdvisory {
   OSV get osv => OSV.fromJson((osvJson.value as Map).cast<String, dynamic>());
 
   /// The advisory id and its aliases.

@@ -33,10 +33,6 @@ TODO: service accounts
 TODO: list of buckets to create
 TODO: make sure that the app is able to operate without non-critical buckets
 
-## Datastore maintenance
-
-TODO: describe index review and deployment
-TODO: describe backup and restore (which entities may be dropped)
 
 ## Local Development with Google AppEngine
 
@@ -56,11 +52,6 @@ This can be created in [console.cloud.google.com](https://console.cloud.google.c
 under `IAM and Admin > Service Accounts > Create Service Account` (export in JSON format).
 
 The key must have access to:
-* Cloud Data Store
 * Google Cloud Storage
 
 (and these must be enabled on the service)
-
-If starting from a new cloud project, APIs for Cloud Data Store will have to be
-activated and it might be necessary to define indexes with
-`gcloud app deploy index.yaml`.

@@ -19,7 +19,6 @@ import 'package:retry/retry.dart';
 import 'package:typed_sql/typed_sql.dart';
 
 import '../account/agent.dart';
-import '../account/models.dart';
 import '../admin/backend.dart';
 import '../admin/models.dart';
 import '../package/backend.dart';
@@ -91,7 +90,7 @@ class _BaseIntegrityChecker {
   }
 }
 
-/// Checks the integrity of the datastore.
+/// Checks the integrity of the database.
 class IntegrityChecker extends _BaseIntegrityChecker {
   final _users = <String>{};
   final _deletedUsers = <String>{};
@@ -145,7 +144,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     _logger.info('Scanning Users...');
     final gmailComEmails = <String>{};
     yield* _streamWithPool(
-      () => fetchAllPaginated<UserRow, String>(
+      () => fetchAllPaginated<User, String>(
         initialCursor: '',
         batchSize: 1000,
         fetchPage: (db, after, batchSize) => db.users
@@ -319,7 +318,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     }
   }
 
-  Stream<String> _checkPackage(PackageRow p) async* {
+  Stream<String> _checkPackage(Package p) async* {
     _packages.add(p.name);
     if (p.replacedBy != null) {
       _packageReplacedBys[p.name] = p.replacedBy!;
@@ -487,7 +486,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     }
   }
 
-  Stream<String> _checkPackageVersion(PackageVersionRow pv) async* {
+  Stream<String> _checkPackageVersion(PackageVersion pv) async* {
     _packagesWithVersion.add(pv.package);
     final key = pv.qualifiedVersionKey;
 
@@ -602,7 +601,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
       }
       if (await _packageExists(packageName)) {
         // double check actual status to prevent misreports on cache race conditions
-        final p = await packageBackend.lookupPackageRow(packageName);
+        final p = await packageBackend.lookupPackage(packageName);
         if (p != null) {
           yield 'Moderated package "$packageName" also present in active packages.';
         }
@@ -791,7 +790,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
     // after the integrity check started, and it would be missing
     // from the pre-populated set. Doing a second lookup to make
     // sure of the existence of the package.
-    final p = await packageBackend.lookupPackageRow(packageName);
+    final p = await packageBackend.lookupPackage(packageName);
     if (p != null) {
       _packages.add(packageName);
       return true;
@@ -811,7 +810,7 @@ class IntegrityChecker extends _BaseIntegrityChecker {
   }
 
   Stream<String> _checkModerationCase(
-    ModerationCaseRow mc,
+    ModerationCase mc,
     List<ModerationActionLog> actionLogs,
   ) async* {
     if (!isValidEmail(mc.reporterEmail)) {
@@ -972,7 +971,7 @@ class TarballIntegrityChecker extends _BaseIntegrityChecker {
   }
 
   Stream<String> _checkTarballInBuckets(
-    PackageVersionRow pv,
+    PackageVersion pv,
     http.Client httpClient,
   ) async* {
     final isPackageVisible = await packageBackend.isPackageVisible(pv.package);
@@ -1046,7 +1045,7 @@ class TarballIntegrityChecker extends _BaseIntegrityChecker {
     yield* _streamWithPool(() => Stream.fromIterable(packages), (
       package,
     ) async* {
-      final p = await packageBackend.lookupPackageRow(package);
+      final p = await packageBackend.lookupPackage(package);
       if (p == null) {
         yield 'Missing Package entity in database: "$package".';
         return;

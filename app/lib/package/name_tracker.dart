@@ -23,7 +23,7 @@ const _recentScanInterval = Duration(minutes: 15);
 /// The interval to reload the full package name list from scratch.
 const _reloadInterval = Duration(days: 1);
 
-/// The timeout for full Datastore scans.
+/// The timeout for full database scans.
 const _reloadTimeout = Duration(minutes: 5);
 
 /// The timeout for recent update scans.
@@ -106,7 +106,7 @@ NameTracker get nameTracker => ss.lookup(#_name_tracker) as NameTracker;
 /// or typo-squatting.
 ///
 /// It also provides a quick access to list all of the package names without
-/// iterating over Datastore entries.
+/// querying the database.
 class NameTracker {
   final bool _scanRecent;
   var _data = _Data();
@@ -149,7 +149,7 @@ class NameTracker {
   ///
   /// If it is called before the first scan was done, it will wait for
   /// it to complete. Afterwards it always returns the currently cached
-  /// list of names, without scanning the Datastore.
+  /// list of names, without scanning the database.
   Future<List<String>> getVisiblePackageNames() async {
     if (!_firstScanCompleter.isCompleted) {
       await _firstScanCompleter.future;
@@ -168,9 +168,9 @@ class NameTracker {
   /// Whether the name tracker has a record of the package.
   bool hasPackage(String name) => _data._hasPackage(name);
 
-  /// Scans the Datastore and populates the tracker.
+  /// Scans the database and populates the tracker.
   @visibleForTesting
-  Future<void> reloadFromDatastore() async {
+  Future<void> reloadFromDatabase() async {
     final sw = Stopwatch()..start();
     _logger.info('Scanning packages...');
     final data = _Data();
@@ -269,9 +269,9 @@ class NameTracker {
     }
   }
 
-  /// Updates this [NameTracker] by polling the Datastore periodically.
+  /// Updates this [NameTracker] by polling the database periodically.
   Future<void> startTracking() async {
-    await reloadFromDatastore().timeout(_reloadTimeout);
+    await reloadFromDatabase().timeout(_reloadTimeout);
     _recentScanTimer ??= Timer.periodic(_recentScanInterval, (_) async {
       try {
         await _scanRecentPackages();
@@ -285,14 +285,14 @@ class NameTracker {
     });
     _reloadTimer ??= Timer.periodic(_reloadInterval, (_) async {
       try {
-        await reloadFromDatastore().timeout(_reloadTimeout);
+        await reloadFromDatabase().timeout(_reloadTimeout);
       } catch (e, st) {
         _logger.warning('Failed to rescan name tracker.', e, st);
       }
     });
   }
 
-  /// Stops tracking the datastore.
+  /// Stops tracking the database.
   void stopTracking() {
     _recentScanTimer?.cancel();
     _recentScanTimer = null;

@@ -209,7 +209,7 @@ Future<AccountPkgOptions> accountPkgOptionsHandler(
 ) async {
   checkPackageVersionParams(package);
   final user = await requireAuthenticatedWebUser();
-  final p = await packageBackend.lookupPackageRow(package);
+  final p = await packageBackend.lookupPackage(package);
   if (p == null) {
     throw NotFoundException.resource(package);
   }

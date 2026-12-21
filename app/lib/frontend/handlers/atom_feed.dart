@@ -217,7 +217,7 @@ class Feed {
 }
 
 Feed _allPackagesFeed(
-  List<PackageVersionRow> versions,
+  List<PackageVersion> versions,
   List<String> releaseContents,
 ) {
   final entries = <FeedEntry>[];
@@ -268,7 +268,7 @@ Feed _allPackagesFeed(
 
 Feed _packageFeed(
   String package,
-  List<PackageVersionRow> versions,
+  List<PackageVersion> versions,
   List<String> releaseContents,
 ) {
   return Feed(

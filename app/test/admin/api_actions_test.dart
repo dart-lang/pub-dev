@@ -74,7 +74,7 @@ void main() {
         AdminInvokeActionArguments(arguments: {'user': 'admin@pub.dev'}),
       );
 
-      final oxygen = await packageBackend.lookupPackageRow('oxygen');
+      final oxygen = await packageBackend.lookupPackage('oxygen');
 
       expect(result.output, {
         'users': [

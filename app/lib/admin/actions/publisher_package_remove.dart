@@ -38,7 +38,7 @@ If the publisher has no members, the package will end up without uploaders.
     if (packageName == null) {
       throw InvalidInputException('The argument package must be given');
     }
-    final package = await packageBackend.lookupPackageRow(packageName);
+    final package = await packageBackend.lookupPackage(packageName);
     if (package == null) {
       throw NotFoundException.resource(packageName);
     }

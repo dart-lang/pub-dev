@@ -18,7 +18,7 @@ import '../shared/test_services.dart';
 
 void main() {
   group('moderation transparency metrics', () {
-    Future<ModerationCaseRow> _report(
+    Future<ModerationCase> _report(
       String package, {
       String? email,
       String? caseId,
@@ -100,7 +100,7 @@ void main() {
           },
         ),
       );
-      final mc = await adminBackend.lookupModerationCaseRow(caseId);
+      final mc = await adminBackend.lookupModerationCase(caseId);
       return mc!.status;
     }
 

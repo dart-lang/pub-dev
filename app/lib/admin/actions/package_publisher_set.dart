@@ -29,7 +29,7 @@ final packagePublisherSet = AdminAction(
       throw InvalidInputException('Missing --publisher argument.');
     }
 
-    final package = await packageBackend.lookupPackageRow(packageName);
+    final package = await packageBackend.lookupPackage(packageName);
     if (package == null) {
       throw NotFoundException.resource(packageName);
     }
@@ -65,7 +65,7 @@ final packagePublisherSet = AdminAction(
       }
     }
 
-    final pkg = await packageBackend.lookupPackageRow(packageName);
+    final pkg = await packageBackend.lookupPackage(packageName);
     return {
       'before': {'publisherId': currentPublisherId},
       'after': {'publisherId': pkg!.publisherId},

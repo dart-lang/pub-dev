@@ -5,11 +5,8 @@
 part of 'schema.dart';
 
 /// Tracks the status of a moderation or appeal case.
-///
-/// TODO: rename to `ModerationCase` after the SQL migration.
 @PrimaryKey(['caseId'])
-abstract final class ModerationCaseRow extends Row {
-  /// Matches `ModerationCase.caseId`.
+abstract final class ModerationCase extends Row {
   String get caseId;
 
   /// The email of the reporter.
@@ -57,7 +54,7 @@ abstract final class ModerationCaseRow extends Row {
   String? get reason;
 }
 
-/// An entry of the action log of a [ModerationCaseRow].
+/// An entry of the action log of a [ModerationCase].
 ///
 /// TODO: rename to `ModerationActionLogEntry` after the SQL migration.
 @PrimaryKey(['caseId', 'logId'])
@@ -89,7 +86,7 @@ abstract final class ModerationActionLog extends Row {
   String? get note;
 }
 
-extension ModerationCaseRowExt on ModerationCaseRow {
+extension ModerationCaseExt on ModerationCase {
   Map<String, dynamic> toCompactInfo() {
     return {
       'caseId': caseId,

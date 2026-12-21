@@ -147,7 +147,7 @@ void main() {
             },
           ),
         );
-        final row = await adminBackend.lookupModerationCaseRow(caseId);
+        final row = await adminBackend.lookupModerationCase(caseId);
         expect(row!.status, ModerationStatus.moderationApplied);
         expect(row.resolvedAt, isNotNull);
 

@@ -2,6 +2,7 @@ Important changes to data models, configuration, and migrations between each
 AppEngine version, listed here to ease deployment and troubleshooting.
 
 ## Next Release (replace with git tag when deployed)
+ * Removed Datastore, `package:appengine` and `grpc` dependencies, and `index.yaml` (remove the old composite indexes with `gcloud datastore indexes cleanup`).
 
 ## `20261217t152600-all`
  * Bump runtimeVersion to `2026.12.17`.

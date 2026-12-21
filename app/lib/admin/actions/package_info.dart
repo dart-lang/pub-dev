@@ -21,7 +21,7 @@ Loads and displays the package information.
       '`package` must be given',
     );
 
-    final p = await packageBackend.lookupPackageRow(package!);
+    final p = await packageBackend.lookupPackage(package!);
     if (p == null) {
       throw NotFoundException.resource(package);
     }

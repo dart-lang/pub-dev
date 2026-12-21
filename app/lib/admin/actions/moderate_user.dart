@@ -5,7 +5,7 @@
 import '../../account/agent.dart';
 import '../../account/backend.dart';
 import '../../account/models.dart';
-import '../../database/schema.dart' show UserRow, UserRowExt;
+import '../../database/schema.dart' show User, UserExt;
 import '../../package/backend.dart';
 import '../../publisher/backend.dart';
 
@@ -48,7 +48,7 @@ The active web sessions of the user will be expired.
     final refCase = await adminBackend
         .loadAndVerifyModerationCaseForAdminAction(caseId);
 
-    UserRow? user;
+    User? user;
     if (looksLikeUserId(userIdOrEmail!)) {
       user = await accountBackend.lookupUserById(userIdOrEmail);
     } else {
@@ -72,7 +72,7 @@ The active web sessions of the user will be expired.
         break;
     }
 
-    UserRow? user2;
+    User? user2;
     if (valueToSet != null) {
       await accountBackend.updateModeratedFlag(
         user!.userId,

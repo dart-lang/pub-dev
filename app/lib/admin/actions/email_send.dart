@@ -116,7 +116,7 @@ Future<List<String>> _resolveEmails(String value) async {
     switch (ms!.kind) {
       case ModerationSubjectKind.package:
       case ModerationSubjectKind.packageVersion:
-        final pkg = await packageBackend.lookupPackageRow(ms.package!);
+        final pkg = await packageBackend.lookupPackage(ms.package!);
         if (pkg == null) {
           throw InvalidInputException('Unknown package kind: ${ms.package}');
         }

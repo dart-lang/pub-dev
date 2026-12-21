@@ -6,7 +6,6 @@ import 'dart:async' show FutureOr, Zone;
 import 'dart:io' show InternetAddress;
 
 import 'package:clock/clock.dart';
-import 'package:fake_gcloud/mem_datastore.dart';
 import 'package:fake_gcloud/mem_storage.dart';
 import 'package:fake_gcloud/retry_enforcer_storage.dart';
 import 'package:gcloud/service_scope.dart';
@@ -50,7 +49,6 @@ import '../search/updater.dart';
 import '../service/email/backend.dart';
 import '../service/youtube/backend.dart';
 import '../shared/configuration.dart';
-import '../shared/datastore.dart';
 import '../shared/env_config.dart';
 import '../shared/handler_helpers.dart';
 import '../shared/redis_cache.dart' show setupCache;
@@ -70,7 +68,7 @@ final _pubDevServicesInitializedKey = '_pubDevServicesInitializedKey';
 
 /// Run [fn] with services;
 ///
-///  * Datastore,
+///  * SQL database,
 ///  * Redis cache, and,
 ///  * storage wrapped with retry.
 Future<void> withServices(FutureOr<void> Function() fn) async {
@@ -81,8 +79,6 @@ Future<void> withServices(FutureOr<void> Function() fn) async {
     if (envConfig.isRunningInCloud) {
       setupAppEngineLogging();
     }
-    await setupDbService();
-
     // auth client for storage service
     final authClient = await auth.clientViaApplicationDefaultCredentials(
       scopes: [...Storage.SCOPES],
@@ -150,7 +146,6 @@ Future<void> withServices(FutureOr<void> Function() fn) async {
 Future<R> withFakeServices<R>({
   required FutureOr<R> Function() fn,
   Configuration? configuration,
-  MemDatastore? datastore,
   MemStorage? storage,
   FakeCloudCompute? cloudCompute,
   PrimaryDatabase? primaryDatabase,
@@ -158,11 +153,9 @@ Future<R> withFakeServices<R>({
   if (!envConfig.isRunningLocally) {
     throw StateError("Mustn't use fake services inside AppEngine.");
   }
-  datastore ??= MemDatastore();
   storage ??= MemStorage();
   // TODO: update `package:gcloud` to have a typed fork.
   return await fork(() async {
-        registerDbService(DatastoreDB(datastore!));
         registerStorageService(RetryEnforcerStorage(storage!));
         if (primaryDatabase != null) {
           registerPrimaryDatabase(primaryDatabase);
@@ -316,7 +309,6 @@ Future<R> _withPubServices<R>(FutureOr<R> Function() fn) async {
         // depends on previously registered services
         registerPackageBackend(
           PackageBackend(
-            dbService,
             storageService,
             storageService.bucket(
               activeConfiguration.incomingPackagesBucketName!,

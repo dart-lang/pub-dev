@@ -37,7 +37,7 @@ part 'schema.task.dart';
 abstract final class PrimarySchema extends Schema {
   // account tables
 
-  Table<UserRow> get users;
+  Table<User> get users;
 
   Table<UserSession> get userSessions;
 
@@ -63,7 +63,7 @@ abstract final class PrimarySchema extends Schema {
 
   // moderation tables
 
-  Table<ModerationCaseRow> get moderationCases;
+  Table<ModerationCase> get moderationCases;
 
   Table<ModerationActionLog> get moderationActionLogs;
 
@@ -73,13 +73,13 @@ abstract final class PrimarySchema extends Schema {
 
   // package tables
 
-  Table<PackageRow> get packages;
+  Table<Package> get packages;
 
   Table<PackageUploader> get packageUploaders;
 
-  Table<PackageVersionRow> get packageVersions;
+  Table<PackageVersion> get packageVersions;
 
-  Table<PackageVersionAssetRow> get packageVersionAssets;
+  Table<PackageVersionAsset> get packageVersionAssets;
 
   Table<PackageTombstone> get packageTombstones;
 
@@ -89,13 +89,13 @@ abstract final class PrimarySchema extends Schema {
 
   // publisher tables
 
-  Table<PublisherRow> get publishers;
+  Table<Publisher> get publishers;
 
-  Table<PublisherMemberRow> get publisherMembers;
+  Table<PublisherMember> get publisherMembers;
 
   // security advisory tables
 
-  Table<SecurityAdvisoryRow> get securityAdvisories;
+  Table<SecurityAdvisory> get securityAdvisories;
 
   Table<SecurityAdvisoryPackage> get securityAdvisoryPackages;
 

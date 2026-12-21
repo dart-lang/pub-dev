@@ -5,8 +5,6 @@
 part of 'schema.dart';
 
 /// A package: its ownership, state and pointers to the latest versions.
-///
-/// TODO: rename to `Package` after the SQL migration.
 @PrimaryKey(['name'])
 @ForeignKey(
   ['publisherId'],
@@ -17,7 +15,7 @@ part of 'schema.dart';
   onDelete: .setNull,
   onUpdate: .cascade,
 )
-abstract final class PackageRow extends Row {
+abstract final class Package extends Row {
   String get name;
 
   @Index.field()
@@ -111,8 +109,6 @@ abstract final class PackageUploader extends Row {
 }
 
 /// A published version of a package.
-///
-/// TODO: rename to `PackageVersion` after the SQL migration.
 @PrimaryKey(['package', 'version'])
 @ForeignKey(
   ['package'],
@@ -123,7 +119,7 @@ abstract final class PackageUploader extends Row {
   onDelete: .cascade,
   onUpdate: .cascade,
 )
-abstract final class PackageVersionRow extends Row {
+abstract final class PackageVersion extends Row {
   String get package;
 
   String get version;
@@ -158,7 +154,7 @@ abstract final class PackageVersionRow extends Row {
   DateTime? get adminDeletedAt;
 }
 
-extension PackageRowExt on PackageRow {
+extension PackageExt on Package {
   bool get isVisible => !isModerated && !isAdminDeleted;
   bool get isNotVisible => !isVisible;
 
@@ -195,40 +191,27 @@ extension PackageRowExt on PackageRow {
     previewPublished: latestPreviewPublishedAt,
   );
 
-  Iterable<String> getTags() => computePackageTags(
-    assignedTags: assignedTags,
-    createdAt: createdAt,
-    isDiscontinued: isDiscontinued,
-    isUnlisted: isUnlisted,
-    publisherId: publisherId,
-  );
+  Iterable<String> getTags() {
+    return <String>{
+      ...assignedTags,
+      if (isNewPackageCreatedAt(createdAt)) PackageTags.isRecent,
+      if (isDiscontinued) ...[
+        PackageTags.isDiscontinued,
+        PackageTags.isUnlisted,
+      ],
+      if (isUnlisted) PackageTags.isUnlisted,
+      if (publisherId != null) PackageTags.publisherTag(publisherId!),
+    };
+  }
 }
 
 bool isNewPackageCreatedAt(DateTime createdAt) =>
     createdAt.difference(clock.now()).abs().inDays <= 30;
 
-/// Shared by [PackageRow] and the Datastore `Package` entity.
-// TODO: inline into PackageRowExt once the Datastore Package is removed.
-Iterable<String> computePackageTags({
-  required Iterable<String>? assignedTags,
-  required DateTime createdAt,
-  required bool isDiscontinued,
-  required bool isUnlisted,
-  required String? publisherId,
-}) {
-  return <String>{
-    ...?assignedTags,
-    if (isNewPackageCreatedAt(createdAt)) PackageTags.isRecent,
-    if (isDiscontinued) ...[PackageTags.isDiscontinued, PackageTags.isUnlisted],
-    if (isUnlisted) PackageTags.isUnlisted,
-    if (publisherId != null) PackageTags.publisherTag(publisherId),
-  };
-}
-
 /// Caches the parsed [Pubspec] per row instance.
 final _pubspecCache = Expando<Pubspec>();
 
-extension PackageVersionRowExt on PackageVersionRow {
+extension PackageVersionExt on PackageVersion {
   bool get isVisible => !isModerated && !isAdminDeleted;
   bool get isNotVisible => !isVisible;
 
@@ -281,8 +264,6 @@ extension PackageVersionRowExt on PackageVersionRow {
 
 /// An extracted asset (pubspec, readme, changelog, example, license) of a
 /// package version archive.
-///
-/// TODO: rename to `PackageVersionAsset` after the SQL migration.
 @PrimaryKey(['package', 'version', 'kind'])
 @ForeignKey(
   ['package', 'version'],
@@ -293,7 +274,7 @@ extension PackageVersionRowExt on PackageVersionRow {
   onDelete: .cascade,
   onUpdate: .cascade,
 )
-abstract final class PackageVersionAssetRow extends Row {
+abstract final class PackageVersionAsset extends Row {
   String get package;
 
   String get version;

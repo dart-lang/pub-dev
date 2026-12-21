@@ -79,7 +79,7 @@ void main() {
             'isWorkflowDispatchEventEnabled': false,
           },
         });
-        final p = await packageBackend.lookupPackageRow('oxygen');
+        final p = await packageBackend.lookupPackage('oxygen');
         expect(
           p!.publishingConfig!.githubConfig!.toJson(),
           rs.github!.toJson(),
@@ -117,7 +117,7 @@ void main() {
             'serviceAccountEmail': 'project-id@cloudbuild.gserviceaccount.com',
           },
         });
-        final p = await packageBackend.lookupPackageRow('oxygen');
+        final p = await packageBackend.lookupPackage('oxygen');
         expect(p!.publishingConfig!.gcpConfig!.toJson(), rs.gcp!.toJson());
         expect(p.publishingConfig!.githubConfig, isNull);
         final audits = await auditBackend.listRecordsForPackage('oxygen');

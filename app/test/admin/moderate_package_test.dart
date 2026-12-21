@@ -35,7 +35,7 @@ import '../shared/test_services.dart';
 
 void main() {
   group('Moderate package', () {
-    Future<ModerationCaseRow> _report(String package) async {
+    Future<ModerationCase> _report(String package) async {
       await withRetryPubApiClient((client) async {
         await client.postReport(
           ReportForm(
@@ -101,7 +101,7 @@ void main() {
           'before': {'isModerated': false, 'moderatedAt': null},
           'after': {'isModerated': true, 'moderatedAt': isNotEmpty},
         });
-        final p2 = await packageBackend.lookupPackageRow('oxygen');
+        final p2 = await packageBackend.lookupPackage('oxygen');
         expect(p2!.isModerated, isTrue);
         await expectModerationActions(
           mc.caseId,
@@ -160,7 +160,7 @@ void main() {
           'before': {'isModerated': false, 'moderatedAt': null},
           'after': {'isModerated': true, 'moderatedAt': isNotEmpty},
         });
-        final p2 = await packageBackend.lookupPackageRow('oxygen');
+        final p2 = await packageBackend.lookupPackage('oxygen');
         expect(p2!.isModerated, isTrue);
         await expectModerationActions(
           mc.caseId,
@@ -174,7 +174,7 @@ void main() {
           'before': {'isModerated': true, 'moderatedAt': isNotEmpty},
           'after': {'isModerated': false, 'moderatedAt': null},
         });
-        final p3 = await packageBackend.lookupPackageRow('oxygen');
+        final p3 = await packageBackend.lookupPackage('oxygen');
         expect(p3!.isModerated, isFalse);
         await expectModerationActions(
           mc.caseId,
@@ -480,7 +480,7 @@ void main() {
     );
 
     testWithProfile(
-      'cleanup deletes datastore entities and canonical archive file',
+      'cleanup deletes database rows and canonical archive file',
       expectedLogMessages: [
         RegExp(
           r'SHOUT Deleting object from public bucket: ".*/api/archives/oxygen-1.0.0.tar.gz".',
@@ -526,7 +526,7 @@ void main() {
         );
 
         // no package, version or canonical file
-        expect(await packageBackend.lookupPackageRow('oxygen'), isNull);
+        expect(await packageBackend.lookupPackage('oxygen'), isNull);
         expect(await sqlAssetVersions(), isEmpty);
         expect(
           await packageBackend.lookupPackageVersion('oxygen', '1.2.0'),

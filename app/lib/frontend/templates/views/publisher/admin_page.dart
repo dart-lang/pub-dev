@@ -4,13 +4,13 @@
 
 import 'package:_pub_shared/data/publisher_api.dart' as api;
 
-import '../../../../database/schema.dart' show PublisherRow;
+import '../../../../database/schema.dart' show Publisher;
 import '../../../dom/dom.dart' as d;
 import '../../../dom/material.dart' as material;
 
 /// Creates the publisher admin page content.
 d.Node publisherAdminPageNode({
-  required PublisherRow publisher,
+  required Publisher publisher,
   required List<api.PublisherMember> members,
 }) {
   return d.fragment([

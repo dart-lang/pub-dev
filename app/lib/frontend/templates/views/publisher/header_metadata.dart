@@ -2,13 +2,13 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import '../../../../database/schema.dart' show PublisherRow, PublisherRowExt;
+import '../../../../database/schema.dart' show Publisher, PublisherExt;
 import '../../../../shared/urls.dart' as urls;
 import '../../../dom/dom.dart' as d;
 import '../../../static_files.dart' show staticUrls;
 
 /// Creates the content that goes into the publisher page's detail header.
-d.Node publisherHeaderMetadataNode(PublisherRow publisher) {
+d.Node publisherHeaderMetadataNode(Publisher publisher) {
   final websiteUri = urls.parseValidUrl(publisher.websiteUrl);
   final websiteRel = (websiteUri?.shouldIndicateUgc ?? false) ? 'ugc' : null;
   final websiteDisplayable = urls.displayableUrl(publisher.websiteUrl);
@@ -72,7 +72,7 @@ d.Node _ref({
   );
 }
 
-extension on PublisherRow {
+extension on Publisher {
   String get shortDescription {
     if (!hasDescription) {
       return '';

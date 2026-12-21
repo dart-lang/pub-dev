@@ -88,7 +88,7 @@ void main() {
           isFalse,
         );
 
-        final p0 = (await packageBackend.lookupPackageRow('pkg'))!;
+        final p0 = (await packageBackend.lookupPackage('pkg'))!;
         expect(p0.latestVersion, '1.0.0');
         expect(p0.latestPrereleaseVersion, '1.2.0');
         expect(p0.latestPreviewVersion, '1.2.0');
@@ -101,7 +101,7 @@ void main() {
         expect(u1, 0);
 
         // check that nothing did change
-        final p1 = (await packageBackend.lookupPackageRow('pkg'))!;
+        final p1 = (await packageBackend.lookupPackage('pkg'))!;
         expect(p1.latestVersion, '1.0.0');
         expect(p1.latestPrereleaseVersion, '1.2.0');
         expect(p1.latestPreviewVersion, '1.2.0');
@@ -114,7 +114,7 @@ void main() {
         expect(u2, 1);
 
         // check changes
-        final p2 = (await packageBackend.lookupPackageRow('pkg'))!;
+        final p2 = (await packageBackend.lookupPackage('pkg'))!;
         expect(p2.latestVersion, '1.2.0');
         expect(p2.latestPrereleaseVersion, '1.2.0');
         expect(p2.latestPreviewVersion, '1.2.0');
@@ -143,9 +143,7 @@ void main() {
         ],
       ),
       fn: () async {
-        final created = (await packageBackend.lookupPackageRow(
-          'pkg',
-        ))!.createdAt;
+        final created = (await packageBackend.lookupPackage('pkg'))!.createdAt;
         await updatePackageLatestInSql(
           'pkg',
           clearPreview: true,
@@ -158,7 +156,7 @@ void main() {
         expect(u1, 1);
 
         // check that fields were updated
-        final p1 = (await packageBackend.lookupPackageRow('pkg'))!;
+        final p1 = (await packageBackend.lookupPackage('pkg'))!;
         expect(p1.latestVersion, '1.0.0');
         expect(p1.latestPrereleaseVersion, '1.2.0');
         expect(p1.latestPreviewVersion, '1.2.0');
@@ -187,7 +185,7 @@ void main() {
       ),
       fn: () async {
         expect(
-          (await packageBackend.lookupPackageRow('pkg'))!.latestVersion,
+          (await packageBackend.lookupPackage('pkg'))!.latestVersion,
           '0.2.1-nullsafety.0',
         );
         await updatePackageLatestInSql('pkg', clearPreview: true);
@@ -198,7 +196,7 @@ void main() {
         expect(u1, 1);
 
         // check that fields were updated
-        final p1 = await packageBackend.lookupPackageRow('pkg');
+        final p1 = await packageBackend.lookupPackage('pkg');
         expect(p1!.latestVersion, '0.2.1-nullsafety.0');
         expect(p1.latestPrereleaseVersion, '0.2.1-nullsafety.0');
         expect(p1.latestPreviewVersion, '0.2.1-nullsafety.0');
@@ -228,7 +226,7 @@ void main() {
       ),
       fn: () async {
         // force-update latest stable to match preview
-        final before = (await packageBackend.lookupPackageRow('pkg'))!;
+        final before = (await packageBackend.lookupPackage('pkg'))!;
         expect(before.latestVersion, '1.0.0');
         expect(before.latestPreviewVersion, '1.2.0');
         await updatePackageLatestInSql(
@@ -243,7 +241,7 @@ void main() {
         expect(u1, 1);
 
         // check that fields were updated
-        final p1 = await packageBackend.lookupPackageRow('pkg');
+        final p1 = await packageBackend.lookupPackage('pkg');
         expect(p1!.latestVersion, '1.0.0');
         expect(p1.latestPrereleaseVersion, '1.2.0');
         expect(p1.latestPreviewVersion, '1.2.0');

@@ -6,7 +6,6 @@ resolution: workspace
 dependencies:
   unzip:
   _pub_shared:
-  appengine: ^0.13.13
   args: '^2.0.0'
   basics: ^0.10.0
   chunked_stream: ^1.1.0
@@ -20,7 +19,6 @@ dependencies:
   gcloud: ^0.9.0
   googleapis: ^15.0.0
   googleapis_auth: ^2.0.0
-  grpc: ^4.0.0
   html: ^0.15.0
   http: ^1.0.0
   http_parser: ^4.0.0

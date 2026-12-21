@@ -91,7 +91,7 @@ void main() {
           'publisher-package-remove',
           AdminInvokeActionArguments(arguments: {'package': 'neon'}),
         );
-        final neon = await packageBackend.lookupPackageRow('neon');
+        final neon = await packageBackend.lookupPackage('neon');
 
         expect(result.output, {
           'previousPublisher': 'example.com',

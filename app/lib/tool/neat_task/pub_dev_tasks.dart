@@ -222,7 +222,7 @@ List<NeatPeriodicTaskScheduler> createPeriodicTaskSchedulers({
         task: syncSecurityAdvisories,
       ),
 
-    // Checks the Datastore integrity of the model objects.
+    // Checks the database integrity of the model objects.
     _weekly(
       name: 'check-datastore-integrity',
       isRuntimeVersioned: true,

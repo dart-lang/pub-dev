@@ -154,7 +154,7 @@ List<String> derivePendingVersions({
   return list.map((s) => s.toString()).toList();
 }
 
-extension TaskVersionRowExt on TaskVersion {
+extension TaskVersionExt on TaskVersion {
   /// The [PackageVersionStateInfo] view of this row.
   PackageVersionStateInfo get asPackageVersionStateInfo =>
       PackageVersionStateInfo(

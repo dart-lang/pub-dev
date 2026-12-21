@@ -8,7 +8,7 @@ import '../../../../database/schema.dart';
 import '../../../dom/dom.dart' as d;
 
 d.Node installTabNode({
-  required PackageVersionRow version,
+  required PackageVersion version,
   required List<String>? tags,
   required bool isDevDependency,
 }) {
@@ -58,7 +58,7 @@ d.Node _useAsExecutable(String package, List<String> executables) {
 }
 
 d.Node _useAsLibrary(
-  PackageVersionRow version,
+  PackageVersion version,
   List<String>? tags,
   bool isDevDependency,
 ) {

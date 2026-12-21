@@ -32,7 +32,7 @@ import '../shared/test_services.dart';
 
 void main() {
   group('Moderate package version', () {
-    Future<ModerationCaseRow> _report(String package, String version) async {
+    Future<ModerationCase> _report(String package, String version) async {
       await withRetryPubApiClient((client) async {
         await client.postReport(
           ReportForm(
@@ -98,7 +98,7 @@ void main() {
           'before': {'isModerated': false, 'moderatedAt': null},
           'after': {'isModerated': true, 'moderatedAt': isNotEmpty},
         });
-        final p1 = await packageBackend.lookupPackageRow('oxygen');
+        final p1 = await packageBackend.lookupPackage('oxygen');
         expect(p1!.isModerated, isFalse);
         final pv2 = await packageBackend.lookupPackageVersion(
           'oxygen',
@@ -130,7 +130,7 @@ void main() {
               VersionOptions(isRetracted: true),
             );
         expect(optionsUpdates.isRetracted, true);
-        final p2 = await packageBackend.lookupPackageRow('oxygen');
+        final p2 = await packageBackend.lookupPackage('oxygen');
         expect(p2!.latestVersion, '2.0.0-dev');
 
         final logs = await adminBackend.fetchModerationActionLogs(mc.caseId);
@@ -153,7 +153,7 @@ void main() {
           'before': {'isModerated': false, 'moderatedAt': null},
           'after': {'isModerated': true, 'moderatedAt': isNotEmpty},
         });
-        final p1 = await packageBackend.lookupPackageRow('oxygen');
+        final p1 = await packageBackend.lookupPackage('oxygen');
         expect(p1!.isModerated, isFalse);
         final pv1 = await packageBackend.lookupPackageVersion(
           'oxygen',
@@ -169,7 +169,7 @@ void main() {
           'before': {'isModerated': true, 'moderatedAt': isNotEmpty},
           'after': {'isModerated': false, 'moderatedAt': null},
         });
-        final p2 = await packageBackend.lookupPackageRow('oxygen');
+        final p2 = await packageBackend.lookupPackage('oxygen');
         expect(p2!.isModerated, isFalse);
         final pv2 = await packageBackend.lookupPackageVersion(
           'oxygen',
@@ -202,13 +202,13 @@ void main() {
       ],
       fn: () async {
         await _moderate('oxygen', '1.2.0', state: true);
-        final p1 = await packageBackend.lookupPackageRow('oxygen');
+        final p1 = await packageBackend.lookupPackage('oxygen');
         expect(p1!.latestVersion, '1.0.0');
         expect(p1.latestPrereleaseVersion, '2.0.0-dev');
         expect(p1.latestPreviewVersion, '1.0.0');
 
         await _moderate('oxygen', '2.0.0-dev', state: true);
-        final p2 = await packageBackend.lookupPackageRow('oxygen');
+        final p2 = await packageBackend.lookupPackage('oxygen');
         expect(p2!.latestVersion, '1.0.0');
         expect(p2.latestPrereleaseVersion, '1.0.0');
         expect(p2.latestPreviewVersion, '1.0.0');
@@ -599,7 +599,7 @@ void main() {
     );
 
     testWithProfile(
-      'cleanup deletes datastore entities and canonical archive file',
+      'cleanup deletes database rows and canonical archive file',
       expectedLogMessages: [
         RegExp(
           r'SHOUT Deleting object from public bucket: ".*/api/archives/oxygen-1.0.0.tar.gz".',
@@ -620,7 +620,7 @@ void main() {
         );
 
         // package exists
-        final p = await packageBackend.lookupPackageRow('oxygen');
+        final p = await packageBackend.lookupPackage('oxygen');
         expect(p!.deletedVersions, contains('1.0.0'));
 
         // version and assets are no longer there
