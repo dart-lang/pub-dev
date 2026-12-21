@@ -1087,7 +1087,16 @@ class TaskBackend {
       if (v == null) {
         return 'no log - version is not tracked';
       }
-      return 'no log - current version status: ${v.status}';
+      // Don't dump the enum name into score/log.txt (#9128).
+      return switch (v.status) {
+        PackageVersionStatus.pending => 'no log - analysis has not started yet',
+        PackageVersionStatus.running =>
+          'no log - analysis is currently running',
+        PackageVersionStatus.completed =>
+          'no log - analysis completed but no log is available',
+        PackageVersionStatus.failed =>
+          'no log - analysis failed before producing a log',
+      };
     }
     try {
       return utf8.decode(gzip.decode(data), allowMalformed: true);
