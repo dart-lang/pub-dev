@@ -7720,7 +7720,6 @@ extension QuerySingleModerationCaseExt on QuerySingle<(Expr<ModerationCase>,)> {
 
 /// Extension methods for expressions on a row in the `moderationCases` table.
 extension ExpressionModerationCaseExt on Expr<ModerationCase> {
-  /// Matches `ModerationCase.caseId`.
   Expr<String> get caseId =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
 
@@ -7792,7 +7791,6 @@ extension ExpressionModerationCaseExt on Expr<ModerationCase> {
 }
 
 extension ExpressionNullableModerationCaseExt on Expr<ModerationCase?> {
-  /// Matches `ModerationCase.caseId`.
   Expr<String?> get caseId =>
       $ForGeneratedCode.field(this, 0, $ForGeneratedCode.text);
 
