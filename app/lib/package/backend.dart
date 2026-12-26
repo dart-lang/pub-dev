@@ -783,6 +783,7 @@ class PackageBackend {
           provenanceJson: v.provenance == null
               ? null
               : JsonValue(v.provenance!.toJson()),
+          slsaLevel: v.slsaLevel,
         )
         .execute();
   }
@@ -3247,6 +3248,7 @@ extension PackageVersionRowApiExt on PackageVersionRow {
       ),
       archiveSha256: hasSha256 ? hex.encode(sha256) : null,
       published: createdAt,
+      slsaLevel: slsaLevel,
     );
   }
 }
@@ -3294,6 +3296,7 @@ Future<void> purgePackageCache(String package) async {
     cache.uiPackageExample(package, null).purge(),
     cache.uiPackageInstall(package, null).purge(),
     cache.uiPackageScore(package, null).purge(),
+    cache.uiPackageSecurity(package, null).purge(),
     cache.uiPackageVersions(package).purge(),
     cache.uiLandingPageContent().purge(),
     cache.allPackagesAtomFeedXml().purge(),
@@ -3450,7 +3453,10 @@ Future<_UploadEntities> _createUploadEntities(
     ..libraries = archive.libraries
     ..uploader = agent.agentId
     ..sha256 = sha256Hash
-    ..provenance = provenance;
+    ..provenance = provenance
+    // A verified build provenance from a trusted builder on a hosted runner
+    // is SLSA Build Level 2.
+    ..slsaLevel = provenance != null ? 2 : null;
 
   final derived = derivePackageVersionEntities(
     archive: archive,
