@@ -29,6 +29,7 @@ final _sampleProvenance = VersionProvenance(
       'https://github.com/sigstore-conformance/extremely-dangerous-public-oidc-beacon/.github/workflows/extremely-dangerous-oidc-beacon.yml@refs/heads/main',
   issuer: 'https://token.actions.githubusercontent.com',
   transparencyLogIndex: 79571823,
+  transparencyLogId: 'wNI9atQGlz+VWfO6LRygH4QUfY/8W4RFwiT5i5WRgB0=',
   transparencyLogIntegratedTime: DateTime.utc(2024, 3, 19, 17, 26, 26),
 );
 
@@ -135,6 +136,28 @@ void main() {
       );
     });
 
+    test('omits Rekor v1 explorer URL for Rekor v2 or unknown log IDs', () {
+      for (final logId in [
+        'zxGZFVvd0FEmjR8WrFwMdcAJ9vtaY/QXf44Y1wUeP6A=',
+        null,
+      ]) {
+        final provenance = VersionProvenance(
+          repository: 'example/test_pkg',
+          signer:
+              'https://github.com/dart-lang/setup-dart/.github/workflows/publish.yml@refs/tags/v2',
+          issuer: 'https://token.actions.githubusercontent.com',
+          transparencyLogIndex: 4026478,
+          transparencyLogId: logId,
+        );
+        final data = _createMockData(slsaLevel: 2, provenance: provenance);
+        final details = AttestationDetails.fromPageData(data)!;
+
+        expect(details.rekorLogIndex, '4026478');
+        expect(details.rekorUrl, isNull);
+        expect(details.rekorTimestamp, isNull);
+      }
+    });
+
     test('returns null when the version is not attested', () {
       final data = _createMockData(slsaLevel: null);
       expect(AttestationDetails.fromPageData(data), isNull);
@@ -215,6 +238,23 @@ void main() {
           'title="https://github.com/sigstore-conformance/extremely-dangerous-public-oidc-beacon/actions/runs/8347481628/attempts/1"',
         ),
       );
+    });
+
+    test('renders Rekor v2 log entry without a Rekor v1 explorer link', () {
+      final provenance = VersionProvenance(
+        repository: 'example/test_pkg',
+        signer:
+            'https://github.com/dart-lang/setup-dart/.github/workflows/publish.yml@refs/tags/v2',
+        issuer: 'https://token.actions.githubusercontent.com',
+        transparencyLogIndex: 4026478,
+        transparencyLogId: 'zxGZFVvd0FEmjR8WrFwMdcAJ9vtaY/QXf44Y1wUeP6A=',
+      );
+      final data = _createMockData(slsaLevel: 2, provenance: provenance);
+      final html = securityTabNode(data).toString();
+
+      expect(html, contains('Entry #4026478'));
+      expect(html, isNot(contains('search.sigstore.dev')));
+      expect(html, isNot(contains('(recorded ')));
     });
 
     test('renders educational empty state when no attestation exists', () {

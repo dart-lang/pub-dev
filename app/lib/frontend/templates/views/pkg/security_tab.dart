@@ -8,6 +8,11 @@ import '../../../../shared/urls.dart' as urls;
 import '../../../dom/dom.dart' as d;
 import 'badge.dart';
 
+// TODO(sigstore ^0.3.0): Import `rekorV1LogId` from
+// `package:sigstore/provenance.dart` once `package:sigstore` 0.3.0 is
+// published.
+const _rekorV1LogId = 'wNI9atQGlz+VWfO6LRygH4QUfY/8W4RFwiT5i5WRgB0=';
+
 /// Parsed provenance attestation information.
 class AttestationDetails {
   final int slsaLevel;
@@ -60,6 +65,7 @@ class AttestationDetails {
       );
     }
     final logIndex = provenance.transparencyLogIndex;
+    final isRekorV1 = provenance.transparencyLogId == _rekorV1LogId;
     return AttestationDetails(
       slsaLevel: slsaLevel ?? 2,
       repository: provenance.repositoryUrl,
@@ -70,9 +76,9 @@ class AttestationDetails {
       signerIdentity: provenance.signer,
       oidcIssuer: provenance.issuer,
       rekorLogIndex: logIndex?.toString(),
-      rekorUrl: logIndex == null
-          ? null
-          : 'https://search.sigstore.dev/?logIndex=$logIndex',
+      rekorUrl: logIndex != null && isRekorV1
+          ? 'https://search.sigstore.dev/?logIndex=$logIndex'
+          : null,
       rekorTimestamp: provenance.transparencyLogIntegratedTime,
       archiveSha256: _hex(version.sha256),
     );
@@ -394,15 +400,18 @@ d.Node _renderAttestationCard(AttestationDetails attestation) {
           ),
           d.div(
             classes: ['security-card-value'],
-            child: rekorUrl != null
+            child: logIndex != null
                 ? d.fragment([
-                    d.a(
-                      href: rekorUrl,
-                      text: 'Entry #$logIndex',
-                      target: '_blank',
-                      rel: 'noopener noreferrer',
-                      attributes: {'title': rekorUrl},
-                    ),
+                    if (rekorUrl != null)
+                      d.a(
+                        href: rekorUrl,
+                        text: 'Entry #$logIndex',
+                        target: '_blank',
+                        rel: 'noopener noreferrer',
+                        attributes: {'title': rekorUrl},
+                      )
+                    else
+                      d.text('Entry #$logIndex'),
                     if (attestation.rekorTimestamp != null) ...[
                       d.text(' (recorded '),
                       d.xAgoTimestamp(attestation.rekorTimestamp!),
