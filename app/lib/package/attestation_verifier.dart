@@ -2,6 +2,8 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'dart:convert';
+
 import 'package:crypto/crypto.dart';
 import 'package:gcloud/service_scope.dart' as ss;
 import 'package:meta/meta.dart';
@@ -34,7 +36,9 @@ class AttestationVerificationResult {
   final BuildProvenance? provenance;
   final String? signerIdentity;
   final String? oidcIssuer;
-  final TransparencyLogEntry? transparencyLogEntry;
+  final int? transparencyLogIndex;
+  final String? transparencyLogId;
+  final DateTime? transparencyLogIntegratedTime;
   final List<String> errors;
 
   AttestationVerificationResult({
@@ -43,7 +47,9 @@ class AttestationVerificationResult {
     this.provenance,
     this.signerIdentity,
     this.oidcIssuer,
-    this.transparencyLogEntry,
+    this.transparencyLogIndex,
+    this.transparencyLogId,
+    this.transparencyLogIntegratedTime,
     this.errors = const [],
   });
 
@@ -54,7 +60,9 @@ class AttestationVerificationResult {
   }) : isValid = false,
        repository = null,
        provenance = null,
-       transparencyLogEntry = null;
+       transparencyLogIndex = null,
+       transparencyLogId = null,
+       transparencyLogIntegratedTime = null;
 
   /// The verified facts to persist with the package version.
   ///
@@ -74,8 +82,9 @@ class AttestationVerificationResult {
       runUrl: provenance.runUrl,
       signer: signerIdentity!,
       issuer: oidcIssuer!,
-      transparencyLogIndex: transparencyLogEntry?.logIndex,
-      transparencyLogIntegratedTime: transparencyLogEntry?.integratedTime,
+      transparencyLogIndex: transparencyLogIndex,
+      transparencyLogId: transparencyLogId,
+      transparencyLogIntegratedTime: transparencyLogIntegratedTime,
     );
   }
 }
@@ -230,13 +239,16 @@ class AttestationVerifier {
       );
     }
 
+    final tlogEntry = _tryParseTransparencyLogEntry(bundleJson);
     return AttestationVerificationResult(
       isValid: true,
       repository: provenance.sourceRepository.url,
       provenance: provenance,
       signerIdentity: identity,
       oidcIssuer: issuer,
-      transparencyLogEntry: TransparencyLogEntry.tryParseBundle(bundleJson),
+      transparencyLogIndex: tlogEntry?.logIndex,
+      transparencyLogId: tlogEntry?.logId,
+      transparencyLogIntegratedTime: tlogEntry?.integratedTime,
     );
   }
 
@@ -284,4 +296,38 @@ class AttestationVerifier {
       issuer: result.verifiedIssuer(),
     );
   }
+}
+
+// TODO(sigstore ^0.3.0): Replace with `TransparencyLogEntry.tryParseBundle`
+// and `result.verifiedTimestampMillis()` once `package:sigstore` 0.3.0 is
+// published. In 0.2.5 `TransparencyLogEntry.tryParseBundle` returns null when
+// `integratedTime` is absent (as in Rekor v2 bundles) and does not expose
+// `logId`.
+({int logIndex, String? logId, DateTime? integratedTime})?
+_tryParseTransparencyLogEntry(String bundleJson) {
+  final Object? decoded;
+  try {
+    decoded = json.decode(bundleJson);
+  } on FormatException {
+    return null;
+  }
+  if (decoded is! Map) return null;
+  final material = decoded['verificationMaterial'];
+  final entries = material is Map ? material['tlogEntries'] : null;
+  if (entries is! List || entries.isEmpty) return null;
+  final entry = entries.first;
+  if (entry is! Map) return null;
+  final logIndex = int.tryParse('${entry['logIndex']}');
+  if (logIndex == null || logIndex < 0) return null;
+  final rawIntegratedTime = int.tryParse('${entry['integratedTime']}');
+  final integratedTime = rawIntegratedTime != null && rawIntegratedTime > 0
+      ? DateTime.fromMillisecondsSinceEpoch(
+          rawIntegratedTime * 1000,
+          isUtc: true,
+        )
+      : null;
+  final logIdMap = entry['logId'];
+  final rawKeyId = logIdMap is Map ? logIdMap['keyId'] : null;
+  final logId = rawKeyId is String && rawKeyId.isNotEmpty ? rawKeyId : null;
+  return (logIndex: logIndex, logId: logId, integratedTime: integratedTime);
 }

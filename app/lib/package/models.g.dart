@@ -102,6 +102,7 @@ VersionProvenance _$VersionProvenanceFromJson(Map<String, dynamic> json) =>
       signer: json['signer'] as String,
       issuer: json['issuer'] as String,
       transparencyLogIndex: (json['transparencyLogIndex'] as num?)?.toInt(),
+      transparencyLogId: json['transparencyLogId'] as String?,
       transparencyLogIntegratedTime:
           json['transparencyLogIntegratedTime'] == null
           ? null
@@ -120,6 +121,7 @@ Map<String, dynamic> _$VersionProvenanceToJson(VersionProvenance instance) =>
       'signer': instance.signer,
       'issuer': instance.issuer,
       'transparencyLogIndex': ?instance.transparencyLogIndex,
+      'transparencyLogId': ?instance.transparencyLogId,
       'transparencyLogIntegratedTime': ?instance.transparencyLogIntegratedTime
           ?.toIso8601String(),
     };

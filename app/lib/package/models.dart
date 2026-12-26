@@ -624,8 +624,11 @@ class VersionProvenance {
   /// bundle carries one.
   final int? transparencyLogIndex;
 
-  /// The time at which the transparency log entry was integrated, if the
-  /// bundle carries one.
+  /// The base64-encoded log ID (`logId.keyId`) identifying which transparency
+  /// log recorded the entry (e.g. Rekor v1 vs a Rekor v2 log), if present.
+  final String? transparencyLogId;
+
+  /// The time at which the transparency log entry was integrated, if recorded.
   final DateTime? transparencyLogIntegratedTime;
 
   VersionProvenance({
@@ -639,6 +642,7 @@ class VersionProvenance {
     required this.signer,
     required this.issuer,
     this.transparencyLogIndex,
+    this.transparencyLogId,
     this.transparencyLogIntegratedTime,
   });
 
