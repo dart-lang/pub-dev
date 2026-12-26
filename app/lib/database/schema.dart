@@ -13,6 +13,7 @@ import 'package:pub_dev/package/models.dart'
         LatestReleases,
         PublishingConfig,
         QualifiedVersionKey,
+        VersionProvenance,
         robotsVisibilityMaxAge,
         robotsVisibilityMinAge;
 import 'package:pub_dev/publisher/models.dart' show PublisherStatus;

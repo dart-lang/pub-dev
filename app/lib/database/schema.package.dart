@@ -156,6 +156,10 @@ abstract final class PackageVersionRow extends Row {
   bool get isAdminDeleted;
 
   DateTime? get adminDeletedAt;
+
+  /// The verified Sigstore build provenance of the version, if published with
+  /// an attestation.
+  JsonValue? get provenanceJson;
 }
 
 extension PackageRowExt on PackageRow {
@@ -250,6 +254,12 @@ extension PackageVersionRowExt on PackageVersionRow {
 
   QualifiedVersionKey get qualifiedVersionKey =>
       QualifiedVersionKey(package: package, version: version);
+
+  VersionProvenance? get provenance {
+    final json = provenanceJson?.value;
+    if (json == null) return null;
+    return VersionProvenance.fromJson((json as Map).cast<String, dynamic>());
+  }
 
   Iterable<String> getTags() {
     final p = pubspec;

@@ -314,6 +314,7 @@ Future<PackageSummary> summarizePackageArchive(
   issues.addAll(validateKnownTemplateReadme(readmePath, readmeContent));
   issues.addAll(checkFunding(pubspecContent));
   issues.addAll(checkTopics(pubspecContent));
+  issues.addAll(checkProvenance(pubspecContent));
   issues.addAll(
     checkHooks(_minVersion(pubspec.environment['sdk']), tar.fileNames),
   );
@@ -923,6 +924,27 @@ Iterable<ArchiveIssue> checkTopics(String pubspecContent) sync* {
         );
         continue;
       }
+    }
+  }
+}
+
+Iterable<ArchiveIssue> checkProvenance(String pubspecContent) sync* {
+  final yaml = loadYaml(pubspecContent);
+  if (yaml is! Map || !yaml.containsKey('provenance')) return;
+  final provenance = yaml['provenance'];
+  if (provenance == null) return;
+  if (provenance is! bool) {
+    yield ArchiveIssue(
+      '`pubspec.yaml` has invalid `provenance`: only a boolean value is allowed.',
+    );
+    return;
+  }
+  if (provenance) {
+    final repository = yaml['repository'];
+    if (repository is! String || repository.trim().isEmpty) {
+      yield ArchiveIssue(
+        '`pubspec.yaml` declares `provenance: true`, which requires a non-empty `repository` field.',
+      );
     }
   }
 }
