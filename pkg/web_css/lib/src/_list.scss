@@ -78,6 +78,20 @@
         background: var(--pub-selected-bgColor);
         color: var(--pub-sort_control_selected-text-color);
       }
+
+      // Background colors are removed in high contrast mode.
+      @media (forced-colors: active) {
+        &:hover {
+          outline: 2px solid currentColor;
+          outline-offset: -4px;
+        }
+
+        &.selected {
+          forced-color-adjust: none; // no backplate behind the text
+          background: Highlight;
+          color: HighlightText;
+        }
+      }
     }
   }
 
@@ -131,6 +145,8 @@
   }
 
   .carousel-nav {
+    // The icon is always white, keep the dark background in high contrast mode.
+    forced-color-adjust: none;
     background-color: var(--pub-carousel_nav-background-color);
     position: fixed;
     top: 50%;
@@ -176,6 +192,13 @@
   background-color: var(--pub-collections_icon-background-color);
   margin-top: auto;
   margin-left: -30px;
+
+  // The icon is always white, it needs a dark background in high contrast mode.
+  @media (forced-colors: active) {
+    forced-color-adjust: none;
+    background-color: var(--pub-carousel_nav-background-color);
+    opacity: 1;
+  }
 }
 
 .thumbnail-container {
