@@ -193,10 +193,12 @@ class _PkgAdminWidget {
     if (updateButton == null || githubRepositoryInput == null) {
       return;
     }
-    updateButton.onClick.listen((event) async {
+
+    Future<void> update({bool isPrivateRepositoryConfirmed = false}) async {
       await api_client.rpc<void>(
-        confirmQuestion:
-            'Are you sure you want to update the publishing config?',
+        confirmQuestion: isPrivateRepositoryConfirmed
+            ? null
+            : 'Are you sure you want to update the publishing config?',
         fn: () async {
           await api_client.client.setAutomatedPublishing(
             pageData.pkgData!.package,
@@ -218,13 +220,34 @@ class _PkgAdminWidget {
               manual: ManualPublishingConfig(
                 isEnabled: manualPublishingEnabledCheckbox?.checked ?? true,
               ),
+              isPrivateRepositoryConfirmed: isPrivateRepositoryConfirmed
+                  ? true
+                  : null,
             ),
           );
         },
         successMessage: 'Config updated. The page will reload.',
         onSuccess: (_) => window.location.reload(),
+        errorCodeHandlers: {
+          'GitHubRepositoryNotFound': (message) async {
+            final isPrivate = await modalWindow(
+              titleText: 'Is this a private repository?',
+              content: await markdown(message),
+              isQuestion: true,
+              okButtonText: 'It is private, update',
+              cancelButtonText: 'It is a typo, go back',
+            );
+            if (isPrivate) {
+              await update(isPrivateRepositoryConfirmed: true);
+            } else {
+              githubRepositoryInput.focus();
+            }
+          },
+        },
       );
-    });
+    }
+
+    updateButton.onClick.listen((_) => update());
   }
 
   Future<void> _inviteUploader() async {

@@ -52,6 +52,18 @@ class TaskAbortedException extends ResponseException {
   TaskAbortedException(String message) : super._(400, 'TaskAborted', message);
 }
 
+/// Thrown when a GitHub repository is not visible to pub.dev: it either does
+/// not exist, or it is private.
+class GitHubRepositoryNotFoundException extends ResponseException {
+  GitHubRepositoryNotFoundException(String repository)
+    : super._(
+        400,
+        'GitHubRepositoryNotFound', // also used in pkg/web_app's admin_pages.dart
+        'The GitHub repository `$repository` was not found. '
+            'It is either a private repository, or there is a typo in its name.',
+      );
+}
+
 /// Thrown when request input is invalid, bad payload, wrong querystring, etc.
 class InvalidInputException extends ResponseException {
   InvalidInputException._(String message)

@@ -48,7 +48,19 @@ class PkgPublishingConfig {
   final GcpPublishingConfig? gcp;
   final ManualPublishingConfig? manual;
 
-  PkgPublishingConfig({this.github, this.gcp, this.manual});
+  /// Set to `true` when the user has confirmed that the GitHub repository is
+  /// private, and the update should be accepted even if the repository is not
+  /// visible to pub.dev.
+  ///
+  /// Only used in the update request, it is not stored.
+  final bool? isPrivateRepositoryConfirmed;
+
+  PkgPublishingConfig({
+    this.github,
+    this.gcp,
+    this.manual,
+    this.isPrivateRepositoryConfirmed,
+  });
 
   factory PkgPublishingConfig.fromJson(Map<String, dynamic> json) =>
       _$PkgPublishingConfigFromJson(json);
