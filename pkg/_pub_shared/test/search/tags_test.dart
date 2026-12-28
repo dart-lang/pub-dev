@@ -15,7 +15,7 @@ void main() {
         'is:swiftpm-plugin',
         'platform:linux',
         'platform:tizen',
-        'platform:foo_bar-2',
+        'platform:foo_bar_2',
       ];
       final excluded = [
         'license:x',
@@ -23,6 +23,8 @@ void main() {
         'is:android-kotlin-gradle-plugin',
         'platform:',
         'platform:Invalid',
+        'platform:foo-bar',
+        'platform:foo_bar-2',
       ];
 
       for (final tag in included) {

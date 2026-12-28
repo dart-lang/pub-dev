@@ -23,7 +23,7 @@
 #   homepage: https://example.com/foo
 # ```
 #
-# - `platform`: Required. Canonical platform key matching `^[a-z][a-z0-9_-]*$`.
+# - `platform`: Required. Canonical platform key matching `^[a-z][a-z0-9_]*$`.
 #   Must be unique.
 # - `displayName`: Required. Human-readable platform display name.
 # - `homepage`: Required. Public `https://` homepage URL for the platform.
@@ -38,10 +38,12 @@
 #
 # Public community platforms may submit a pull request to claim a canonical
 # platform key and display name. Criteria for inclusion are:
-# - Valid key syntax (`^[a-z][a-z0-9_-]*$`),
+# - Valid key syntax (`^[a-z][a-z0-9_]*$`),
 # - No collision with existing registered keys,
-# - A public homepage, and
-# - An active, usable embedder implementation.
+# - A public homepage documenting the platform, and
+# - One or more packages on pub.dev using the platform key, published under a
+#   verified publisher (https://dart.dev/tools/pub/verified-publishers), with
+#   at least 100 downloads in the last 30 days.
 #
 # Entries are listed in presentation order (featured platforms appear in the
 # search sidebar in the order listed here). Please propose one platform per PR!
