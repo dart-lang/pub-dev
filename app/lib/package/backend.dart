@@ -471,22 +471,22 @@ class PackageBackend {
     );
   }
 
-  /// The assets of an upload are written on the first insert of the version.
-  Future<void> _upsertAsset(
+  /// Inserts the assets of a new version.
+  Future<void> _insertAssets(
     Database<PrimarySchema> db,
-    _UploadAsset a,
+    List<_UploadAsset> assets,
     DateTime updatedAt,
   ) async {
+    if (assets.isEmpty) return;
     await db.packageVersionAssets
-        .upsertValue(
-          package: a.package,
-          version: a.version,
-          kind: a.kind,
-          updatedAt: updatedAt,
-          // Text contents may contain NUL bytes, which PostgreSQL text columns
-          // reject.
-          path: a.path.replaceAll('\u0000', ''),
-          textContent: a.textContent.replaceAll('\u0000', ''),
+        .insertValuesMapped(
+          assets,
+          package: (a) => a.package,
+          version: (a) => a.version,
+          kind: (a) => a.kind,
+          updatedAt: (_) => updatedAt,
+          path: (a) => a.path,
+          textContent: (a) => a.textContent,
         )
         .execute();
   }
@@ -666,11 +666,9 @@ class PackageBackend {
           package: v.package,
           version: v.version,
           createdAt: v.created,
-          sha256: Uint8List.fromList(v.sha256),
-          // Pubspecs may contain NUL characters (e.g. YAML `"\0"` escapes),
-          // which PostgreSQL jsonb values reject.
-          pubspecJson: JsonValue(_stripNul(jsonDecode(v.pubspec.jsonString))),
-          librariesJson: JsonValue(_stripNul(v.libraries)),
+          sha256: v.sha256,
+          pubspecJson: v.pubspecJson,
+          librariesJson: v.librariesJson,
           uploader: v.uploader,
           publisherId: publisherId,
           isRetracted: false,
@@ -1809,6 +1807,8 @@ class PackageBackend {
       final entities = _createUploadData(
         agent,
         archive,
+        pubspec: pubspec,
+        versionString: versionString,
         sha256Hash: sha256Hash,
       );
       final (package, version, uploadMessages) = await _performTarballUpload(
@@ -2130,9 +2130,7 @@ class PackageBackend {
           await _insertNewPackage(db, newVersion);
         }
         await _insertPackageVersion(db, newVersion, publisherId: publisherId);
-        for (final a in entities.assets) {
-          await _upsertAsset(db, a, newVersion.created);
-        }
+        await _insertAssets(db, entities.assets, newVersion.created);
         // Keep the latest versions in the package row up-to-date, inside the
         // transaction, otherwise concurrent uploads would not see each other's
         // versions.
@@ -3072,8 +3070,10 @@ class _UploadAsset {
     required this.kind,
     required String? path,
     required String? textContent,
-  }) : path = path ?? '',
-       textContent = textContent ?? '';
+  }) : // Text contents may contain NUL bytes, which PostgreSQL text columns
+       // reject.
+       path = (path ?? '').replaceAll('\u0000', ''),
+       textContent = (textContent ?? '').replaceAll('\u0000', '');
 }
 
 /// The version and assets extracted from the uploaded archive.
@@ -3081,8 +3081,9 @@ class _UploadData {
   final Pubspec pubspec;
   final String version;
   final DateTime created;
-  final List<int> sha256;
-  final List<String> libraries;
+  final Uint8List sha256;
+  final JsonValue pubspecJson;
+  final JsonValue librariesJson;
   final String uploader;
   final List<_UploadAsset> assets;
 
@@ -3090,11 +3091,15 @@ class _UploadData {
     required this.pubspec,
     required this.version,
     required this.created,
-    required this.sha256,
-    required this.libraries,
+    required List<int> sha256,
+    required List<String> libraries,
     required this.uploader,
     required this.assets,
-  });
+  }) : sha256 = Uint8List.fromList(sha256),
+       // Pubspecs may contain NUL characters (e.g. YAML `"\0"` escapes),
+       // which PostgreSQL jsonb values reject.
+       pubspecJson = JsonValue(_stripNul(jsonDecode(pubspec.jsonString))),
+       librariesJson = JsonValue(_stripNul(libraries));
 
   String get package => pubspec.name;
 
@@ -3107,10 +3112,10 @@ class _UploadData {
 _UploadData _createUploadData(
   AuthenticatedAgent agent,
   PackageSummary archive, {
+  required Pubspec pubspec,
+  required String versionString,
   required List<int> sha256Hash,
 }) {
-  final pubspec = Pubspec.fromYaml(archive.pubspecContent!);
-  final versionString = canonicalizeVersion(pubspec.nonCanonicalVersion)!;
   return _UploadData(
     pubspec: pubspec,
     version: versionString,
@@ -3118,16 +3123,16 @@ _UploadData _createUploadData(
     sha256: sha256Hash,
     libraries: archive.libraries ?? const <String>[],
     uploader: agent.agentId,
-    assets: _deriveAssets(archive),
+    assets: _deriveAssets(archive, pubspec.name, versionString),
   );
 }
 
 /// Creates the assets from the actual extraction of package [archive].
-List<_UploadAsset> _deriveAssets(PackageSummary archive) {
-  final pubspec = Pubspec.fromYaml(archive.pubspecContent!);
-  final package = pubspec.name;
-  final version = pubspec.canonicalVersion;
-
+List<_UploadAsset> _deriveAssets(
+  PackageSummary archive,
+  String package,
+  String version,
+) {
   String? capContent(String? text) {
     if (text == null) return text;
     if (text.length < maxAssetContentLength) return text;
