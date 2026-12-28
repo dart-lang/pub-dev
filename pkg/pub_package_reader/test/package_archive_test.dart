@@ -1045,6 +1045,18 @@ dev_dependencies:
         isEmpty,
       );
 
+      expect(checkHooks(null, {'hook/doctor.dart', 'lib/x.dart'}), isEmpty);
+
+      expect(
+        checkHooks(Version.parse('3.0.0'), {'hook/doctor.dart', 'lib/x.dart'}),
+        isEmpty,
+      );
+
+      expect(
+        checkHooks(Version.parse('3.15.0'), {'hook/doctor.dart', 'lib/x.dart'}),
+        isEmpty,
+      );
+
       expect(checkHooks(Version.parse('3.6.0'), {'hook/README.md'}), isEmpty);
     });
 
