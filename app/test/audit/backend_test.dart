@@ -40,7 +40,7 @@ AuditLogEntry _testRecord({
 }
 
 Future<void> _writeRecord(AuditLogEntry record) => primaryDatabase
-    .transactWithRetry((db) => auditBackend.upsertIntoSql(db, record));
+    .transactWithRetry((db) => auditBackend.insertIntoSql(db, record));
 
 void main() {
   group('before parameter parse and format', () {
@@ -173,7 +173,7 @@ void main() {
 
   group('SQL records', () {
     testWithProfile(
-      'upsertIntoSql writes row and associations',
+      'insertIntoSql writes row and associations',
       fn: () async {
         final user = await accountBackend.lookupUserByEmail(adminAtPubDevEmail);
         final record = _testRecord(userId: user.userId, packages: ['oxygen']);
@@ -202,7 +202,7 @@ void main() {
     );
 
     testWithProfile(
-      'upsertIntoSql is idempotent',
+      'insertIntoSql is idempotent',
       fn: () async {
         final user = await accountBackend.lookupUserByEmail(adminAtPubDevEmail);
         final record = _testRecord(userId: user.userId, packages: ['oxygen']);

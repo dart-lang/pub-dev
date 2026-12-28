@@ -66,7 +66,7 @@ If the publisher has no members, the package will end up without uploaders.
         packageName,
         currentPublisherMembers.map((e) => e.userId),
       );
-      await auditBackend.upsertIntoSql(db, auditLogRecord);
+      await auditBackend.insertIntoSql(db, auditLogRecord);
     });
     triggerPackagePostUpdates(
       packageName,

@@ -170,7 +170,7 @@ class ConsentBackend {
               notificationCount: 0,
             )
             .execute();
-        await auditBackend.upsertIntoSql(db, auditLogRecord);
+        await auditBackend.insertIntoSql(db, auditLogRecord);
       });
       await dedupCacheEntry.set(consentId);
       return await _sendNotification(activeAgent.displayId, consentId);
@@ -374,7 +374,7 @@ class ConsentBackend {
           .executeAndFetch();
       // Only the caller that actually removed the row stores the record.
       if (deleted != null && record != null) {
-        await auditBackend.upsertIntoSql(db, record);
+        await auditBackend.insertIntoSql(db, record);
       }
     });
   }

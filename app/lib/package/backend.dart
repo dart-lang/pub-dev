@@ -1150,7 +1150,7 @@ class PackageBackend {
         clearReplacedBy: newReplacedBy == null,
         isUnlisted: isUnlisted,
       );
-      await auditBackend.upsertIntoSql(
+      await auditBackend.insertIntoSql(
         db,
         await AuditLogEntry.packageOptionsUpdated(
           agent: authenticatedUser,
@@ -1338,7 +1338,7 @@ class PackageBackend {
           manualConfig ?? publishingConfig.manualConfig;
 
       await updatePackageInTx(db, p, publishingConfig: publishingConfig);
-      await auditBackend.upsertIntoSql(
+      await auditBackend.insertIntoSql(
         db,
         await AuditLogEntry.packagePublicationAutomationUpdated(
           package: p.name,
@@ -1398,7 +1398,7 @@ class PackageBackend {
       'Updating ${p.name} ${pv.version} options: isRetracted: $isRetracted',
     );
 
-    await auditBackend.upsertIntoSql(
+    await auditBackend.insertIntoSql(
       db,
       await AuditLogEntry.packageVersionOptionsUpdated(
         agent: agent,
@@ -1504,7 +1504,7 @@ class PackageBackend {
       currentPublisherId = package.publisherId;
       await updatePackageInTx(db, package, publisherId: newPublisherId);
       await setPackageUploaders(db, packageName, const []);
-      await auditBackend.upsertIntoSql(
+      await auditBackend.insertIntoSql(
         db,
         await AuditLogEntry.packageTransferred(
           userId: user.userId,
@@ -2155,20 +2155,14 @@ class PackageBackend {
         if (activeConfiguration.isPublishedEmailNotificationEnabled) {
           outgoingEmailId = await emailBackend.enqueue(db, email);
         }
-        if (createsPackage) {
-          await auditBackend.upsertIntoSql(
-            db,
+        await auditBackend.insertManyIntoSql(db, [
+          if (createsPackage)
             AuditLogEntry.packageCreated(
               uploader: agent,
               package: newVersion.package,
               created: newVersion.created,
               publisherId: publisherId,
             ),
-          );
-          await db.reservedPackages.delete(newVersion.package).execute();
-        }
-        await auditBackend.upsertIntoSql(
-          db,
           AuditLogEntry.packagePublished(
             uploader: agent,
             package: newVersion.package,
@@ -2176,7 +2170,10 @@ class PackageBackend {
             created: newVersion.created,
             publisherId: publisherId,
           ),
-        );
+        ]);
+        if (createsPackage) {
+          await db.reservedPackages.delete(newVersion.package).execute();
+        }
         return outgoingEmailId;
       },
     );
@@ -2587,7 +2584,7 @@ class PackageBackend {
         uploaderUserId,
       ]);
       await updatePackageInTx(db, package);
-      await auditBackend.upsertIntoSql(
+      await auditBackend.insertIntoSql(
         db,
         await AuditLogEntry.uploaderInviteAccepted(
           userId: uploaderUserId,
@@ -2681,7 +2678,7 @@ class PackageBackend {
           uploaders.where((id) => id != uploaderId),
         );
         await updatePackageInTx(db, package);
-        await auditBackend.upsertIntoSql(
+        await auditBackend.insertIntoSql(
           db,
           await AuditLogEntry.uploaderRemoved(
             agent: authenticatedUser,

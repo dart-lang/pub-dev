@@ -293,7 +293,7 @@ class PublisherBackend {
             role: PublisherMemberRole.admin,
           )
           .execute();
-      await auditBackend.upsertIntoSql(db, auditLogRecord);
+      await auditBackend.insertIntoSql(db, auditLogRecord);
       return true;
     });
     return created;
@@ -419,7 +419,7 @@ class PublisherBackend {
         if (row == null) {
           throw NotFoundException('Publisher $publisherId does not exists.');
         }
-        await auditBackend.upsertIntoSql(db, auditLogRecord);
+        await auditBackend.insertIntoSql(db, auditLogRecord);
         return row;
       },
     );
@@ -470,7 +470,7 @@ class PublisherBackend {
       if (row == null) {
         throw NotFoundException('Publisher $publisherId does not exists.');
       }
-      await auditBackend.upsertIntoSql(db, auditLogRecord);
+      await auditBackend.insertIntoSql(db, auditLogRecord);
     });
   }
 
@@ -662,7 +662,7 @@ class PublisherBackend {
       // bump the publisher's `updatedAt`
       await _bumpPublisher(db, publisherId, clock.now().toUtc());
       await db.publisherMembers.delete(publisherId, userId).execute();
-      await auditBackend.upsertIntoSql(db, auditLogRecord);
+      await auditBackend.insertIntoSql(db, auditLogRecord);
     });
     await purgePublisherCache(publisherId);
     await purgeAccountCache(userId: userId);
@@ -702,7 +702,7 @@ class PublisherBackend {
             role: PublisherMemberRole.admin,
           )
           .execute();
-      await auditBackend.upsertIntoSql(db, auditLogRecord);
+      await auditBackend.insertIntoSql(db, auditLogRecord);
     });
     await purgePublisherCache(publisherId);
     await purgeAccountCache(userId: userId);
