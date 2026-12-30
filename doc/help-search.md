@@ -36,6 +36,7 @@
   - `is:<tag>`: Searches for packages with a specific property:
     - `is:flutter-favorite`: Packages in the [Flutter Favorites](https://docs.flutter.dev/packages-and-plugins/favorites) program.
     - `is:plugin`: Flutter plugin packages.
+    - `is:built-in-kotlin`: Android plugins that build Kotlin with the Android Gradle Plugin's built-in Kotlin support.
     - `is:swiftpm-plugin`: Flutter plugins supporting Swift Package Manager.
     - `is:wasm-ready`: Packages compatible with WebAssembly (`dart compile wasm`).
     - `is:dart3-compatible`: Packages compatible with Dart 3.

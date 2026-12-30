@@ -447,6 +447,7 @@ class SearchForm {
       parsedQuery.tagsPredicate.hasTag(PackageVersionTags.isPlugin) ||
       parsedQuery.tagsPredicate.hasTag(PackageVersionTags.isWasmReady) ||
       parsedQuery.tagsPredicate.hasTag(PackageVersionTags.isSwiftpmPlugin) ||
+      parsedQuery.tagsPredicate.hasTag(PackageVersionTags.isBuiltInKotlin) ||
       parsedQuery.tagsPredicate.hasTag(
         PackageVersionTags.isAndroidKotlinGradlePlugin,
       );
