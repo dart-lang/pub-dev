@@ -118,6 +118,7 @@ String completionDataJson({
           match: {'is:', '-is:'},
           options: [
             'android-kotlin-gradle-plugin',
+            'built-in-kotlin',
             'dart3-compatible',
             'flutter-favorite',
             'legacy',

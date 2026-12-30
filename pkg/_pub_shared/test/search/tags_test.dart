@@ -13,6 +13,7 @@ void main() {
         'sdk:dart',
         'is:wasm-ready',
         'is:swiftpm-plugin',
+        'is:built-in-kotlin',
         'platform:linux',
         'platform:tizen',
         'platform:foo_bar-2',

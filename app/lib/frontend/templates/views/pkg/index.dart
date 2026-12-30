@@ -149,6 +149,15 @@ d.Node _searchFormContainer({
               ),
               _tagBasedCheckbox(
                 tagPrefix: 'is',
+                tagValue: 'built-in-kotlin',
+                label: 'Built-in Kotlin',
+                searchForm: searchForm,
+                title: 'Show only Android plugins that use built-in Kotlin.',
+                seeMoreUrl:
+                    'https://docs.flutter.dev/release/breaking-changes/migrate-to-built-in-kotlin/for-plugin-authors',
+              ),
+              _tagBasedCheckbox(
+                tagPrefix: 'is',
                 tagValue: 'swiftpm-plugin',
                 label: 'SwiftPM plugin',
                 searchForm: searchForm,

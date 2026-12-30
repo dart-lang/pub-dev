@@ -99,6 +99,10 @@ abstract class PackageVersionTags {
   static const String isAndroidKotlinGradlePlugin =
       'is:android-kotlin-gradle-plugin';
 
+  /// Package version is an Android plugin that builds Kotlin with the built-in
+  /// Kotlin support of the Android Gradle Plugin.
+  static const String isBuiltInKotlin = 'is:built-in-kotlin';
+
   /// Package version has an entry indicating it implements a federated plugin.
   static const String hasImplementsFederatedPlugin =
       'has:implements-federated-plugin';
@@ -118,6 +122,7 @@ abstract class PackageVersionTags {
     PackageVersionTags.isPlugin,
     PackageVersionTags.isWasmReady,
     PackageVersionTags.isSwiftpmPlugin,
+    PackageVersionTags.isBuiltInKotlin,
     PackageVersionTags.hasFundingLink,
     PackageVersionTags.hasScreenshot,
   };

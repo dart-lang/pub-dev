@@ -87,6 +87,13 @@ void main() {
         'license:gpl',
       ]);
     });
+
+    test('advanced filter tags', () {
+      final sdkOnly = SearchForm(query: SdkTag.sdkDart);
+      expect(sdkOnly.hasActiveAdvanced, isFalse);
+      final builtInKotlin = SearchForm(query: 'is:built-in-kotlin');
+      expect(builtInKotlin.hasActiveAdvanced, isTrue);
+    });
   });
 
   group('updated window parsing', () {
