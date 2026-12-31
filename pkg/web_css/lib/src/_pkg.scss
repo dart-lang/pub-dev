@@ -135,14 +135,21 @@
 
   .changelog-version {
     border-bottom: none;
+    flex-shrink: 0;
+    font-family: var(--pub-font-family-code);
     margin: 0;
-    width: 120px;
+    width: 12ch; // `Unreleased` and the dates fit on a single line
+
+    @media (max-width: variables.$device-mobile-max-width) {
+      font-size: 16px;
+    }
   }
 
   .changelog-content {
     flex-grow: 1;
     font-size: 14px;
     margin: 4px 0 4px 16px;
+    min-width: 0;
     width: 100%;
   }
 }
