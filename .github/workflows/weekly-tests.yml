@@ -28,7 +28,7 @@ jobs:
           - 5432:5432
     steps:
       - uses: actions/checkout@ac593985615ec2ede58e132d2e21d2b1cbd6127c
-      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b
+      - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91
       - name: Install dependencies
         run: dart pub get
         working-directory: app
